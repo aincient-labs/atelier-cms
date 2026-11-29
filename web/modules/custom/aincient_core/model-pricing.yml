@@ -53,6 +53,36 @@ models:
     source: 'https://platform.claude.com/docs/en/pricing'
     checked: '2026-10-05'
   -
+    provider: anthropic
+    model: claude-sonnet-5-5
+    input_per_mtok: 2.0
+    output_per_mtok: 10.0
+    cache_read_per_mtok: 0.1
+    cache_write_per_mtok: 2.5
+    source: 'https://platform.claude.com/docs/en/about-claude/pricing'
+    checked: '2026-11-28'
+    note: 'Cache read is 0.05x input ($0.10), not the usual 0.1x — half of what Sonnet 5 charges. Cache write is the 5-minute rate.'
+  -
+    provider: anthropic
+    model: claude-haiku-5-5
+    input_per_mtok: 0.1
+    output_per_mtok: 0.5
+    cache_read_per_mtok: 0.01
+    cache_write_per_mtok: 0.125
+    source: 'https://platform.claude.com/docs/en/about-claude/pricing'
+    checked: '2026-11-28'
+    note: 'Prices for prompts up to 100K tokens. A prompt over 100K pays 5x on every class ($0.50/$2.50, cache $0.05/$0.625) and a flat rate cannot express that, so long-prompt calls are under-reported.'
+  -
+    provider: anthropic
+    model: claude-opus-5-5
+    input_per_mtok: 4.0
+    output_per_mtok: 20.0
+    cache_read_per_mtok: 0.2
+    cache_write_per_mtok: 5.0
+    source: 'https://platform.claude.com/docs/en/about-claude/pricing'
+    checked: '2026-11-28'
+    note: 'Cheaper than Opus 5 ($5/$25). Cache read is 0.05x input ($0.20), not 0.1x. Cache write is the 5-minute rate.'
+  -
     provider: openai
     model: gpt-5.6-sol
     input_per_mtok: 5.0
@@ -157,6 +187,38 @@ models:
     checked: '2026-10-21'
     note: 'Same model as the nanobanana entry, under both provider ids for the same reason as gemini-2.5-flash-image.'
   -
+    provider: nanobanana
+    model: gemini-nano-banana-2.1
+    input_per_mtok: 1.5
+    output_per_mtok: 30.0
+    source: 'https://aistudio.google.com/docs/pricing'
+    checked: '2026-11-28'
+    note: 'Paid tier, standard. Output is the image-token rate ($0.0336 per 1K image, $0.0504 per 2K, $0.113 per 4K); text and thinking output is $7.50/Mtok, so a text-heavy call is over-reported. No cache rate published for this model.'
+  -
+    provider: gemini
+    model: gemini-nano-banana-2.1
+    input_per_mtok: 1.5
+    output_per_mtok: 30.0
+    source: 'https://aistudio.google.com/docs/pricing'
+    checked: '2026-11-28'
+    note: 'Same model as the nanobanana entry, under both provider ids for the same reason as gemini-2.5-flash-image.'
+  -
+    provider: nanobanana
+    model: gemini-3.1-flash-lite-image
+    input_per_mtok: 0.25
+    output_per_mtok: 30.0
+    source: 'https://aistudio.google.com/docs/pricing'
+    checked: '2026-11-28'
+    note: 'Paid tier, standard. Google''s named replacement for gemini-2.5-flash-image. Output is the image-token rate ($0.0336 per 1K image); text and thinking output is $1.50/Mtok, so a text-heavy call is over-reported. No cache rate published.'
+  -
+    provider: gemini
+    model: gemini-3.1-flash-lite-image
+    input_per_mtok: 0.25
+    output_per_mtok: 30.0
+    source: 'https://aistudio.google.com/docs/pricing'
+    checked: '2026-11-28'
+    note: 'Same model as the nanobanana entry, under both provider ids for the same reason as gemini-2.5-flash-image.'
+  -
     provider: gemini
     model: gemini-3.5-flash-lite
     input_per_mtok: 0.3
@@ -207,6 +269,15 @@ models:
     source: 'https://docs.mistral.ai/models/ministral-3-8b-25-12'
     checked: '2026-11-11'
     note: 'Ministral 3 8B; the card lists one $0.15/Mtok figure without saying input or output, read as both. Its API id is ministral-8b-2512 (the URL slug ministral-3-8b-25-12 is not an id). No cache rate, as for mistral-medium-2604.'
+  -
+    provider: mistral
+    model: mistral-large-4-0
+    input_per_mtok: 0.7
+    output_per_mtok: 2.1
+    cache_read_per_mtok: 0.07
+    source: 'https://docs.mistral.ai/inference/pricing'
+    checked: '2026-11-28'
+    note: 'Mistral Large 4 (v26.10), Mistral''s named replacement for the deprecated Medium 3.5 and Large 3. Id from the model card (aliases mistral-large, mistral-large-latest) — verified from docs, not a live API listing. Unlike the older Mistral entries, the pricing page publishes a cached-input rate for this one; no cache-write premium.'
   -
     provider: ollama
     model: '*'

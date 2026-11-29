@@ -7,6 +7,23 @@ public snapshot published from the development source.
 > `bin/atelier-overlay/`. When you run `bin/deploy-atelier`, add the new deploy's
 > line here (it mirrors the ledger subject in `bin/atelier-deploys.tsv`).
 
+## [0.32.3] — 2026-11-29
+
+**Current models and their prices.**
+- Atelier now knows what Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5, Nano Banana 2.1, Gemini 3.1
+  Flash-Lite Image and Mistral Large 4 cost. Calls to them were recorded without a cost, so the
+  usage page under-reported your spend. Rates you have set yourself are kept.
+- The model profiles (Best value, Balanced, Best quality) now suggest the Claude 5.5 models,
+  Gemini 3.1 Flash-Lite Image for pictures and Mistral Large 4. Google, Mistral and OpenAI have
+  deprecated the image, Mistral and fast OpenAI models the profiles suggested before, and the
+  pickers now mark those models as not recommended.
+
+The models your site already uses do not change. A profile only suggests models when you apply
+it, so nothing switches until you do.
+
+To update, run `atelier app update`, or re-run the installer as described in the quickstart's
+**Upgrade** section.
+
 ## [0.32.2] — 2026-11-27
 
 **The newest Claude models work.**

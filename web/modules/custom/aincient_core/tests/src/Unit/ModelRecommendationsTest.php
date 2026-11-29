@@ -53,7 +53,9 @@ final class ModelRecommendationsTest extends UnitTestCase {
     // Recommended needles — the narrow backed set: Sonnet + Haiku.
     $this->assertSame('recommended', $this->recommendations->labelForModel('anthropic', 'claude-sonnet-4-20250101'));
     $this->assertSame('recommended', $this->recommendations->labelForModel('anthropic', 'claude-haiku-4'));
-    $this->assertSame('recommended', $this->recommendations->labelForModel('nanobanana', 'gemini-2.5-flash-image'));
+    // Google deprecated it (shutdown 2027-03-15): a vendor fact, so it moved down
+    // without a testing round (2026-11-28).
+    $this->assertSame('not-recommended', $this->recommendations->labelForModel('nanobanana', 'gemini-2.5-flash-image'));
 
     // Tested needles — connectable but not actively backed.
     $this->assertSame('tested', $this->recommendations->labelForModel('anthropic', 'claude-opus-4'));
@@ -70,7 +72,8 @@ final class ModelRecommendationsTest extends UnitTestCase {
     // either way. This is the distinction the registry exists to keep honest:
     // "we haven't tried it" is not "we advise against it".
     $this->assertSame('untested', $this->recommendations->labelForModel('openai', 'gpt-5.6-sol'));
-    $this->assertSame('untested', $this->recommendations->labelForModel('openai', 'gpt-5.4-nano'));
+    // gpt-5.4-nano is vendor-deprecated (2026-11-28), so it is the exception.
+    $this->assertSame('not-recommended', $this->recommendations->labelForModel('openai', 'gpt-5.4-nano'));
 
     // The Gemini Flash needle is scoped to the generations actually tested — 2.0
     // and 2.5 were too weak for the reasoning/tool-loop roles...
@@ -82,8 +85,8 @@ final class ModelRecommendationsTest extends UnitTestCase {
     $this->assertSame('untested', $this->recommendations->labelForModel('gemini', 'gemini-3.6-flash'));
     // On OpenRouter the longer Flash needle out-matches the "gemini-2.5" tested needle.
     $this->assertSame('not-recommended', $this->recommendations->labelForModel('openrouter', 'google/gemini-2.5-flash'));
-    // ...but the nanobanana image model (different provider) stays recommended.
-    $this->assertSame('recommended', $this->recommendations->labelForModel('nanobanana', 'gemini-2.5-flash-image'));
+    // ...and its replacement on the image provider carries no label yet: untested.
+    $this->assertSame('untested', $this->recommendations->labelForModel('nanobanana', 'gemini-3.1-flash-lite-image'));
 
     // Case-insensitive.
     $this->assertSame('recommended', $this->recommendations->labelForModel('anthropic', 'Claude-SONNET-4'));
@@ -96,10 +99,13 @@ final class ModelRecommendationsTest extends UnitTestCase {
     // Both the dated ids the profiles pin and the `-latest` aliases a site may
     // already be bound to resolve to the same label — the needles are family
     // names, so a version bump doesn't silently drop a model's badge.
-    $this->assertSame('recommended', $this->recommendations->labelForModel('mistral', 'mistral-medium-2604'));
     $this->assertSame('recommended', $this->recommendations->labelForModel('mistral', 'mistral-medium-latest'));
     $this->assertSame('tested', $this->recommendations->labelForModel('mistral', 'mistral-small-latest'));
-    $this->assertSame('tested', $this->recommendations->labelForModel('mistral', 'mistral-large-2512'));
+    $this->assertSame('tested', $this->recommendations->labelForModel('mistral', 'mistral-large-4-0'));
+    // Medium 3.5 and Large 3 are vendor-deprecated (2026-10-31): their dated
+    // needles out-match the family needles for exactly those ids.
+    $this->assertSame('not-recommended', $this->recommendations->labelForModel('mistral', 'mistral-medium-2604'));
+    $this->assertSame('not-recommended', $this->recommendations->labelForModel('mistral', 'mistral-large-2512'));
     $this->assertSame('tested', $this->recommendations->labelForModel('mistral', 'magistral-small-latest'));
   }
 
@@ -117,7 +123,8 @@ final class ModelRecommendationsTest extends UnitTestCase {
     $this->assertSame('recommended', $this->recommendations->labelForModel('litellm', 'anthropic/claude-sonnet-5'));
     $this->assertSame('recommended', $this->recommendations->labelForModel('litellm', 'anthropic/claude-haiku-4-5'));
     $this->assertSame('tested', $this->recommendations->labelForModel('litellm', 'anthropic/claude-opus-5'));
-    $this->assertSame('recommended', $this->recommendations->labelForModel('litellm', 'mistral/mistral-medium-2604'));
+    $this->assertSame('recommended', $this->recommendations->labelForModel('litellm', 'mistral/mistral-medium-latest'));
+    $this->assertSame('not-recommended', $this->recommendations->labelForModel('litellm', 'mistral/mistral-medium-2604'));
     // Deprecation warnings survive the hop — the important half.
     $this->assertSame('not-recommended', $this->recommendations->labelForModel('litellm', 'openai/gpt-4o'));
     $this->assertSame('not-recommended', $this->recommendations->labelForModel('litellm', 'gemini/gemini-2.5-flash'));
@@ -136,7 +143,7 @@ final class ModelRecommendationsTest extends UnitTestCase {
     // who made it). Refusing them would blank most of a proxy's catalogue.
     $this->assertSame('recommended', $this->recommendations->labelForModel('litellm', 'claude-sonnet-5'));
     $this->assertSame('not-recommended', $this->recommendations->labelForModel('litellm', 'gpt-4o-mini'));
-    $this->assertSame('untested', $this->recommendations->labelForModel('litellm', 'gpt-5.4-nano'));
+    $this->assertSame('untested', $this->recommendations->labelForModel('litellm', 'gpt-5.6-luna'));
     $this->assertSame('recommended', $this->recommendations->labelForModel('litellm', 'vertex_ai/claude-sonnet-5'));
     $this->assertSame('not-recommended', $this->recommendations->labelForModel('litellm', 'azure/gpt-4o'));
 
