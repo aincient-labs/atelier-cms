@@ -1,0 +1,82 @@
+name: Lane gate
+
+# The full release gate of the release lane (decisions 0544, 0545). A thin shim on purpose:
+# every job's logic lives in tools/lane/*.sh, so the gate changes without touching CI files.
+#   tools/lane/plan.sh  prints matrix=<json>: one entry per job {name, job, arg, runner, php}
+#   tools/lane/run.sh   runs one entry: run.sh <job> <arg>
+# Called by lane-release.yml for every candidate; also runs on auto/** pushes for development.
+
+on:
+  push:
+    branches: ['auto/**']
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lane-gate-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - id: plan
+        run: bash tools/lane/plan.sh >> "$GITHUB_OUTPUT"
+
+  run:
+    needs: plan
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - if: ${{ matrix.php }}
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.4'
+          extensions: gd, pdo_sqlite, sqlite3, pdo_pgsql, pgsql, mbstring, dom, xml, curl, intl, zip, bcmath, opcache
+          coverage: none
+          tools: composer:v2
+      - if: ${{ matrix.php }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/composer
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
+      - name: Run ${{ matrix.job }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LANE_JOB: ${{ matrix.job }}
+          LANE_ARG: ${{ matrix.arg }}
+        run: bash tools/lane/run.sh "$LANE_JOB" "$LANE_ARG"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: gate-${{ matrix.job }}-${{ strategy.job-index }}
+          path: tools/lane/out/
+          if-no-files-found: ignore
+
+  verdict:
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: tools/lane/in/
+      - env:
+          RUN_RESULT: ${{ needs.run.result }}
+        run: bash tools/lane/verdict.sh "$RUN_RESULT"

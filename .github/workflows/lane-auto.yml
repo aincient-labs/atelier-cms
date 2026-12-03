@@ -1,0 +1,138 @@
+name: Lane auto-release (24 h fallback)
+
+# Decisions 0545 D-01 and 0546 (plan m3-3): an upstream-only security patch whose candidate has
+# waited 24 h for the release approval releases without a person, if main's own checks pass.
+# Safety: this file runs from main only (schedule; a dispatch on another ref gets no secrets,
+# because environment release-auto admits main alone), and main moves only through an approved
+# release. The checks (tools/lane/auto-check.sh, from main's checkout) run in a job with no
+# secrets; the key is used only after they pass, on a candidate whose files differ from main
+# only in composer.json, composer.lock and CHANGELOG.md — so the publish code is main's code.
+# A maintainer stops the fallback by rejecting the waiting run in release-approval.
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lane-auto
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run_id: ${{ steps.find.outputs.run_id }}
+      sha: ${{ steps.find.outputs.sha }}
+      branch: ${{ steps.find.outputs.branch }}
+      verdict: ${{ steps.check.outputs.verdict }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: A candidate waiting 24 h with green gate and builds
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          now="$(date +%s)"
+          gh api "repos/$REPO/actions/workflows/lane-release.yml/runs?status=waiting&per_page=30" \
+            --jq '.workflow_runs | sort_by(.created_at)[] | select(.head_branch | startswith("candidate/")) | "\(.id) \(.head_sha) \(.head_branch)"' \
+            >"$RUNNER_TEMP/waiting.txt"
+          while read -r id sha branch; do
+            jobs="$(gh api --paginate "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '.jobs[]' | jq -s .)"
+            since="$(jq -r '[.[] | select(.name == "publish" and .status == "waiting")] | first | .created_at // empty' <<<"$jobs")"
+            [ -n "$since" ] || continue
+            red="$(jq -r '[.[] | select(.name != "publish" and .conclusion != "success")] | length' <<<"$jobs")"
+            if [ "$red" != 0 ]; then echo "$branch: $red job(s) not green — a person decides"; continue; fi
+            waited=$(( now - $(date -d "$since" +%s) ))
+            if [ "$waited" -lt 86400 ]; then echo "$branch: waiting $((waited / 3600)) h of 24"; continue; fi
+            echo "$branch ($sha, run $id): waiting $((waited / 3600)) h, gate and builds green"
+            { echo "run_id=$id"; echo "sha=$sha"; echo "branch=$branch"; } >>"$GITHUB_OUTPUT"
+            break
+          done <"$RUNNER_TEMP/waiting.txt"
+      - if: steps.find.outputs.sha != ''
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.4'
+          coverage: none
+          tools: composer:v2
+      - name: main's checks on the candidate
+        id: check
+        if: steps.find.outputs.sha != ''
+        env:
+          SHA: ${{ steps.find.outputs.sha }}
+          BRANCH: ${{ steps.find.outputs.branch }}
+        run: |
+          git fetch -q origin "refs/heads/$BRANCH"
+          [ "$(git rev-parse FETCH_HEAD)" = "$SHA" ] || { echo "::error::$BRANCH moved since its run"; exit 1; }
+          rc=0; bash tools/lane/auto-check.sh --candidate "$SHA" --base HEAD >"$RUNNER_TEMP/verdict.json" || rc=$?
+          jq . "$RUNNER_TEMP/verdict.json"
+          v="$(jq -r .verdict "$RUNNER_TEMP/verdict.json")"
+          echo "verdict=$v" >>"$GITHUB_OUTPUT"
+          { echo "### 24 h fallback: $BRANCH → $v"; echo; echo '```json'; cat "$RUNNER_TEMP/verdict.json"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          case "$rc" in 0|1|4) ;; *) exit "$rc" ;; esac
+
+  release:
+    needs: check
+    if: needs.check.outputs.verdict == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: release-auto
+    permissions:
+      contents: read
+      actions: write
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+          fetch-depth: 0
+      - name: Same code as main
+        run: |
+          git fetch -q origin main
+          d="$(git diff --name-only origin/main HEAD | grep -vxE 'composer\.json|composer\.lock|CHANGELOG\.md' || true)"
+          [ -z "$d" ] || { echo "::error::the candidate differs from main outside the dependency files: $d"; exit 1; }
+      - name: Take the candidate out of the approval queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ needs.check.outputs.run_id }}
+        run: |
+          gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/cancel" >/dev/null
+          for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            s="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .status)"
+            [ "$s" = completed ] && break; sleep 10
+          done
+          [ "$s" = completed ] || { echo "::error::run $RUN_ID did not stop ($s)"; exit 1; }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          run-id: ${{ needs.check.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: tools/lane/in/
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_APP_ID: ${{ secrets.ATELIER_RELEASE_APP_ID }}
+          RELEASE_APP_KEY: ${{ secrets.ATELIER_RELEASE_APP_KEY }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+          LANE_SHA: ${{ needs.check.outputs.sha }}
+          LANE_REF_NAME: ${{ needs.check.outputs.branch }}
+          LANE_AUTO_NOTE: "Approved by the 24 h fallback (decision 0546): no maintainer answered within 24 h; main's checks passed (upstream-only, advisory-fixed versions, registry hashes, minimum age). Run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ needs.check.outputs.run_id }} was cancelled."
+        run: bash tools/lane/publish.sh

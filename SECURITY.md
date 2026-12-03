@@ -62,9 +62,21 @@ urgent your upgrade is.
 
 ## Security releases
 
-Security fixes ship as patch releases as soon as they are ready, without waiting for feature work. The changelog and the GitHub release mark them.
+Security fixes ship as patch releases of the latest release line, without waiting for feature work.
+A patch release holds only the fixes: no new features and no database schema changes. The
+changelog and the GitHub release mark them.
 
 Security fixes are provided for the latest release; upgrading to it is how you receive them.
+
+## Security release window
+
+We release security fixes in a weekly window, from **Wednesday 16:00 UTC to Thursday**. Fixes
+for the week ship by the end of Thursday (UTC). The window follows where most fixes come from:
+Drupal publishes its security advisories on Wednesdays, and PHP and PostgreSQL release on
+Thursdays.
+
+An issue that is **actively exploited**, or that is rated **Highly critical**, does not wait
+for the window: its fix ships on any day, as soon as it is ready.
 
 ## Security announcements
 

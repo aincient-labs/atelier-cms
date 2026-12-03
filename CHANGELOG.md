@@ -4,8 +4,21 @@ Notable changes to **Atelier CMS by AIncient Labs**, newest first. Each entry is
 public snapshot published from the development source.
 
 > Maintainers: this file is the public-facing changelog and is layered on via
-> `bin/atelier-overlay/`. When you run `bin/deploy-atelier`, add the new deploy's
-> line here (it mirrors the ledger subject in `bin/atelier-deploys.tsv`).
+> `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
+> first (the release ledger is `release/atelier-deploys.tsv`).
+
+## [0.33.0] — 2026-12-02
+
+**Releases are built, checked and approved on GitHub.**
+- Every Atelier release is now built, tested and signed on GitHub, in public, and published only
+  after a maintainer approves it there.
+- Security fixes in the packages Atelier is built on (Drupal, Symfony and the rest) now ship as
+  small patch releases that change only those packages, with a Security section saying what each
+  one fixes.
+- The console's API answers a malformed request with a clear error instead of a server error.
+
+Nothing changes on your site. To update, run `atelier app update`, or re-run the installer as
+described in the quickstart's **Upgrade** section.
 
 ## [0.32.3] — 2026-11-29
 

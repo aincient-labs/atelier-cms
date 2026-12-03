@@ -40,6 +40,14 @@ cleanup() {
 trap cleanup EXIT
 
 echo "== build image =="
+# SMOKE_SKIP_BUILD: test the $AINCIENT_IMAGE already loaded instead of building one. The release
+# lane's tools/lane/build.sh builds the image it will push (release build args, reproducible
+# timestamps) and smoke-tests exactly that image (decision 0545, E-01).
+if [ -n "${SMOKE_SKIP_BUILD:-}" ]; then
+  docker image inspect "$AINCIENT_IMAGE" >/dev/null 2>&1 \
+    || { echo "SMOKE_SKIP_BUILD is set but $AINCIENT_IMAGE is not loaded" >&2; exit 1; }
+  echo "   SMOKE_SKIP_BUILD: testing the loaded $AINCIENT_IMAGE ($(docker image inspect "$AINCIENT_IMAGE" --format '{{.Id}}'))"
+else
 # The Dockerfile vendor stage authenticates composer to the GitHub API with a
 # BuildKit secret (github-oauth token) to dodge the 60/hr anonymous rate limit.
 # All deps (incl. flowdrop, from public drupal.org) are public, so any
@@ -95,6 +103,7 @@ else
   DOCKER_BUILDKIT=1 docker build "${build_secret[@]}" \
     -f "$DOCKER_DIR/Dockerfile" -t "$AINCIENT_IMAGE" "$DOCKER_DIR/.." >/dev/null
 fi
+fi   # SMOKE_SKIP_BUILD
 
 echo "== fresh install (clean DB) =="
 "${COMPOSE[@]}" down -v >/dev/null 2>&1 || true

@@ -61,6 +61,11 @@ jobs:
   # :edge. These are fast sqlite tests, so the extra lane costs little. Runs on
   # every push/tag — publish never happens without it green.
   kernel-tests:
+    # Release lane (0545): pushes by the release App (the lane's own tag + main fast-forward) are
+    # already gated, built once, signed and verified by lane-release.yml. Rebuilding here would
+    # re-tag :vX.Y.Z/:latest with an image the approver never saw, so skip; everything downstream
+    # needs these two jobs and is skipped with them. The owner's manual publish still runs this path.
+    if: github.actor != 'atelier-cms-release[bot]'
     name: PHP Kernel tests (agent loop + Commands)
     runs-on: ubuntu-latest
     steps:
@@ -122,6 +127,11 @@ jobs:
   # restore + abort) that smoke.sh's happy-path scenario can't exercise. Fast
   # (bats + mock drush, no image build), so it fails before the expensive build.
   converge-unit:
+    # Release lane (0545): pushes by the release App (the lane's own tag + main fast-forward) are
+    # already gated, built once, signed and verified by lane-release.yml. Rebuilding here would
+    # re-tag :vX.Y.Z/:latest with an image the approver never saw, so skip; everything downstream
+    # needs these two jobs and is skipped with them. The owner's manual publish still runs this path.
+    if: github.actor != 'atelier-cms-release[bot]'
     name: Converge unit tests (bats)
     runs-on: ubuntu-latest
     steps:

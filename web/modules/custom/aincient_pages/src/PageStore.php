@@ -187,8 +187,13 @@ final class PageStore {
     $used = [];
     $anchors = [];
     $catalog = $this->catalog->for($type);
-    foreach ($schema['sections'] ?? [] as $section) {
-      $name = $section['component'] ?? '';
+    $sections = is_array($schema['sections'] ?? NULL) ? $schema['sections'] : [];
+    foreach ($sections as $section) {
+      // A section is an object; anything else is dropped, never a 500.
+      if (!is_array($section)) {
+        continue;
+      }
+      $name = is_string($section['component'] ?? NULL) ? $section['component'] : '';
       // A slot the kind or site no longer offers is KEPT when it already exists
       // (same slot id, same component) — narrowing stops new placements, it
       // never deletes an editor's work on the next save (DECISIONS 0455, P0).

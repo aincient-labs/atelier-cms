@@ -84,6 +84,9 @@ final class EntityIdGuardTest extends KernelTestBase {
       'zero' => [0, FALSE],
       'negative' => [-3, FALSE],
       'float' => [1.5, FALSE],
+      'whole float' => [259.0, TRUE],
+      'whole float past int4' => [9007199254740992.0, FALSE],
+      'zero float' => [0.0, FALSE],
       'leading zero' => ['042', FALSE],
       'array' => [[1], FALSE],
     ];

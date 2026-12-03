@@ -54,7 +54,8 @@ final class BodyEntityIdSubscriber implements EventSubscriberInterface {
   }
 
   /**
-   * Whether a body id is absent-ish (NULL, '') or a positive int4.
+   * Whether a body id is absent-ish (NULL, '') or a positive int4 (int, whole
+   * float or digit string).
    */
   public static function valid(mixed $value): bool {
     if ($value === NULL || $value === '') {
@@ -62,6 +63,11 @@ final class BodyEntityIdSubscriber implements EventSubscriberInterface {
     }
     if (is_int($value)) {
       return $value >= 1 && $value <= self::INT4_MAX;
+    }
+    // JSON has one number type: `259.0` is the integer 259 (JSON Schema agrees),
+    // and the controllers cast it. A fraction is still refused.
+    if (is_float($value)) {
+      return $value === floor($value) && $value >= 1 && $value <= self::INT4_MAX;
     }
     if (is_string($value) && preg_match('/^[1-9][0-9]{0,9}$/', $value)) {
       return (int) $value <= self::INT4_MAX;

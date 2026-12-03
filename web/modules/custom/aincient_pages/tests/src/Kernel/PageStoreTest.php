@@ -205,6 +205,23 @@ final class PageStoreTest extends KernelTestBase {
     $this->assertSame('brand', $clean['sections'][1]['props']['tone']);
   }
 
+  /**
+   * Malformed sections are dropped, never a TypeError (contract suite: a 500 on
+   * POST /page/preview with `sections: ["x", …]`).
+   */
+  public function testNonObjectSectionsAreDropped(): void {
+    $clean = $this->store()->validate([
+      'type' => 'landing',
+      'title' => 'Hi',
+      'sections' => ['x', 7, NULL, ['component' => ['hero']], ['component' => 'cta', 'props' => ['heading' => 'Go']]],
+    ], ['x' => ['component' => 'cta', 'props' => []]]);
+    $this->assertCount(1, $clean['sections']);
+    $this->assertSame('cta', $clean['sections'][0]['component']);
+
+    $clean = $this->store()->validate(['type' => 'landing', 'sections' => 'nope']);
+    $this->assertSame([], $clean['sections']);
+  }
+
   public function testAnchorAcceptedOnEverySectionAsUniqueSlug(): void {
     $clean = $this->store()->validate([
       'type' => 'landing',

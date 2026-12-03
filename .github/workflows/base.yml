@@ -61,6 +61,9 @@ jobs:
   # the tag must agree even if the run crosses UTC midnight.
   version:
     name: Version
+    # Only the real repo publishes atelier-base; a copy (the lane rehearsal sandbox) never does.
+    # Every other job needs this one, so they skip with it.
+    if: github.repository == 'aincient-labs/atelier-cms'
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.v.outputs.tag }}

@@ -28,7 +28,7 @@
 set -euo pipefail
 
 SYFT_IMAGE="anchore/syft:v1.56.0@sha256:697ae864af1299cfa43c54b161cea3dd65c6d54de82e3dba66ea3dccb3acc313"
-REPO="aincient-labs/atelier-cms"
+REPO="${SBOM_REPO:-aincient-labs/atelier-cms}"   # SBOM_REPO: the release lane's rehearsal repo (tools/lane/publish.sh)
 PLATFORM="linux/amd64"
 
 ver="${1:-}"; [[ -n "$ver" && "$ver" != -* ]] || { echo "usage: sbom-appliance <version> [--out DIR]" >&2; exit 2; }
