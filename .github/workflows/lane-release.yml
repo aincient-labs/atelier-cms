@@ -54,6 +54,26 @@ jobs:
           name: digest-${{ matrix.arch }}
           path: tools/lane/out/
 
+  # Starts the 24 h fallback's clock (decision 0548): lane-timer.yml on main waits 24 h in
+  # environment lane-timer, then starts lane-auto.yml. lane-auto ignores this job's result (it
+  # decides nothing), and the step never fails: a target whose main has no lane-timer.yml yet (the
+  # release that ships it) still has lane-auto's hourly schedule.
+  timer:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the 24 h fallback timer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          timeout 60 gh workflow run lane-timer.yml --repo "$REPO" --ref main \
+            -f candidate="$GITHUB_REF_NAME" -f run="$GITHUB_RUN_ID" \
+            || echo "::warning::lane-timer.yml did not start; the hourly lane-auto schedule is the only clock for this candidate"
+
   publish:
     needs: build
     runs-on: ubuntu-latest

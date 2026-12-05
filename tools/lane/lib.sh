@@ -132,17 +132,18 @@ changelog_title() {
 # shellcheck disable=SC2016  # literal backticks: the Markdown fence
 card_json() { sed -n '/^```json$/,/^```$/p' | sed '1d;$d'; }
 
-# candidate_branch <target> <X.Y.Z> <commit> → candidate/X.Y.Z (atelier-cms) or
-# candidate/X.Y.Z-<sha7> (rehearsal: one version is rehearsed more than once).
+# candidate_branch <target> <X.Y.Z> <commit> → candidate/X.Y.Z-<sha7>, for every target (0549): one
+# name is one commit, never rewritten, so the commit a maintainer approves is the commit that ships,
+# and a version prepared again (after a rejection, or a newer card) is a new candidate beside the
+# old one instead of a push the old name refuses.
 candidate_branch() {
   case "$1" in
-    atelier-cms) printf 'candidate/%s\n' "$2" ;;
-    rehearsal) printf 'candidate/%s-%s\n' "$2" "${3:0:7}" ;;
+    atelier-cms | rehearsal) printf 'candidate/%s-%s\n' "$2" "${3:0:7}" ;;
     *) echo "candidate_branch: unknown target '$1'" >&2; return 1 ;;
   esac
 }
 
-# candidate_version <branch> → X.Y.Z from candidate/X.Y.Z or candidate/X.Y.Z-<sha7>.
+# candidate_version <branch> → X.Y.Z from candidate/X.Y.Z-<sha7> (or a candidate/X.Y.Z from before 0549).
 candidate_version() {
   local b="${1#refs/heads/}"
   [[ "$b" =~ ^candidate/([0-9]+\.[0-9]+\.[0-9]+)(-[0-9a-f]{7})?$ ]] || { echo "not a candidate branch: '$1'" >&2; return 1; }

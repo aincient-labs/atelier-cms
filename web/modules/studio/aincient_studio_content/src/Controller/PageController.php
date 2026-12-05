@@ -7,6 +7,7 @@ namespace Drupal\aincient_studio_content\Controller;
 use Aincient\PageModel\Catalog\ComponentCatalogInterface;
 use Aincient\PageModel\Catalog\EffectiveCatalog;
 use Aincient\PageModel\ComponentCatalog;
+use Drupal\aincient_core\EventSubscriber\BodyEntityIdSubscriber;
 use Drupal\aincient_pages\ComponentMixException;
 use Drupal\aincient_pages\Controller\PageSpikeController;
 use Drupal\aincient_pages\EditLock;
@@ -115,7 +116,9 @@ final class PageController implements ContainerInjectionInterface {
   private function previewKeepSet(mixed $data, ?string $langcode): array {
     $doc = is_array($data) && is_array($data['doc'] ?? NULL) ? $data['doc'] : [];
     $id = $doc['id'] ?? NULL;
-    if ((!is_string($id) && !is_int($id)) || !ctype_digit((string) $id)) {
+    // A digit string past int4 used to reach loadHead() and 500 on PostgreSQL
+    // (contract suite); the same range rule as a body's node_id (KI-1).
+    if ((!is_string($id) && !is_int($id)) || !ctype_digit((string) $id) || !BodyEntityIdSubscriber::valid($id)) {
       return [];
     }
     $head = ($doc['kind'] ?? 'page') === 'block'

@@ -7,6 +7,17 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.33.1] — 2026-12-05
+
+**Updated system packages, including OpenSSL.**
+- The Atelier image now builds on an updated Debian base with OpenSSL 3.5.10, which fixes
+  high-severity OpenSSL vulnerabilities present in 0.33.0.
+- The page editor's preview answers a malformed request with a clear error instead of a server
+  error.
+
+Nothing changes on your site. To update, run `atelier app update`, or re-run the installer as
+described in the quickstart's **Upgrade** section.
+
 ## [0.33.0] — 2026-12-02
 
 **Releases are built, checked and approved on GitHub.**

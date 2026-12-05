@@ -58,4 +58,22 @@ final class PageWriteInputTest extends KernelTestBase {
     $this->assertSame('A page needs a title.', $body['error']);
   }
 
+  public static function outOfRangeDocIds(): array {
+    return [
+      'past int4' => ['72007470188'],
+      'int4 + 1' => [2147483648],
+      'zero' => ['0'],
+    ];
+  }
+
+  /**
+   * A preview's `doc.id` past PostgreSQL int4 has no keep set; it used to reach
+   * loadHead() and 500 (contract suite, POST /page/preview).
+   */
+  #[DataProvider('outOfRangeDocIds')]
+  public function testPreviewKeepSetIgnoresOutOfRangeDocId(mixed $id): void {
+    $keepSet = new \ReflectionMethod(PageController::class, 'previewKeepSet');
+    $this->assertSame([], $keepSet->invoke(PageController::create($this->container), ['doc' => ['kind' => 'page', 'id' => $id]], NULL));
+  }
+
 }

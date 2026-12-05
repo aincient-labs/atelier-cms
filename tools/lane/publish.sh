@@ -23,9 +23,9 @@
 #   release     GitHub Release from the changelog entry (release/gh-release-from-changelog's notes)
 #   verify      the checks of `release-appliance verify`, plus: shipped per-arch manifests = smoked
 #   cms-tag     tag the card's cms commit (vX.Y.Z; rehearsal: rehearsal/vX.Y.Z-<sha7>)
-#   security    cut security/X.Y in cms from that commit (atelier-cms only; kept if it exists)
-#   carryback   a patch from cms security/X.Y: open the PR carrying it back to cms main (atelier-cms
-#               only; an open one is reused) (m4-6)
+#   carryback   a patch from cms security/X.Y or embargo/X.Y: open the PR carrying it back to cms
+#               main (atelier-cms only; an open one is reused) (m4-6). No branch is cut here: the
+#               security lane makes security/X.Y from the release, a person makes embargo/X.Y (0549)
 #   ledger      append "deployed_at, cms commit, title" to cms main's release/atelier-deploys.tsv
 #               (atelier-cms only; skipped when the cms commit already has a line) (0546)
 #   website     commit exactly the card's website files (D-05): main for atelier-cms, branch
@@ -53,7 +53,7 @@ GIT_EMAIL="269940154+aincient-labs@users.noreply.github.com"
 
 STEP="start"; DONE=0
 REPO="" IMAGE="" VERSION="" TAG="" TARGET="" CARD="" CARD_NO="" CARD_BODY=""
-TOK_PUB="" TOK_CMS="" TOK_WEB="" MANIFEST_DIGEST="" RELEASE_URL="" CMS_TAG="" SEC_NOTE="" WEB_NOTE="" LEDGER_NOTE="" CARRY_NOTE=""
+TOK_PUB="" TOK_CMS="" TOK_WEB="" MANIFEST_DIGEST="" RELEASE_URL="" CMS_TAG="" WEB_NOTE="" LEDGER_NOTE="" CARRY_NOTE=""
 D_amd64="" D_arm64="" WORK="" REPORT="" GATE=""
 
 ok()  { printf -- '- ✓ %s\n' "$*" >>"$REPORT"; printf '  ✓ %s\n' "$*" >&2; }
@@ -146,7 +146,6 @@ step_card() {
 cms_tag_name() {   # <target> <tag> <candidate sha>
   if [ "$1" = atelier-cms ]; then printf '%s\n' "$2"; else printf 'rehearsal/%s-%s\n' "$2" "${3:0:7}"; fi
 }
-security_branch() { printf 'security/%s\n' "$(cut -d. -f1-2 <<<"$1")"; }   # <X.Y.Z>
 # The website ref a release may write: main for atelier-cms, rehearsal/X.Y.Z otherwise.
 website_dest_ref() {   # <target> <X.Y.Z>
   if [ "$1" = atelier-cms ]; then echo refs/heads/main; else printf 'refs/heads/rehearsal/%s\n' "$2"; fi
@@ -155,8 +154,13 @@ website_dest_ref() {   # <target> <X.Y.Z>
 # --- registry + signing ------------------------------------------------------------------------
 
 step_preflight() {
-  local main_sha rc=0
+  local main_sha head rc=0
   [ -z "$(lane_git "$TOK_PUB" -C "$ROOT" ls-remote --tags origin "refs/tags/$TAG")" ] || lane_die "$REPO already has tag $TAG"
+  # What was approved is this run's commit: the candidate branch must still name it (0549). A
+  # branch moved or replaced after its builds is refused before anything is tagged or signed.
+  head="$(lane_git "$TOK_PUB" -C "$ROOT" ls-remote origin "refs/heads/$GITHUB_REF_NAME" | cut -f1)"
+  [ "$head" = "$GITHUB_SHA" ] \
+    || lane_die "$GITHUB_REF_NAME is at ${head:-nothing}, not this run's ${GITHUB_SHA:0:7}: the approved commit is not the branch's — nothing is published"
   lane_git "$TOK_PUB" -C "$ROOT" fetch -q origin "+refs/heads/main:refs/remotes/origin/main" || lane_die "could not fetch $REPO main"
   main_sha="$(git -C "$ROOT" rev-parse refs/remotes/origin/main)"
   git -C "$ROOT" merge-base --is-ancestor "$main_sha" "$GITHUB_SHA" \
@@ -172,7 +176,20 @@ install_cosign() {
   sudo install -m 0755 "$t" "$COSIGN"; rm -f "$t"
   "$COSIGN" version >/dev/null
 }
-step_cosign() { install_cosign; }
+# The key must be the one behind this repo's cosign.pub BEFORE any tag moves: a wrong key would
+# otherwise leave :vX.Y.Z and :latest moved with no valid signature (atelier-cms 0.33.0, 2026-12-03:
+# the sandbox key, then the retired July key, were in the secret).
+cosign_pubkey() { "$COSIGN" public-key --key env://COSIGN_PRIVATE_KEY </dev/null; }
+step_cosign() {
+  install_cosign
+  [ -n "${COSIGN_PRIVATE_KEY:-}" ] || lane_die "COSIGN_PRIVATE_KEY is not set"
+  [ -f "$ROOT/cosign.pub" ] || lane_die "no cosign.pub in the candidate"
+  local pub
+  pub="$(cosign_pubkey 2>/dev/null)" || lane_die "COSIGN_PRIVATE_KEY does not open with COSIGN_PASSWORD: nothing tagged, nothing signed"
+  [ "$(tr -d '[:space:]' <<<"$pub")" = "$(tr -d '[:space:]' <"$ROOT/cosign.pub")" ] \
+    || lane_die "COSIGN_PRIVATE_KEY is not the key of this repo's cosign.pub (another repo's or a retired key?): nothing tagged, nothing signed"
+  lane_say "signing key matches cosign.pub"
+}
 
 manifest_digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'; }
 # platform_manifest <ref> <arch> → the linux/<arch> image manifest digest inside an index.
@@ -334,22 +351,8 @@ step_ledger() {
   LEDGER_NOTE="ledger line $r"
 }
 
-step_security() {
-  local b r
-  b="$(security_branch "$VERSION")"
-  if [ "$TARGET" != atelier-cms ]; then SEC_NOTE="$b not cut (rehearsal)"; return 0; fi
-  # The release is public by now: a failure here is a note for a person, not a stop (the steps
-  # after it still run). GitHub refuses to create a branch whose workflows differ from main's
-  # unless the App holds Workflows: write on cms.
-  if ! r="$(ensure_ref "$TOK_CMS" "$CMS_REPO" "heads/$b" "$(jq -r .cms_commit <<<"$CARD")")"; then
-    SEC_NOTE="**$b NOT cut** (does the release App hold Workflows: write on cms?): push it at $(jq -r .cms_commit <<<"$CARD" | cut -c1-7) by hand before a security card needs it"
-    lane_say "could not cut $b"; return 0
-  fi
-  case "$r" in created) SEC_NOTE="$b cut from the release commit" ;; *) SEC_NOTE="$b exists (a patch line), left as is" ;; esac
-}
-
 # carryback_pr <token> <branch> → the PR url, opening it when none is open (m4-6). A patch released
-# from security/X.Y goes back to cms main through a PR the owner merges (m4-8); prepare.sh refuses
+# from security/X.Y or embargo/X.Y goes back to cms main through a PR the owner merges (m4-8); prepare.sh refuses
 # a release from main while a published patch tag is not on it.
 carryback_pr() {
   local tok="$1" b="$2" owner open
@@ -365,7 +368,10 @@ carryback_pr() {
 step_carryback() {
   local ref url
   ref="$(jq -r '.cms_ref // ""' <<<"$CARD")"
-  case "$ref" in security/[0-9]*.[0-9]*) ;; *) CARRY_NOTE="from ${ref:-main}, nothing to carry back"; return 0 ;; esac
+  case "$ref" in
+    security/[0-9]*.[0-9]* | embargo/[0-9]*.[0-9]* | rehearsal/security/[0-9]*.[0-9]* | rehearsal/embargo/[0-9]*.[0-9]*) ;;
+    *) CARRY_NOTE="from ${ref:-main}, nothing to carry back"; return 0 ;;
+  esac
   if [ "$TARGET" != atelier-cms ]; then CARRY_NOTE="carry-back PR for $ref not opened (rehearsal)"; return 0; fi
   url="$(carryback_pr "$TOK_CMS" "$ref")" || lane_die "could not open the carry-back PR $ref → main in $CMS_REPO"
   CARRY_NOTE="carry-back PR $url"
@@ -424,7 +430,7 @@ results_md() {
   echo
   echo "- image \`$IMAGE:$TAG\` = \`:latest\` = \`$MANIFEST_DIGEST\`"
   echo "- smoked + shipped: amd64 \`$D_amd64\`, arm64 \`$D_arm64\`"
-  echo "- cms tag \`$CMS_TAG\` · $SEC_NOTE · $CARRY_NOTE · $LEDGER_NOTE"
+  echo "- cms tag \`$CMS_TAG\` · $CARRY_NOTE · $LEDGER_NOTE"
   echo "- $WEB_NOTE"
   echo
   cat "$REPORT"
@@ -467,7 +473,7 @@ on_exit() {
   exit "$rc"
 }
 
-STEPS="inputs version tokens card preflight cosign manifest sign sbom git release verify cms_tag security carryback ledger website report"
+STEPS="inputs version tokens card preflight cosign manifest sign sbom git release verify cms_tag carryback ledger website report"
 
 main() {
   # lane-auto.yml (the 24 h fallback, 0546) publishes a candidate from a run on main: it names the

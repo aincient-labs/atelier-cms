@@ -1,0 +1,61 @@
+name: Lane fallback timer (24 h)
+run-name: "24 h fallback timer: ${{ inputs.candidate }}"
+
+# Decision 0548: the clock for the 24 h fallback (0546). GitHub's `schedule` is best-effort (it
+# dropped most hourly lane-auto runs in Dec 2026, and it is switched off after 60 days without
+# repository activity), so lane-auto.yml's hourly schedule is only the backstop.
+# lane-release.yml's `timer` job starts this workflow on main the moment a candidate's builds
+# finish, which is when its publish job starts waiting for the approval and the fallback's 24 h
+# begin. The job waits in environment lane-timer (deployment branches: main only; protection rule:
+# wait timer 1450 min = 24 h + 10 min; no reviewers, no secrets), then starts lane-auto.yml on
+# main. It decides nothing: lane-auto's checks still decide whether anything is released, so a
+# timer that fires early, twice, or after a maintainer rejected the candidate does nothing.
+# The rehearsal sandbox sets its own wait timer to LANE_AUTO_WAIT_MINUTES + 5.
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: The candidate branch whose builds finished (for the log only)
+        required: true
+        type: string
+      run:
+        description: Its lane-release run id (for the log only)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  wait:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: lane-timer
+    permissions:
+      actions: write
+    steps:
+      # A workflow that names a missing environment makes GitHub create it with no protection rules,
+      # so a timer that did not wait means lane-timer is missing or misconfigured: say so loudly.
+      - name: The environment made this job wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          WAIT_VAR: ${{ vars.LANE_AUTO_WAIT_MINUTES }}
+        run: |
+          want=1440
+          case "$REPO" in *-rehearsal) [[ "$WAIT_VAR" =~ ^[0-9]+$ ]] && [ "$WAIT_VAR" -ge 1 ] && [ "$WAIT_VAR" -le 1440 ] && want="$WAIT_VAR" ;; esac
+          created="$(gh api "repos/$REPO/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)"   # this attempt
+          waited=$(( ($(date +%s) - $(date -d "$created" +%s)) / 60 ))
+          echo "waited $waited min; the fallback needs $want"
+          [ "$waited" -ge "$want" ] || { echo "::error::environment lane-timer did not hold this job for $want min (it waited $waited): set its wait timer (decision 0548)"; exit 1; }
+      - name: Start the 24 h fallback check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CANDIDATE: ${{ inputs.candidate }}
+          RUN: ${{ inputs.run }}
+        run: |
+          echo "$CANDIDATE (lane-release run $RUN): its approval has waited for the fallback; lane-auto decides."
+          gh workflow run lane-auto.yml --repo "$REPO" --ref main
