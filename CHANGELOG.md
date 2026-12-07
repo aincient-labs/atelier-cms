@@ -7,6 +7,11 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.33.2] — 2026-12-07
+
+### Security
+- The image is rebuilt with libde265-0 1.1.3-0+deb13u1 (was 1.0.15-1+deb13u2): fixes CVE-2026-88373.
+
 ## [0.33.1] — 2026-12-05
 
 **Updated system packages, including OpenSSL.**
