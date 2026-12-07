@@ -90,6 +90,25 @@ final class ChromeUtilitiesAreBuiltTest extends TestCase {
   ];
 
   /**
+   * Utilities the narrow-screen menu depends on (atelier-cms#40).
+   *
+   * Same silent failure as the switcher: `md:hidden` is what hides the menu
+   * button on desktop, `has-[details[open]]:z-30` lifts a non-sticky header
+   * above the page while the panel is open, `min-h-11` is the 44px touch
+   * target, and the marker rule hides Safari's disclosure triangle. A stale
+   * bundle would show the button on desktop or a panel under the content.
+   */
+  private const MOBILE_MENU_UTILITIES = [
+    'md\\:hidden',
+    'has-\\[details\\[open\\]\\]\\:z-30',
+    'min-h-11',
+    'inset-x-0',
+    'overscroll-contain',
+    'border-l',
+    '\\[\\&\\:\\:-webkit-details-marker\\]\\:hidden',
+  ];
+
+  /**
    * Utilities named in the chrome Twig that Tailwind must have emitted.
    *
    * Deliberately narrow: sizing utilities chosen by a prop value, which are the
@@ -116,7 +135,7 @@ final class ChromeUtilitiesAreBuiltTest extends TestCase {
         }
       }
     }
-    $found = array_merge($found, self::SWITCHER_UTILITIES);
+    $found = array_merge($found, self::SWITCHER_UTILITIES, self::MOBILE_MENU_UTILITIES);
     $found = array_values(array_unique($found));
     sort($found);
 

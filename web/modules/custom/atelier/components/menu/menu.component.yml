@@ -13,9 +13,9 @@ props:
       description: 'The menu machine name (used for the nav aria-label / styling hook).'
     variant:
       type: string
-      enum: [header, footer]
+      enum: [header, footer, mobile]
       default: header
-      description: 'header = hover/focus dropdown nav; footer = grouped/indented column list.'
+      description: 'header = hover/focus dropdown nav; footer = grouped/indented column list; mobile = vertical list with every level shown (the site header''s narrow-screen panel).'
     max_depth:
       type: integer
       default: 0

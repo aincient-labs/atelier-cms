@@ -125,25 +125,33 @@ final class PageSpikeController implements ContainerInjectionInterface {
     ];
     $content = (string) $this->renderer->renderInIsolation($build);
     $path = $this->moduleList->getPath('aincient_pages');
-    $content .= $this->galleryIsland($content, $path);
+    $content .= $this->islands($content, $path);
     $css = base_path() . $path . '/assets/aincient-pages.css?v=' . @filemtime("$path/assets/aincient-pages.css");
     return new Response($this->shell($content, $css, $title, $this->brand->cssVariables(), '', FALSE));
   }
 
   /**
-   * The gallery island's script tag, or '' (DECISIONS 0523).
+   * Script tags for the islands the rendered markup needs, or ''.
    *
-   * Carousel controls + lightbox over a carousel that already scrolls with no
-   * JavaScript. Loaded only when a carousel or lightbox gallery rendered; the
-   * studio previews get it too, so the author can try the controls before
-   * publishing. The bespoke shell bypasses #attached (the consent.js precedent).
+   * Each island is progressive enhancement over markup that already works with
+   * no JavaScript, and is loaded only when its hook attribute is in $content:
+   *  - gallery (DECISIONS 0523): carousel controls + lightbox, for a carousel
+   *    or lightbox gallery. The studio previews get it too, so the author can
+   *    try the controls before publishing.
+   *  - site-menu (atelier-cms#40): Escape / tap-outside / close-on-widen for
+   *    the site header's narrow-screen menu disclosure.
+   * The bespoke shell bypasses #attached (the consent.js precedent); the
+   * static export picks the files up from these script tags.
    */
-  private function galleryIsland(string $content, string $path): string {
-    if (!str_contains($content, 'data-gallery=')) {
-      return '';
+  private function islands(string $content, string $path): string {
+    $tags = '';
+    foreach (['data-gallery=' => 'gallery', 'data-site-menu' => 'site-menu'] as $hook => $island) {
+      if (str_contains($content, $hook)) {
+        $src = htmlspecialchars(base_path() . $path . "/js/$island.js?v=" . @filemtime("$path/js/$island.js"), ENT_QUOTES);
+        $tags .= "\n<script src=\"$src\" defer></script>";
+      }
     }
-    $src = htmlspecialchars(base_path() . $path . '/js/gallery.js?v=' . @filemtime("$path/js/gallery.js"), ENT_QUOTES);
-    return "\n<script src=\"$src\" defer></script>";
+    return $tags;
   }
 
   /**
@@ -165,6 +173,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
     ];
     $content = (string) $this->renderer->renderInIsolation($build);
     $path = $this->moduleList->getPath('aincient_pages');
+    $content .= $this->islands($content, $path);
     $css = base_path() . $path . '/assets/aincient-pages.css?v=' . @filemtime("$path/assets/aincient-pages.css");
     // Chrome preview is always a studio surface — never show the consent banner.
     return new Response($this->shell($content, $css, 'Chrome preview', $this->brand->cssVariables(), '', FALSE));
@@ -292,7 +301,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
       $islandSrc = htmlspecialchars(base_path() . $path . '/js/collection.js?v=' . @filemtime("$path/js/collection.js"), ENT_QUOTES);
       $content .= "\n<script src=\"$islandSrc\" defer></script>";
     }
-    $content .= $this->galleryIsland($content, $path);
+    $content .= $this->islands($content, $path);
     // The site brand: a :root override injected after the stylesheet, so the
     // design tokens reskin every component with no rebuild.
     $brandCss = $this->brand->cssVariables();

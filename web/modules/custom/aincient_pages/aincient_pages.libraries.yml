@@ -38,3 +38,12 @@ consent:
       css/consent.css: {}
   js:
     js/consent.js: { attributes: { defer: true } }
+
+# Site menu island (atelier-cms#40): Escape / tap-outside / close-on-widen for
+# the site header's narrow-screen menu, a native <details> that works without
+# it. Attached on the themed render path when the header has a menu; the raw-HTML
+# page shell links js/site-menu.js directly (PageSpikeController::islands()).
+site-menu:
+  version: 1.x
+  js:
+    js/site-menu.js: { attributes: { defer: true } }

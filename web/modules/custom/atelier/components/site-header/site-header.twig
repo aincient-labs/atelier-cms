@@ -4,7 +4,10 @@
 {% set is_centered = (logo_position|default('left')) == 'center' %}
 {% set nav_justify = {'end': 'justify-end', 'center': 'justify-center', 'start': 'justify-start'}[nav_alignment|default('end')]|default('justify-end') %}
 {% set logo_height = {'small': 'h-6', 'medium': 'h-8', 'large': 'h-12'}[logo_size|default('medium')]|default('h-8') %}
-<header class="{{ (sticky ?? true) ? 'sticky top-0 z-30 ' : '' }}border-b border-border bg-background/85 backdrop-blur">
+{# Not sticky: `relative` so the mobile menu panel is positioned against the
+   header (a sticky header already is), raised above the page only while that
+   menu is open, so a closed header stacks exactly as it always has. #}
+<header class="{{ (sticky ?? true) ? 'sticky top-0 z-30 ' : 'relative has-[details[open]]:z-30 ' }}border-b border-border bg-background/85 backdrop-blur">
   <div class="mx-auto max-w-7xl px-6 {{ is_centered ? 'py-4 flex flex-col items-center gap-3' : 'h-[var(--site-header-height)] flex items-center gap-6' }}">
     <a href="/" class="flex items-center gap-2 font-display text-lg font-bold tracking-tight text-foreground">
       {% if logo_url %}
@@ -97,6 +100,29 @@
           </div>
         </div>
       {% endif %}
+    {% endif %}
+    {% if nav %}
+      {# Narrow screens (atelier-cms#40): the Primary nav above is `hidden md:flex`,
+         so below md the same menu opens from this disclosure instead. A native
+         <details>: it works with no JavaScript and on an exported site, and
+         screen readers announce it as expandable. js/site-menu.js (loaded only
+         when this element is on the page) adds Escape, tap-outside and
+         close-on-widen. Exactly one "Primary" nav is displayed at any width,
+         so assistive tech never sees two. `md:hidden`, never a bare `hidden`
+         (core's hidden.module.css, see the language switcher). #}
+      <details data-site-menu class="md:hidden {{ is_centered or language_links|default([])|length > 1 ? '' : 'ml-auto' }}">
+        <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded px-3 text-sm font-medium text-foreground transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current [&::-webkit-details-marker]:hidden">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" class="h-5 w-5 shrink-0">
+            <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <span>{{ 'Menu'|t }}</span>
+        </summary>
+        <nav aria-label="Primary" class="absolute inset-x-0 top-full max-h-[calc(100dvh-var(--site-header-height,4rem))] overflow-y-auto overscroll-contain border-b border-border bg-background shadow-[var(--popover-shadow)]">
+          <div class="mx-auto max-w-7xl px-6 py-3">
+            {{ include('atelier:menu', { items: nav, name: 'main', variant: 'mobile' }, with_context = false) }}
+          </div>
+        </nav>
+      </details>
     {% endif %}
   </div>
 </header>

@@ -8,6 +8,9 @@
      depth's hover independent so hovering a parent doesn't open every descendant.
    - footer: grouped columns — each top-level item is a heading with its children
      stacked beneath it; deeper levels indent.
+   - mobile: the site header's narrow-screen panel (atelier-cms#40). One
+     vertical list with EVERY level shown and indented: touch screens have no
+     hover, so nothing hides behind a flyout and any page is one tap away.
 
   Tailwind v4 scans for LITERAL utility strings, so every class (incl. the named
   group/reveal variants) is written out verbatim below — never interpolated.
@@ -15,6 +18,8 @@
 {% import _self as menu %}
 {% if (variant|default('header')) == 'footer' %}
   {{ menu.footer_level(items|default([]), 0, max_depth|default(0), name|default('')) }}
+{% elseif variant == 'mobile' %}
+  {{ menu.mobile_level(items|default([]), 0, max_depth|default(0), name|default('')) }}
 {% else %}
   {{ menu.header_level(items|default([]), 0, max_depth|default(0), name|default(''), align|default('end')) }}
 {% endif %}
@@ -97,6 +102,30 @@
         {% endif %}
         {% if has_children %}
           {{ menu.footer_level(kids, depth + 1, max_depth, '') }}
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+{% endmacro %}
+
+{% macro mobile_level(items, depth, max_depth, name) %}
+  {% import _self as menu %}
+  {# Rows are at least 44px tall (min-h-11, WCAG 2.5.5). Nested levels hang off
+     a hairline so the hierarchy reads without relying on indentation alone. #}
+  <ul{% if depth == 0 and name %} data-menu="{{ name }}"{% endif %} class="{{ depth == 0 ? 'flex flex-col' : 'ml-3 flex flex-col border-l border-border pl-4' }}">
+    {% for item in items %}
+      {% set kids = item.below|default([]) %}
+      {% set has_children = kids is not empty and (max_depth == 0 or depth + 1 < max_depth) %}
+      <li>
+        {% if item.url|default('') == '' %}
+          {# Untranslated parent (see header_level): its children are listed right
+             below it, so it is a plain heading here, not a control. #}
+          <span class="flex min-h-11 items-center text-sm font-semibold text-muted-foreground">{{ item.label }}</span>
+        {% else %}
+          <a href="{{ item.url }}" class="flex min-h-11 items-center {{ depth == 0 ? 'text-base font-medium' : 'text-sm' }} underline-offset-4 hover:underline">{{ item.label }}</a>
+        {% endif %}
+        {% if has_children %}
+          {{ menu.mobile_level(kids, depth + 1, max_depth, '') }}
         {% endif %}
       </li>
     {% endfor %}
