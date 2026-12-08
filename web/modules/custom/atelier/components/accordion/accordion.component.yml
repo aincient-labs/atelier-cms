@@ -54,6 +54,7 @@ thirdPartySettings:
                 - component: image
                   props:
                     image: 'placeholder:wide'
+                    fit: whole
                     caption: 'The business settings screen.'
             - label: '2. Import your clients'
               open: false

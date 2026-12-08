@@ -1,0 +1,18 @@
+uuid: a4025ad5-2ce4-4349-aa9b-2e006d4c93d2
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 1168w876h
+label: 1168w876h
+effects:
+  565ef56a-a884-4392-99b7-3a3e4d0ccd6e:
+    uuid: 565ef56a-a884-4392-99b7-3a3e4d0ccd6e
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 1168
+      height: 876
+      crop_type: focal_point
+      upscale: false

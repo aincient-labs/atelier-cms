@@ -1,0 +1,15 @@
+uuid: ea222d55-965f-48e8-958e-5a580dbddb52
+langcode: en
+status: true
+dependencies: {  }
+name: 2048w
+label: 2048w
+effects:
+  1c8241cc-50dc-4efe-8294-f680719be9b6:
+    uuid: 1c8241cc-50dc-4efe-8294-f680719be9b6
+    id: image_scale
+    weight: 1
+    data:
+      width: 2048
+      height: null
+      upscale: false

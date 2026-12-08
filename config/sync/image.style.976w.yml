@@ -1,0 +1,15 @@
+uuid: b1669491-b4f8-437d-89eb-bad4fabb5143
+langcode: en
+status: true
+dependencies: {  }
+name: 976w
+label: 976w
+effects:
+  49c8c536-6c65-4e9e-9c18-7ed1dd539220:
+    uuid: 49c8c536-6c65-4e9e-9c18-7ed1dd539220
+    id: image_scale
+    weight: 1
+    data:
+      width: 976
+      height: null
+      upscale: false

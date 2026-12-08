@@ -1,0 +1,15 @@
+uuid: 2ec40b71-352d-4351-a249-648e7454cb13
+langcode: en
+status: true
+dependencies: {  }
+name: 1280w
+label: 1280w
+effects:
+  ddf7602e-cb5f-4a8d-81d5-bfa1e635d260:
+    uuid: ddf7602e-cb5f-4a8d-81d5-bfa1e635d260
+    id: image_scale
+    weight: 1
+    data:
+      width: 1280
+      height: null
+      upscale: false

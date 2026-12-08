@@ -1,0 +1,15 @@
+uuid: 6fac1e15-8b69-4f66-9ec3-bdc02825ab3a
+langcode: en
+status: true
+dependencies: {  }
+name: 432w
+label: 432w
+effects:
+  906a58b7-bac1-4a49-86c9-b7cbd942385f:
+    uuid: 906a58b7-bac1-4a49-86c9-b7cbd942385f
+    id: image_scale
+    weight: 1
+    data:
+      width: 432
+      height: null
+      upscale: false

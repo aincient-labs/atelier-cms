@@ -1,0 +1,15 @@
+uuid: f028fcb1-9f3c-41e6-8c34-cffe1e45239c
+langcode: en
+status: true
+dependencies: {  }
+name: 584w
+label: 584w
+effects:
+  438416a0-71cc-44d9-8c27-fb352b2572d5:
+    uuid: 438416a0-71cc-44d9-8c27-fb352b2572d5
+    id: image_scale
+    weight: 1
+    data:
+      width: 584
+      height: null
+      upscale: false

@@ -10,6 +10,10 @@ props:
       enum: [default, muted, brand, inverted]
       default: muted
     heading: { type: string }
+    # Logo height (0552): the header's logo_size steps. No default: absent = medium.
+    size:
+      type: string
+      enum: [small, medium, large]
     logos:
       type: array
       description: 'Array of { name, image, url }. image optional (falls back to the name as text).'
@@ -22,10 +26,11 @@ thirdPartySettings:
     image_props:
       image:
         style: medium
-    use: 'A quiet row of partner/customer logos under the hero — instant "trusted by" credibility. One line of marks.'
+    use: 'A quiet row of partner/customer logos under the hero — instant "trusted by" credibility. One line of marks. size small|medium|large sets how big the marks are (absent = medium).'
     props:
       tone: ''
       heading: ''
+      size: small|medium|large
       logos: '[{name,image,url}]'
     # Preview fixtures for the Components studio (DECISIONS 0455) — page-schema props.
     examples:

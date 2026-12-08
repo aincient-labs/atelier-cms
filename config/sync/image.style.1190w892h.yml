@@ -1,0 +1,18 @@
+uuid: 3fb2690c-e394-43c4-8c10-b9530c3a7e79
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 1190w892h
+label: 1190w892h
+effects:
+  518c8333-d5e9-4fbb-b238-139faac36333:
+    uuid: 518c8333-d5e9-4fbb-b238-139faac36333
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 1190
+      height: 892
+      crop_type: focal_point
+      upscale: false

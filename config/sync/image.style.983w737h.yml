@@ -1,0 +1,18 @@
+uuid: 8fb00fff-903a-4410-9d31-eeccedca2868
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 983w737h
+label: 983w737h
+effects:
+  3bc2d3fc-bf78-48c3-ba6b-0d6928d1c60d:
+    uuid: 3bc2d3fc-bf78-48c3-ba6b-0d6928d1c60d
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 983
+      height: 737
+      crop_type: focal_point
+      upscale: false

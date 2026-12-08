@@ -33,14 +33,15 @@ pricing section", "put testimonials after the features") and the assistant place
 - **`hero`** — the top-of-page opener, the only full-viewport section. Centered or split
   with an image. Open every page with one.
 - **`logos`** — a quiet row of partner or customer logos for instant "trusted by"
-  credibility.
+  credibility. **Size** sets how big the marks are: small, medium (the default) or large.
 - **`divider`** — a light separator between sections: a rule, breathing space, or a small
   centered label.
 
 ### Telling your story
 
 - **`content`** — a prose block paired with an image (or text-only). Alternate the image
-  side as you stack these.
+  side as you stack these. **Fit** decides whether the image is cropped to its frame or
+  shown whole; see [Show the whole picture](#show-the-whole-picture).
 - **`markdown`** — a block of long-form body text you author in Markdown (headings, lists,
   links, bold/italic, blockquotes), rendered with a reading-optimised prose measure. Reach
   for it when you have free-form formatted copy that no structured section models.
@@ -48,6 +49,8 @@ pricing section", "put testimonials after the features") and the assistant place
 - **`stats`** — a row of headline numbers for social proof.
 - **`gallery`** — a set of images, in one of two arrangements:
   - **grid** (the default) — a tiled overview: screenshots, product shots, team photos.
+    With **Fit** set to whole, every tile keeps the same size and each image sits inside
+    it uncut; with crop, images fill their tiles.
   - **carousel** — one image at a time, shown whole and never cropped. Visitors step
     through with the arrow buttons, the arrow keys, or a swipe. Made for artwork, a
     portfolio piece, or a photo series.
@@ -56,7 +59,8 @@ pricing section", "put testimonials after the features") and the assistant place
   between images and Esc to close. See [Show artwork one image at a time](#show-artwork-one-image-at-a-time).
 - **`image`** — a single standalone image with an optional caption (a figure). Reach for it
   to place one picture on its own — a screenshot, photo, diagram, or chart — when `content`
-  (image *with* text) and `gallery` (a *set* of images) don't fit.
+  (image *with* text) and `gallery` (a *set* of images) don't fit. **Fit** decides whether
+  it is cropped or shown whole.
 - **`banner`** — a short, bold full-width statement band.
 
 ### Building trust
@@ -187,6 +191,25 @@ a lightbox".
   The carousel works without JavaScript too: it still swipes and scrolls, and each image
   links to its full-size file. A [static export](/static-export) carries the carousel and
   the full-size images with it.
+</Tip>
+
+## Show the whole picture
+
+Images in an `image`, `content` or `gallery` section have a **Fit** setting:
+
+- **Whole** shows the entire picture at its own shape: a wide photo stays wide, a tall
+  screenshot stays tall, and nothing is cut off. A small image is never stretched past its
+  own size.
+- **Crop** fills a fixed 4:3 frame, so sections line up evenly, but the edges of a picture
+  that has another shape are cut off.
+
+Sections you add from now on start with **Whole**. Sections already on your pages keep
+showing as before (cropped) until you change them. To change one, open the page in the
+[Pages room](/page-studio) and set **Fit** in the section's fields, or ask: "show the whole
+picture in the second image" or "crop the gallery images so the tiles look even".
+
+<Tip>
+  The gallery's carousel always shows images whole, whatever Fit says.
 </Tip>
 
 ## How sections stay consistent

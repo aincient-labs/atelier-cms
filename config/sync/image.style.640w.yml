@@ -1,0 +1,15 @@
+uuid: 4deaf6f0-11ac-4c84-b000-9bd2b3b3b678
+langcode: en
+status: true
+dependencies: {  }
+name: 640w
+label: 640w
+effects:
+  532ddb28-a5e1-4ce3-9bf0-c2aa53039de6:
+    uuid: 532ddb28-a5e1-4ce3-9bf0-c2aa53039de6
+    id: image_scale
+    weight: 1
+    data:
+      width: 640
+      height: null
+      upscale: false

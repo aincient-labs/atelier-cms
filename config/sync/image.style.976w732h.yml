@@ -1,0 +1,18 @@
+uuid: cff62bc5-a38c-433b-88c0-5e345939f773
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 976w732h
+label: 976w732h
+effects:
+  07a544ac-c7ae-40dd-95a4-1c3a8ed1d05a:
+    uuid: 07a544ac-c7ae-40dd-95a4-1c3a8ed1d05a
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 976
+      height: 732
+      crop_type: focal_point
+      upscale: false

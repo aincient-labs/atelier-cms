@@ -1,0 +1,15 @@
+uuid: a1edd518-6e94-4768-b505-6a3f11176722
+langcode: en
+status: true
+dependencies: {  }
+name: 1190w
+label: 1190w
+effects:
+  53aacc05-cb0b-45be-bb94-4719f984c353:
+    uuid: 53aacc05-cb0b-45be-bb94-4719f984c353
+    id: image_scale
+    weight: 1
+    data:
+      width: 1190
+      height: null
+      upscale: false

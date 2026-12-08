@@ -1,0 +1,15 @@
+uuid: f71b0303-6111-4ea3-b791-acae011bb295
+langcode: en
+status: true
+dependencies: {  }
+name: 320w
+label: 320w
+effects:
+  e5d2a72d-5f8b-4988-9fef-9ed4406d9bbe:
+    uuid: e5d2a72d-5f8b-4988-9fef-9ed4406d9bbe
+    id: image_scale
+    weight: 1
+    data:
+      width: 320
+      height: null
+      upscale: false

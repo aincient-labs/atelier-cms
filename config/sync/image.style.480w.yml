@@ -1,0 +1,15 @@
+uuid: 99dc5119-bbb8-45ad-b92d-e8b2faf184b4
+langcode: en
+status: true
+dependencies: {  }
+name: 480w
+label: 480w
+effects:
+  bf118b5a-2583-4839-9d7d-cc4b3d40ffc0:
+    uuid: bf118b5a-2583-4839-9d7d-cc4b3d40ffc0
+    id: image_scale
+    weight: 1
+    data:
+      width: 480
+      height: null
+      upscale: false

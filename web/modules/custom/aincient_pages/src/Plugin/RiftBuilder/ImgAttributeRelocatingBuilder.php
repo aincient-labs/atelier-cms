@@ -8,6 +8,7 @@ use Drupal\rift\Attribute\RiftBuilder;
 use Drupal\rift\DTO\PictureConfig;
 use Drupal\rift\Html\ElementBase;
 use Drupal\rift\Html\PictureElement;
+use Drupal\rift\Html\SourceElement;
 use Drupal\rift\Plugin\RiftBuilder\DefaultBuilder;
 use Drupal\rift\RiftMediaSourceInterface;
 use Drupal\rift\RiftSourceInterface;
@@ -23,8 +24,16 @@ use Drupal\rift\RiftSourceInterface;
  * page's first image-bearing section, `loading="lazy"` below the fold — see
  * PageSpikeController::$lcpImagePending) reach the element the browser reads.
  *
- * Delete when rift does this upstream (the relocation then becomes a no-op:
- * the picture bag simply never carries these attributes).
+ * Two more fixes ride here (image fit, DECISIONS 0551/0552):
+ * - A `px` size (`xl:976px`) reaches the `sizes` attribute without its unit
+ *   (rift trims "px"), so the unit is put back. Browsers ignore `sizes` next
+ *   to the 1x/2x srcset rift emits, so this only keeps the markup valid.
+ * - The picture carries the original image width as `--ain-natural-w`. Rift
+ *   never upscales, so a small picture's 2x candidate is the same small file
+ *   and the browser would draw it at half size; the whole-picture CSS caps the
+ *   <img> at this width instead.
+ *
+ * Delete each part when rift does it upstream.
  */
 #[RiftBuilder(
   id: 'aincient_img_attributes',
@@ -55,7 +64,28 @@ class ImgAttributeRelocatingBuilder extends DefaultBuilder {
         $pictureAttribute->removeAttribute($name);
       }
     }
+    $width = $riftMediaSource->getImageData($media)->getWidth();
+    if ($width) {
+      $style = trim((string) ($pictureAttribute->offsetExists('style') ? $pictureAttribute->offsetGet('style') : ''));
+      $pictureAttribute->setAttribute('style', ltrim($style . ($style !== '' && !str_ends_with($style, ';') ? ';' : '') . ' --ain-natural-w:' . (int) $width . 'px'));
+    }
     return $picture;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function adjustSourceElements(array &$source_elements, PictureConfig $config, ?MediaInterface $media = NULL): void {
+    foreach ($source_elements as $source) {
+      if (!$source instanceof SourceElement) {
+        continue;
+      }
+      foreach ($source->getSizes() as $item) {
+        if (preg_match('/^\d+(\.\d+)?$/', $item->getWidth())) {
+          $item->setWidth($item->getWidth() . 'px');
+        }
+      }
+    }
   }
 
 }

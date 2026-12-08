@@ -1,0 +1,15 @@
+uuid: af7035d8-08be-425b-a88a-3fb20da1ac40
+langcode: en
+status: true
+dependencies: {  }
+name: 2560w
+label: 2560w
+effects:
+  d1624d62-8273-4946-93ee-54f67154c147:
+    uuid: d1624d62-8273-4946-93ee-54f67154c147
+    id: image_scale
+    weight: 1
+    data:
+      width: 2560
+      height: null
+      upscale: false

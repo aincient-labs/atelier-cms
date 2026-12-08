@@ -52,16 +52,36 @@ view_modes:
     attributes:
       loading: eager
     fallback_transform: 1280w640h-webp-80
+  image:
+    label: 'Image section (4x3)'
+    sizes: 'xs:85vw sm:90vw md:93vw lg:96vw xl:976px'
+    aspect_ratios: '4x3 4x3 4x3 4x3 4x3'
+    fallback_transform: 976w732h-webp-80
+  image_whole:
+    label: 'Image section, whole picture'
+    sizes: 'xs:85vw sm:90vw md:93vw lg:96vw xl:976px'
+    aspect_ratios: 'nop nop nop nop nop'
+    fallback_transform: 976w-webp-80
   content:
     label: 'Content image (4x3)'
-    sizes: 'xs:100vw sm:100vw md:100vw lg:100vw xl:100vw'
+    sizes: 'xs:85vw sm:90vw md:93vw lg:96vw xl:584px'
     aspect_ratios: '4x3 4x3 4x3 4x3 4x3'
-    fallback_transform: 1280w960h-webp-80
+    fallback_transform: 584w438h-webp-80
+  content_whole:
+    label: 'Content image, whole picture'
+    sizes: 'xs:85vw sm:90vw md:93vw lg:96vw xl:584px'
+    aspect_ratios: 'nop nop nop nop nop'
+    fallback_transform: 584w-webp-80
   gallery:
     label: 'Gallery (4x3)'
     sizes: 'xs:100vw sm:100vw md:100vw lg:100vw xl:100vw'
     aspect_ratios: '4x3 4x3 4x3 4x3 4x3'
     fallback_transform: 1280w960h-webp-80
+  gallery_whole:
+    label: 'Gallery, whole picture'
+    sizes: 'xs:100vw sm:100vw md:100vw lg:100vw xl:100vw'
+    aspect_ratios: 'nop nop nop nop nop'
+    fallback_transform: 1280w-webp-80
   card:
     label: 'Card (16x9)'
     sizes: 'xs:100vw sm:100vw md:100vw lg:100vw xl:100vw'

@@ -1,0 +1,15 @@
+uuid: dbb51545-c724-4566-a9eb-51931bc24e27
+langcode: en
+status: true
+dependencies: {  }
+name: 1024w
+label: 1024w
+effects:
+  2e58c798-a786-4659-9ec6-3e0a30afc316:
+    uuid: 2e58c798-a786-4659-9ec6-3e0a30afc316
+    id: image_scale
+    weight: 1
+    data:
+      width: 1024
+      height: null
+      upscale: false

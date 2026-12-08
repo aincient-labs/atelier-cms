@@ -1,0 +1,15 @@
+uuid: 8ce7527d-6d08-415a-bcb5-0e7fcb649f33
+langcode: en
+status: true
+dependencies: {  }
+name: 1952w
+label: 1952w
+effects:
+  26212ca4-5594-4a08-b443-558d1f418cdf:
+    uuid: 26212ca4-5594-4a08-b443-558d1f418cdf
+    id: image_scale
+    weight: 1
+    data:
+      width: 1952
+      height: null
+      upscale: false

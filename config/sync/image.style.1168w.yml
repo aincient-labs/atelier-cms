@@ -1,0 +1,15 @@
+uuid: 5d66a973-e728-4cbb-8607-7a0657de035f
+langcode: en
+status: true
+dependencies: {  }
+name: 1168w
+label: 1168w
+effects:
+  4238c93b-fa95-44a7-b374-dfc149fc3cc6:
+    uuid: 4238c93b-fa95-44a7-b374-dfc149fc3cc6
+    id: image_scale
+    weight: 1
+    data:
+      width: 1168
+      height: null
+      upscale: false

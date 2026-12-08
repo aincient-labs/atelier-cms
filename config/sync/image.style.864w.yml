@@ -1,0 +1,15 @@
+uuid: 7f277b77-036f-4d27-a66a-cc4f03e9ff2b
+langcode: en
+status: true
+dependencies: {  }
+name: 864w
+label: 864w
+effects:
+  822297f6-3e93-47d8-b648-a9b740be370a:
+    uuid: 822297f6-3e93-47d8-b648-a9b740be370a
+    id: image_scale
+    weight: 1
+    data:
+      width: 864
+      height: null
+      upscale: false

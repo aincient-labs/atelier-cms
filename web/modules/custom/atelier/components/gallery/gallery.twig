@@ -11,6 +11,10 @@
   4: 'sm:grid-cols-2 lg:grid-cols-4',
 }[columns|default(3)] %}
 {% set carousel = variant|default('grid') == 'carousel' %}
+{# fit (0552), grid only: crop (absent) fills each tile; whole = even 4:3 tiles
+   with each image fitted inside on a soft background, so the grid stays
+   aligned. The carousel always shows images whole and ignores it. #}
+{% set whole = fit|default('crop') == 'whole' %}
 {% set count = images|default([])|length %}
 {# data-gallery loads the island (js/gallery.js, DECISIONS 0523). A plain grid
    without a lightbox carries no hook, so it renders exactly as before. #}
@@ -60,7 +64,7 @@
                renderer (slots can't nest per gallery cell); image is its raw-URL
                fallback. Alt rides inside the picture (aria-label) for image_html. #}
             {% if lightbox %}<a href="{{ img.image_full|default(img.image) }}" class="block cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current" data-gallery-open="{{ loop.index0 }}" data-asset aria-label="{{ img.image_alt|default(img.caption|default('Open image')) }}">{% endif %}
-            {% if img.image_html %}{{ img.image_html|raw }}{% elseif img.image %}<img src="{{ img.image }}" alt="{{ img.caption }}" class="aspect-[4/3] h-full w-full object-cover transition duration-300 hover:scale-105">{% endif %}
+            {% if whole %}{% if img.image_html or img.image %}<div class="ain-tile--whole aspect-[4/3] w-full bg-muted">{% if img.image_html %}{{ img.image_html|raw }}{% else %}<img src="{{ img.image }}" alt="{{ img.caption }}">{% endif %}</div>{% endif %}{% elseif img.image_html %}{{ img.image_html|raw }}{% elseif img.image %}<img src="{{ img.image }}" alt="{{ img.caption }}" class="aspect-[4/3] h-full w-full object-cover transition duration-300 hover:scale-105">{% endif %}
             {% if lightbox %}</a>{% endif %}
             {% if img.caption %}<figcaption class="bg-card text-card-foreground px-3 py-2 text-xs text-muted-foreground"{% if lightbox %} data-gallery-caption{% endif %}>{{ img.caption|inline_md }}</figcaption>{% endif %}
           </figure>

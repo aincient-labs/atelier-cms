@@ -1,0 +1,15 @@
+uuid: e52500c5-027c-4b1d-b95b-5639f9c4d3fa
+langcode: en
+status: true
+dependencies: {  }
+name: 960w
+label: 960w
+effects:
+  cec53445-c2da-4865-8c2e-338f7db6cdde:
+    uuid: cec53445-c2da-4865-8c2e-338f7db6cdde
+    id: image_scale
+    weight: 1
+    data:
+      width: 960
+      height: null
+      upscale: false

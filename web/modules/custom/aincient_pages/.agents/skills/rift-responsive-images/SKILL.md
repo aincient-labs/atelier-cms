@@ -35,8 +35,12 @@ Ask the user if it's genuinely ambiguous; otherwise pick by the rule above.
 `config/sync/rift.settings.yml` → `view_modes:` holds the aspect ratio, sizes,
 breakpoints, formats, and `fallback_transform` per mode. Reuse an existing one if
 the aspect matches (`hero`/`content`/`gallery` 4x3, `cover` 2x1, `card` 16x9,
-`avatar` 1x1), or add a new one. If you add one:
+`avatar` 1x1; `image` 4x3 at the image section's width; `*_whole` = `nop`, the
+image's own shape), or add a new one. Give `sizes` the component's real width
+per screen (`xl:976px`, not `100vw`): rift's srcset is 1x/2x, so the transform
+width is what the browser downloads. If you add one:
 
+- A `nop` (whole picture) mode takes a width-only fallback (`976w-webp-80`).
 - Set `fallback_transform` to an aspect-matched **dimension** combined-style at the
   largest 1x breakpoint: `1280w960h-webp-80` (4x3), `1280w640h-webp-80` (2x1),
   `1280w720h-webp-80` (16x9), `512w512h-webp-80` (1x1).

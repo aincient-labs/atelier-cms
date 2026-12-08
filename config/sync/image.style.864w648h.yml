@@ -1,0 +1,18 @@
+uuid: 86a76fc8-eaf7-4a22-ae4f-41e05db8670b
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 864w648h
+label: 864w648h
+effects:
+  75ef2f61-7573-491a-8ff9-573e38688037:
+    uuid: 75ef2f61-7573-491a-8ff9-573e38688037
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 864
+      height: 648
+      crop_type: focal_point
+      upscale: false

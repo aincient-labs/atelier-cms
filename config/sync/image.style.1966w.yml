@@ -1,0 +1,15 @@
+uuid: 37fbd606-02ed-42d1-8f27-c6f28f0d8002
+langcode: en
+status: true
+dependencies: {  }
+name: 1966w
+label: 1966w
+effects:
+  9eb4656a-1c0f-474c-b0d5-73be2ef214a5:
+    uuid: 9eb4656a-1c0f-474c-b0d5-73be2ef214a5
+    id: image_scale
+    weight: 1
+    data:
+      width: 1966
+      height: null
+      upscale: false

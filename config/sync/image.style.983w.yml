@@ -1,0 +1,15 @@
+uuid: c30b5849-3987-4704-bffa-5e4bf17adefb
+langcode: en
+status: true
+dependencies: {  }
+name: 983w
+label: 983w
+effects:
+  e0c388f4-9f59-49f4-989c-67efb3f94860:
+    uuid: e0c388f4-9f59-49f4-989c-67efb3f94860
+    id: image_scale
+    weight: 1
+    data:
+      width: 983
+      height: null
+      upscale: false

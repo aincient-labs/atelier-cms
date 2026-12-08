@@ -280,4 +280,38 @@ final class KeepExistingSectionsTest extends KernelTestBase {
     $this->assertContains('newsletter', $this->container->get('aincient_pages.catalog')->for('landing')->placeableNames());
   }
 
+  /**
+   * Image fit through the real layered store (0552 D7): child blocks live in
+   * the content layer, so the keep set must read them from there. A stored
+   * image without fit — top-level or inside an accordion — never gains one; a
+   * child added to a stored accordion is new and is saved whole.
+   */
+  public function testStoredImagesNeverGainFit(): void {
+    $panel = static fn(array ...$blocks) => ['panels' => [['label' => 'P', 'blocks' => $blocks]]];
+    $id = $this->store()->store([
+      'type' => 'landing',
+      'title' => 'Fit',
+      'sections' => [
+        ['component' => 'image', 'props' => ['image' => '/a.png']],
+        ['component' => 'accordion', 'props' => $panel(['component' => 'image', 'props' => ['image' => '/old.png']])],
+      ],
+    ]);
+    $schema = $this->store()->load($id);
+    $this->assertSame('whole', $schema['sections'][0]['props']['fit'], 'A new section is saved whole.');
+
+    // Make it a page saved before fit existed.
+    unset($schema['sections'][0]['props']['fit'], $schema['sections'][1]['props']['panels'][0]['blocks'][0]['props']['fit']);
+    $this->assertTrue($this->store()->update($id, $schema));
+    $this->assertTrue($this->store()->update($id, $this->store()->load($id)));
+    $saved = $this->store()->load($id);
+    $this->assertArrayNotHasKey('fit', $saved['sections'][0]['props']);
+    $this->assertArrayNotHasKey('fit', $saved['sections'][1]['props']['panels'][0]['blocks'][0]['props']);
+
+    $saved['sections'][1]['props']['panels'][0]['blocks'][] = ['component' => 'image', 'props' => ['image' => '/new.png']];
+    $this->assertTrue($this->store()->update($id, $saved));
+    $blocks = $this->store()->load($id)['sections'][1]['props']['panels'][0]['blocks'];
+    $this->assertArrayNotHasKey('fit', $blocks[0]['props']);
+    $this->assertSame('whole', $blocks[1]['props']['fit']);
+  }
+
 }

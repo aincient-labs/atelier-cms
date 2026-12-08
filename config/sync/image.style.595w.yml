@@ -1,0 +1,15 @@
+uuid: 81d5647a-8c18-4712-94b4-dcb7e2ba5a79
+langcode: en
+status: true
+dependencies: {  }
+name: 595w
+label: 595w
+effects:
+  354b5513-9255-4c88-a23d-a5ae55d1da12:
+    uuid: 354b5513-9255-4c88-a23d-a5ae55d1da12
+    id: image_scale
+    weight: 1
+    data:
+      width: 595
+      height: null
+      upscale: false

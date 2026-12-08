@@ -19,6 +19,11 @@ props:
     body: { type: string }
     cta_label: { type: string }
     cta_url: { type: string }
+    # Image fit (0552): crop fills the frame, whole shows the picture at its
+    # own shape. No default: absent = crop, so a stored section never changes.
+    fit:
+      type: string
+      enum: [crop, whole]
 slots:
   # The paired image, supplied by the renderer as a Rift responsive <picture>
   # render array (view mode "content", 4x3) resolved from the page-schema's
@@ -36,7 +41,8 @@ thirdPartySettings:
     image_props:
       image:
         view_mode: content
-    use: 'A prose block paired with an image — explain one idea in depth. Alternate the image side (image-left/right) as you stack these; text-only drops the image.'
+        view_modes: { crop: content, whole: content_whole }
+    use: 'A prose block paired with an image — explain one idea in depth. Alternate the image side (image-left/right) as you stack these; text-only drops the image. fit whole = the whole picture at its own shape (new sections start whole); fit crop = fill the frame, cutting the edges.'
     props:
       variant: image-right|image-left|text-only
       tone: ''
@@ -45,12 +51,14 @@ thirdPartySettings:
       subheading: ''
       body: ''
       image: ''
+      fit: crop|whole
       cta_label: ''
       cta_url: ''
     # Preview fixtures for the Components studio (DECISIONS 0455) — page-schema props.
     examples:
       - name: 'Our approach'
         props:
+          fit: whole
           variant: image-right
           eyebrow: 'How we work'
           heading: 'Every project starts at the kitchen table'
@@ -61,6 +69,7 @@ thirdPartySettings:
           cta_url: '/process'
       - name: 'Clinic team'
         props:
+          fit: crop
           variant: image-left
           eyebrow: 'Physiotherapy'
           heading: 'Care that fits around your week'
@@ -70,6 +79,7 @@ thirdPartySettings:
           cta_url: '/appointments'
       - name: 'Founder note'
         props:
+          fit: whole
           variant: text-only
           eyebrow: 'Our story'
           heading: 'Software we wanted to use ourselves'

@@ -1,0 +1,18 @@
+uuid: 17ef0f1a-8b97-4c47-abe1-8b2418d99358
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 595w446h
+label: 595w446h
+effects:
+  c2932554-aaa9-4699-b067-0f65aae4e77d:
+    uuid: c2932554-aaa9-4699-b067-0f65aae4e77d
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 595
+      height: 446
+      crop_type: focal_point
+      upscale: false

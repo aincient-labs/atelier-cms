@@ -1,0 +1,15 @@
+uuid: 25e07678-3eaa-403a-9734-3bfbce4da778
+langcode: en
+status: true
+dependencies: {  }
+name: 544w
+label: 544w
+effects:
+  6c47af11-9cb5-403d-94f7-60baa73caea3:
+    uuid: 6c47af11-9cb5-403d-94f7-60baa73caea3
+    id: image_scale
+    weight: 1
+    data:
+      width: 544
+      height: null
+      upscale: false

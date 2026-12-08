@@ -1,0 +1,15 @@
+uuid: eb6bf1da-aecd-40e4-a906-85a6729ad1d1
+langcode: en
+status: true
+dependencies: {  }
+name: 272w
+label: 272w
+effects:
+  250e0018-0b37-4747-9b1a-d523533d4425:
+    uuid: 250e0018-0b37-4747-9b1a-d523533d4425
+    id: image_scale
+    weight: 1
+    data:
+      width: 272
+      height: null
+      upscale: false
