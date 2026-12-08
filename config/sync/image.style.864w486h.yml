@@ -1,0 +1,18 @@
+uuid: ccbf256d-8c30-4bb8-99ac-e6730d2b705e
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 864w486h
+label: 864w486h
+effects:
+  bbea3909-c625-4663-a6bf-6253aac5918d:
+    uuid: bbea3909-c625-4663-a6bf-6253aac5918d
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 864
+      height: 486
+      crop_type: focal_point
+      upscale: false

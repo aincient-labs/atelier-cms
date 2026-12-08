@@ -1,0 +1,18 @@
+uuid: ed753a79-8c56-4996-82c1-e4a79af9a031
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 1216w684h
+label: 1216w684h
+effects:
+  79b26269-6651-4173-b8eb-f88a85c09018:
+    uuid: 79b26269-6651-4173-b8eb-f88a85c09018
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 1216
+      height: 684
+      crop_type: focal_point
+      upscale: false

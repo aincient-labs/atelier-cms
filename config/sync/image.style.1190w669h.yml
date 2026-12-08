@@ -1,0 +1,18 @@
+uuid: 78864f0a-a063-426b-ab2a-67f15d105991
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 1190w669h
+label: 1190w669h
+effects:
+  1177e378-79d2-48bf-a5c3-e281489f70c1:
+    uuid: 1177e378-79d2-48bf-a5c3-e281489f70c1
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 1190
+      height: 669
+      crop_type: focal_point
+      upscale: false

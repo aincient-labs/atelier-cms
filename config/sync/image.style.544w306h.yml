@@ -1,0 +1,18 @@
+uuid: 53157946-f56d-4d02-af7b-43618b33b5a6
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 544w306h
+label: 544w306h
+effects:
+  8131262c-8900-4cce-99be-5fe723b7a571:
+    uuid: 8131262c-8900-4cce-99be-5fe723b7a571
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 544
+      height: 306
+      crop_type: focal_point
+      upscale: false

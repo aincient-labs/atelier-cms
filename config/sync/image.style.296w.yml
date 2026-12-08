@@ -1,0 +1,15 @@
+uuid: 2ed488a5-9922-4aa3-bc81-14673476d1fa
+langcode: en
+status: true
+dependencies: {  }
+name: 296w
+label: 296w
+effects:
+  2dec4d2c-0106-4ea9-8431-09d0d12ba3eb:
+    uuid: 2dec4d2c-0106-4ea9-8431-09d0d12ba3eb
+    id: image_scale
+    weight: 1
+    data:
+      width: 296
+      height: null
+      upscale: false

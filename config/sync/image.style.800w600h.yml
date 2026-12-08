@@ -1,0 +1,18 @@
+uuid: ed1220cf-f5d4-415d-8071-a58cc6483996
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 800w600h
+label: 800w600h
+effects:
+  2dfe20e2-846e-4a07-8666-4c07519379bf:
+    uuid: 2dfe20e2-846e-4a07-8666-4c07519379bf
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 800
+      height: 600
+      crop_type: focal_point
+      upscale: false

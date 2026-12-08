@@ -853,7 +853,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
       }
     }
     // Repeatable rows (grid cards, gallery images): pre-render each cell's image
-    // to a container-query Rift picture (HTML), since a slot can't nest per row.
+    // to a Rift picture (HTML), since a slot can't nest per row.
     $props = $this->rowPictures($name, $props, $langcode);
 
     // Link props (cta_url / secondary_url / a logo row's url) may hold a page
@@ -877,16 +877,23 @@ final class PageSpikeController implements ContainerInjectionInterface {
   }
 
   /**
-   * Pre-render a repeatable's per-row image as a container-query Rift picture.
+   * Rift third-party settings for a row (cell) picture: none (DECISIONS 0555).
    *
-   * For a component in {@see ROW_PICTURES}, walks its row array and adds an
+   * Cells are plain <picture>s sized per `columns` by their view mode; container
+   * queries would trade the real <img> for a background. GridCellBuilderTest
+   * reads this to prove which builder renders a cell.
+   */
+  public const ROW_PICTURE_SETTINGS = [];
+
+  /**
+   * Pre-render a repeatable's per-row image as a Rift picture.
+   *
+   * For a component with a `rows` map, walks its row array and adds an
    * `<image>_html` sibling to each row whose image is a resolvable media token —
-   * a container-query Rift picture flattened to markup (the slot mechanism can't
-   * nest per row). The raw token is LEFT in place so {@see resolveEmbeds()} still
-   * flattens it to a URL for the twig's no-rift / raw-URL fallback branch.
-   * Rendered in isolation: the per-image @container CSS rides inline in the
-   * markup and the 2 base rules live in aincient-pages.css (the bespoke shell
-   * doesn't auto-attach the rift_container_query library).
+   * a Rift picture flattened to markup (the slot mechanism can't nest per row).
+   * The view mode follows the section's `columns` and `fit` (0555, 0552). The
+   * raw token is LEFT in place so {@see resolveEmbeds()} still flattens it to a
+   * URL for the twig's no-rift / raw-URL fallback branch.
    */
   private function rowPictures(string $name, array $props, ?string $langcode): array {
     $rows = $this->catalog->discovered()->def($name)['rows'] ?? [];
@@ -894,7 +901,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
     if ($rowsProp === NULL) {
       return $props;
     }
-    $map = ['rows' => $rowsProp, 'image' => (string) ($rows[$rowsProp]['image'] ?? 'image'), 'view_mode' => self::viewModeFor($rows[$rowsProp], self::fitOf($props))];
+    $map = ['rows' => $rowsProp, 'image' => (string) ($rows[$rowsProp]['image'] ?? 'image'), 'view_mode' => self::viewModeFor($rows[$rowsProp], self::fitOf($props), self::columnsOf($props))];
     $styles = $rows[$rowsProp]['styles'] ?? [];
     $map['styles'] = is_array($styles) ? array_filter(array_map('strval', $styles), static fn($k) => preg_match('/^[a-z]+$/', (string) $k) === 1, ARRAY_FILTER_USE_KEY) : [];
     if ($map['view_mode'] === '' || !is_array($props[$map['rows']] ?? NULL)) {
@@ -920,9 +927,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
           $props[$map['rows']][$i][$map['image'] . '_' . $suffix] = $url;
         }
       }
-      $picture = $this->embed->picture($token, $map['view_mode'], $langcode, [
-        'rift_container_query' => ['enable_container_queries' => TRUE],
-      ], $imgAttributes);
+      $picture = $this->embed->picture($token, $map['view_mode'], $langcode, self::ROW_PICTURE_SETTINGS, $imgAttributes);
       if ($picture !== NULL) {
         $props[$map['rows']][$i][$map['image'] . '_html'] = (string) $this->renderer->renderInIsolation($picture);
         $this->lcpImagePending = FALSE;
@@ -931,18 +936,29 @@ final class PageSpikeController implements ContainerInjectionInterface {
     return $props;
   }
 
+  /** The section's columns (2|3|4); absent or unknown = 3, the SDC default. */
+  private static function columnsOf(array $props): int {
+    $columns = (int) ($props['columns'] ?? 3);
+    return in_array($columns, [2, 3, 4], TRUE) ? $columns : 3;
+  }
+
   /** The section's image fit (0552): 'whole' or 'crop' (absent/unknown). */
   private static function fitOf(array $props): string {
     return ($props['fit'] ?? NULL) === 'whole' ? 'whole' : 'crop';
   }
 
   /**
-   * The Rift view mode for an image prop or row map at a fit: its
+   * The Rift view mode for an image prop or row map at a fit: for a row map
+   * with `columns.<n>` (0555) its `columns.<n>.<fit>`, else its
    * `view_modes.<fit>`, else its single `view_mode`, else ''.
    */
-  private static function viewModeFor(mixed $tuning, string $fit): string {
+  private static function viewModeFor(mixed $tuning, string $fit, ?int $columns = NULL): string {
     if (!is_array($tuning)) {
       return '';
+    }
+    $byColumns = $columns !== NULL ? ($tuning['columns'][$columns][$fit] ?? NULL) : NULL;
+    if (is_string($byColumns) && $byColumns !== '') {
+      return $byColumns;
     }
     $byFit = $tuning['view_modes'][$fit] ?? NULL;
     return is_string($byFit) && $byFit !== '' ? $byFit : (string) ($tuning['view_mode'] ?? '');

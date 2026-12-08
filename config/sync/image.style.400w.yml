@@ -1,0 +1,15 @@
+uuid: aa011d04-f31d-405b-b891-8d5c48ea2e00
+langcode: en
+status: true
+dependencies: {  }
+name: 400w
+label: 400w
+effects:
+  bf4cc706-1c38-492f-92e1-ea1f8ef49711:
+    uuid: bf4cc706-1c38-492f-92e1-ea1f8ef49711
+    id: image_scale
+    weight: 1
+    data:
+      width: 400
+      height: null
+      upscale: false

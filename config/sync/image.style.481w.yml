@@ -1,0 +1,15 @@
+uuid: 2d6b182c-b6db-4ade-b2ad-d0dd3a18aacc
+langcode: en
+status: true
+dependencies: {  }
+name: 481w
+label: 481w
+effects:
+  bf66bc36-bdc1-41da-bfa8-8e9d9f7da418:
+    uuid: bf66bc36-bdc1-41da-bfa8-8e9d9f7da418
+    id: image_scale
+    weight: 1
+    data:
+      width: 481
+      height: null
+      upscale: false

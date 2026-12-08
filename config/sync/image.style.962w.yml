@@ -1,0 +1,15 @@
+uuid: 283e2809-3dd4-4ad7-a952-60c8b28030eb
+langcode: en
+status: true
+dependencies: {  }
+name: 962w
+label: 962w
+effects:
+  47df24c4-c1d0-4575-864c-ada679736e18:
+    uuid: 47df24c4-c1d0-4575-864c-ada679736e18
+    id: image_scale
+    weight: 1
+    data:
+      width: 962
+      height: null
+      upscale: false

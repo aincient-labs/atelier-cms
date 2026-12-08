@@ -1,0 +1,15 @@
+uuid: a9cbb400-d959-408c-a20b-52dbdb97c7d4
+langcode: en
+status: true
+dependencies: {  }
+name: 592w
+label: 592w
+effects:
+  db697281-0054-4d6a-9ce6-20ee9d92fcb0:
+    uuid: db697281-0054-4d6a-9ce6-20ee9d92fcb0
+    id: image_scale
+    weight: 1
+    data:
+      width: 592
+      height: null
+      upscale: false

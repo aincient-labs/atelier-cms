@@ -29,6 +29,11 @@ thirdPartySettings:
       cards:
         image: image
         view_mode: card
+        # Per-columns cell sizes (DECISIONS 0555); grid has no fit: both pick the 16:9 cell.
+        columns:
+          2: { crop: grid_c2, whole: grid_c2 }
+          3: { crop: grid_c3, whole: grid_c3 }
+          4: { crop: grid_c4, whole: grid_c4 }
     use: 'A bounded grid of equal "card" tiles — ONE level deep, never nested. Use for a homogeneous set that no named section fits. columns reflows the tiles.'
     props:
       tone: ''

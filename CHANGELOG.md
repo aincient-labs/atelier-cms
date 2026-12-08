@@ -7,6 +7,17 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.34.1] — 2026-12-09
+
+**Gallery and grid images download at the size of their tile.**
+- Each picture in a gallery or grid now downloads at the width of its tile instead of the full
+  screen width. On a laptop, a tile in a three-column gallery is about a tenth of its old size,
+  so pages with galleries load much faster. Your pages look the same.
+
+To update, run `atelier app update`, or re-run the installer as described in the quickstart's
+**Upgrade** section. If your site is frozen, choose **Freeze now** after updating: visitors keep
+seeing the old snapshot until you do.
+
 ## [0.34.0] — 2026-12-09
 
 **Pictures can show whole, not cropped, and images download smaller.**

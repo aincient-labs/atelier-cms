@@ -1,0 +1,18 @@
+uuid: 2eb9dd92-ed83-4d20-b176-3e4adc3f51be
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 296w222h
+label: 296w222h
+effects:
+  3fb540a6-426d-4f7f-99ad-fcba98a4557f:
+    uuid: 3fb540a6-426d-4f7f-99ad-fcba98a4557f
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 296
+      height: 222
+      crop_type: focal_point
+      upscale: false

@@ -42,8 +42,10 @@ name: Base image
 # inherits base labels and must never inherit one the Manager reads. Package
 # metadata goes on the manifest as annotations instead, which are not inherited.
 #
-# Secrets: COSIGN_PRIVATE_KEY + COSIGN_PASSWORD in the `release` Environment
-# (main + v* only) — the same key that signs the app image (cosign.pub).
+# Secrets: COSIGN_PRIVATE_KEY + COSIGN_PASSWORD in the `release-auto` Environment
+# (main only, no reviewer) — the same key that signs the app image (cosign.pub).
+# No reviewer on purpose: the security lane's base bump (0553) runs unattended,
+# and the owner's approval of the app release built on the base is the gate.
 
 on:
   push:
@@ -172,7 +174,7 @@ jobs:
     name: Merge manifest + tag + sign
     needs: [version, build]
     runs-on: ubuntu-latest
-    environment: release
+    environment: release-auto
     permissions:
       contents: read
       packages: write

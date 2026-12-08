@@ -1,0 +1,15 @@
+uuid: 804a129e-96e7-457b-b699-23b05fb13888
+langcode: en
+status: true
+dependencies: {  }
+name: 608w
+label: 608w
+effects:
+  0da26ff5-83c9-42eb-bfcd-8d741b1b498f:
+    uuid: 0da26ff5-83c9-42eb-bfcd-8d741b1b498f
+    id: image_scale
+    weight: 1
+    data:
+      width: 608
+      height: null
+      upscale: false

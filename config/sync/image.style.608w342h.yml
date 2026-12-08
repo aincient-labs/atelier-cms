@@ -1,0 +1,18 @@
+uuid: 40d024e9-ecc9-4005-8696-70c62cc1fc2e
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 608w342h
+label: 608w342h
+effects:
+  66ba4079-9ffe-4702-9fee-04efee15cdb5:
+    uuid: 66ba4079-9ffe-4702-9fee-04efee15cdb5
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 608
+      height: 342
+      crop_type: focal_point
+      upscale: false

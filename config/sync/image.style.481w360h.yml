@@ -1,0 +1,18 @@
+uuid: 42e12bb9-ad94-476b-ad31-37dfaf5cb24b
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 481w360h
+label: 481w360h
+effects:
+  8dd584c8-04c5-4916-8cf7-b3811a31edf2:
+    uuid: 8dd584c8-04c5-4916-8cf7-b3811a31edf2
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 481
+      height: 360
+      crop_type: focal_point
+      upscale: false

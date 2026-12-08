@@ -1,0 +1,15 @@
+uuid: e6c7773c-e372-481e-975d-3248312454f0
+langcode: en
+status: true
+dependencies: {  }
+name: 1216w
+label: 1216w
+effects:
+  5cf87eda-9ec6-40e8-9c86-742b64f38892:
+    uuid: 5cf87eda-9ec6-40e8-9c86-742b64f38892
+    id: image_scale
+    weight: 1
+    data:
+      width: 1216
+      height: null
+      upscale: false

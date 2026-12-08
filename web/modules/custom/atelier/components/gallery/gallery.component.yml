@@ -42,6 +42,12 @@ thirdPartySettings:
         image: image
         view_mode: gallery
         view_modes: { crop: gallery, whole: gallery_whole }
+        # Per-columns cell sizes (DECISIONS 0555): the grid's cell width is known
+        # from `columns`, so each count downloads its own width.
+        columns:
+          2: { crop: gallery_c2, whole: gallery_whole_c2 }
+          3: { crop: gallery_c3, whole: gallery_whole_c3 }
+          4: { crop: gallery_c4, whole: gallery_whole_c4 }
         # Extra per-row URLs (DECISIONS 0523): `image_slide` = an uncropped
         # scale for the carousel, `image_full` = the original for the lightbox.
         styles:

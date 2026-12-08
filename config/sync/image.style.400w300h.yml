@@ -1,0 +1,18 @@
+uuid: 4a5a6c2c-2ecd-4272-9008-63f8fb7b4757
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 400w300h
+label: 400w300h
+effects:
+  5ac54947-5db5-43cd-987d-a3f037655be3:
+    uuid: 5ac54947-5db5-43cd-987d-a3f037655be3
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 400
+      height: 300
+      crop_type: focal_point
+      upscale: false

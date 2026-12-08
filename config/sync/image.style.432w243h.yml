@@ -1,0 +1,18 @@
+uuid: 4f5a9d89-7bb1-4cd1-8ec6-59bf5855be39
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 432w243h
+label: 432w243h
+effects:
+  bd307cf3-6d03-4438-8451-e8fd797648a8:
+    uuid: bd307cf3-6d03-4438-8451-e8fd797648a8
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 432
+      height: 243
+      crop_type: focal_point
+      upscale: false

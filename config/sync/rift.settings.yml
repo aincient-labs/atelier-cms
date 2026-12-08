@@ -82,6 +82,51 @@ view_modes:
     sizes: 'xs:100vw sm:100vw md:100vw lg:100vw xl:100vw'
     aspect_ratios: 'nop nop nop nop nop'
     fallback_transform: 1280w-webp-80
+  gallery_c2:
+    label: 'Gallery cell (4x3), 2 columns'
+    sizes: 'xs:85vw sm:90vw md:93vw lg:47vw xl:608px'
+    aspect_ratios: '4x3 4x3 4x3 4x3 4x3'
+    fallback_transform: 608w456h-webp-80
+  gallery_c3:
+    label: 'Gallery cell (4x3), 3 columns'
+    sizes: 'xs:85vw sm:90vw md:93vw lg:47vw xl:400px'
+    aspect_ratios: '4x3 4x3 4x3 4x3 4x3'
+    fallback_transform: 400w300h-webp-80
+  gallery_c4:
+    label: 'Gallery cell (4x3), 4 columns'
+    sizes: 'xs:85vw sm:90vw md:93vw lg:47vw xl:296px'
+    aspect_ratios: '4x3 4x3 4x3 4x3 4x3'
+    fallback_transform: 296w222h-webp-80
+  gallery_whole_c2:
+    label: 'Gallery cell, whole picture, 2 columns'
+    sizes: 'xs:85vw sm:90vw md:93vw lg:47vw xl:608px'
+    aspect_ratios: 'nop nop nop nop nop'
+    fallback_transform: 608w-webp-80
+  gallery_whole_c3:
+    label: 'Gallery cell, whole picture, 3 columns'
+    sizes: 'xs:85vw sm:90vw md:93vw lg:47vw xl:400px'
+    aspect_ratios: 'nop nop nop nop nop'
+    fallback_transform: 400w-webp-80
+  gallery_whole_c4:
+    label: 'Gallery cell, whole picture, 4 columns'
+    sizes: 'xs:85vw sm:90vw md:93vw lg:47vw xl:296px'
+    aspect_ratios: 'nop nop nop nop nop'
+    fallback_transform: 296w-webp-80
+  grid_c2:
+    label: 'Grid card cell (16x9), 2 columns'
+    sizes: 'xs:85vw sm:90vw md:93vw lg:47vw xl:608px'
+    aspect_ratios: '16x9 16x9 16x9 16x9 16x9'
+    fallback_transform: 608w342h-webp-80
+  grid_c3:
+    label: 'Grid card cell (16x9), 3 columns'
+    sizes: 'xs:85vw sm:90vw md:93vw lg:47vw xl:400px'
+    aspect_ratios: '16x9 16x9 16x9 16x9 16x9'
+    fallback_transform: 400w225h-webp-80
+  grid_c4:
+    label: 'Grid card cell (16x9), 4 columns'
+    sizes: 'xs:85vw sm:90vw md:93vw lg:47vw xl:296px'
+    aspect_ratios: '16x9 16x9 16x9 16x9 16x9'
+    fallback_transform: 296w166h-webp-80
   card:
     label: 'Card (16x9)'
     sizes: 'xs:100vw sm:100vw md:100vw lg:100vw xl:100vw'

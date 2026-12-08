@@ -1,0 +1,18 @@
+uuid: aed7f5b7-bb05-4728-94b6-11a4412716be
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 962w721h
+label: 962w721h
+effects:
+  27638eca-81f8-4f4a-8a4b-55b969ff7b0c:
+    uuid: 27638eca-81f8-4f4a-8a4b-55b969ff7b0c
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 962
+      height: 721
+      crop_type: focal_point
+      upscale: false

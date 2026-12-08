@@ -34,12 +34,17 @@ use Drupal\rift\RiftSourceInterface;
  *   <img> at this width instead.
  *
  * Delete each part when rift does it upstream.
+ *
+ * Priority 5 (DECISIONS 0555): above rift's default (0), below its
+ * container-query builder (10), which only applies when a slot asks for
+ * container queries. At 10 the two tied and discovery order picked the winner;
+ * GridCellBuilderTest fails if any other builder takes our priority again.
  */
 #[RiftBuilder(
   id: 'aincient_img_attributes',
   label: new TranslatableMarkup('AIncient img-attribute builder'),
   description: new TranslatableMarkup('Default picture builder, with img-scoped attributes (loading/fetchpriority/decoding) relocated from <picture> to the inner <img>.'),
-  priority: 10
+  priority: 5
 )]
 class ImgAttributeRelocatingBuilder extends DefaultBuilder {
 

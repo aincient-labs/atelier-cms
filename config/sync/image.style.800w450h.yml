@@ -1,0 +1,18 @@
+uuid: 47c2dc05-574e-46ab-9664-d0b8eafdba9f
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 800w450h
+label: 800w450h
+effects:
+  668d8567-293a-4c53-a7b2-9a2968c15d26:
+    uuid: 668d8567-293a-4c53-a7b2-9a2968c15d26
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 800
+      height: 450
+      crop_type: focal_point
+      upscale: false

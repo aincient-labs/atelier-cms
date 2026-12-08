@@ -1,0 +1,15 @@
+uuid: e5370dae-9fbf-4b02-96f0-330918c169f2
+langcode: en
+status: true
+dependencies: {  }
+name: 800w
+label: 800w
+effects:
+  cdf70b8f-65ef-43d3-be4e-327138599841:
+    uuid: cdf70b8f-65ef-43d3-be4e-327138599841
+    id: image_scale
+    weight: 1
+    data:
+      width: 800
+      height: null
+      upscale: false
