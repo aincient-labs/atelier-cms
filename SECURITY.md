@@ -68,6 +68,13 @@ changelog and the GitHub release mark them.
 
 Security fixes are provided for the latest release; upgrading to it is how you receive them.
 
+Every release is built, tested and signed on GitHub, in public, and published only after a
+maintainer approves it there. One exception keeps fixes moving when no maintainer is available: a
+patch release that only updates packages to their upstream security releases ships by itself after
+waiting 24 hours for an approval, if the automatic checks pass (the updated versions are the ones
+the advisory names, they match the package registry, and nothing else changed). A maintainer can
+stop it by rejecting the release.
+
 ## Security release window
 
 We release security fixes in a weekly window, from **Wednesday 16:00 UTC to Thursday**. Fixes

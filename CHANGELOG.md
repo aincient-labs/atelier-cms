@@ -7,6 +7,21 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.33.2] — 2026-12-08
+
+**The header menu works on phones.**
+- On screens narrower than 768px the header menu disappeared, so visitors on a phone could only
+  reach your home page. The header now shows a **Menu** button there. It opens all your header
+  links in one list, with child links indented under their parent. It works without JavaScript,
+  and Escape or a tap outside closes it. The header looks the same as before on wider screens.
+
+**Security**
+- OS packages updated: libde265 1.1.3 fixes CVE-2026-88373, a flaw in HEIC image decoding.
+
+To update, run `atelier app update`, or re-run the installer as described in the quickstart's
+**Upgrade** section. If your site is frozen, choose **Freeze now** after updating: visitors keep
+seeing the old snapshot until you do.
+
 ## [0.33.1] — 2026-12-05
 
 **Updated system packages, including OpenSSL.**
