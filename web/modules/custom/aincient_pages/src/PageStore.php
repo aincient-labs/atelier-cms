@@ -68,6 +68,16 @@ final class PageStore {
    * `field_metatag` on Publish. Kept language-side content (translatable field),
    * so a translation carries its own description/OG copy.
    */
+  /**
+   * The image fit values (0552). Absent means crop.
+   */
+  public const FITS = ['crop', 'whole'];
+
+  /**
+   * The logo sizes (0552). Absent means medium.
+   */
+  public const SIZES = ['small', 'medium', 'large'];
+
   public const META_KEYS = ['description', 'canonical_url', 'og_title', 'og_description', 'og_image'];
 
   /**
@@ -254,7 +264,22 @@ final class PageStore {
    * @return array<string, array{component: string, variant?: string, tone?: string}>
    */
   public function keepSetOf(ContentEntityInterface $entity): array {
-    return self::keepSet($this->storedStructure($entity));
+    return $this->storedKeepSet($entity);
+  }
+
+  /**
+   * The keep set of a stored page or block: slots from the structure layer,
+   * plus each container's child-block fingerprints, which live in the content
+   * layer (the structure layer holds no panels).
+   */
+  private function storedKeepSet(ContentEntityInterface $entity): array {
+    $keep = self::keepSet($this->storedStructure($entity));
+    foreach (self::keepSet($this->resolve($entity)) as $id => $slot) {
+      if (isset($slot['blocks'], $keep[$id])) {
+        $keep[$id]['blocks'] = $slot['blocks'];
+      }
+    }
+    return $keep;
   }
 
   /**
@@ -262,7 +287,7 @@ final class PageStore {
    * keeps when the catalog has since narrowed. Carries the component plus the
    * stored variant + tone (a kept slot keeps those too).
    *
-   * @return array<string, array{component: string, variant?: string, tone?: string}>
+   * @return array<string, array{component: string, variant?: string, tone?: string, blocks?: list<string>}>
    */
   public static function keepSet(array $schema): array {
     $keep = [];
@@ -278,9 +303,31 @@ final class PageStore {
           $slot[$key] = $props[$key];
         }
       }
+      // A container's child blocks have no slot id of their own: they are
+      // known by their fingerprint, so a save can tell a stored child from one
+      // just added (image fit default, 0552 D7).
+      if (is_array($props['panels'] ?? NULL)) {
+        $slot['blocks'] = [];
+        foreach ($props['panels'] as $panel) {
+          foreach (is_array($panel['blocks'] ?? NULL) ? $panel['blocks'] : [] as $block) {
+            if (is_array($block)) {
+              $slot['blocks'][] = self::blockFingerprint($block);
+            }
+          }
+        }
+      }
       $keep[$section['id']] = $slot;
     }
     return $keep;
+  }
+
+  /**
+   * A child block's identity inside a container: its component and image.
+   */
+  private static function blockFingerprint(array $block): string {
+    $props = is_array($block['props'] ?? NULL) ? $block['props'] : [];
+    $image = $props['image'] ?? '';
+    return (string) ($block['component'] ?? '') . '|' . (is_string($image) ? $image : '');
   }
 
   /**
@@ -318,7 +365,10 @@ final class PageStore {
    * prop). Driven entirely by the compiled {@see EffectiveCatalog} so the
    * clamp and the SDC schemas stay in lock-step as the palette grows.
    */
-  private function clampProps(EffectiveCatalog $catalog, string $name, mixed $props, bool $nested = FALSE, ?array $kept = NULL): array {
+  private function clampProps(EffectiveCatalog $catalog, string $name, mixed $props, bool $nested = FALSE, ?array $kept = NULL, ?bool $fresh = NULL): array {
+    // A new placement (no stored slot with this id and component) — or, for a
+    // child block, one its container did not hold before.
+    $fresh ??= $kept === NULL;
     $props = is_array($props) ? $props : [];
     // anchor: the universal in-page link target (`#<slug>`), accepted on every
     // TOP-LEVEL placeable and rendered as the slot wrapper's id — so it is not
@@ -447,9 +497,10 @@ final class PageStore {
             if (!in_array($child, ComponentCatalog::ACCORDION_BLOCKS, TRUE)) {
               continue;
             }
+            $childFresh = $kept === NULL || !in_array(self::blockFingerprint($block), $kept['blocks'] ?? [], TRUE);
             $blocks[] = [
               'component' => $child,
-              'props' => $this->clampProps($catalog, $child, $block['props'] ?? NULL, TRUE),
+              'props' => $this->clampProps($catalog, $child, $block['props'] ?? NULL, TRUE, NULL, $childFresh),
             ];
           }
           $clean[] = [
@@ -467,6 +518,22 @@ final class PageStore {
     // WHY a prop was dropped; here we just keep the persisted schema clean.
     $declared = $catalog->placeable($name)['props'] ?? NULL;
     $props = $declared === NULL ? $props : array_intersect_key($props, $declared);
+    // fit (image, content, gallery — 0552): crop | whole. Absent = crop, so a
+    // stored section never changes; an unknown value is dropped. A NEW
+    // placement is saved whole (D7): filled here, never by the model.
+    if (isset($declared['fit'])) {
+      if (isset($props['fit']) && !in_array($props['fit'], self::FITS, TRUE)) {
+        unset($props['fit']);
+      }
+      if (!isset($props['fit']) && $fresh) {
+        $props['fit'] = 'whole';
+      }
+    }
+    // size (logos — 0552): small | medium | large; absent = medium. An unknown
+    // value is dropped so it can never trip the SDC enum.
+    if (isset($declared['size'], $props['size']) && !in_array($props['size'], self::SIZES, TRUE)) {
+      unset($props['size']);
+    }
     if ($anchor !== NULL) {
       $props['anchor'] = $anchor;
     }
@@ -1199,7 +1266,7 @@ final class PageStore {
     $schema['type'] = $this->pinnedType($node, $schema['type'] ?? NULL);
     // The stored layout is the keep set: a slot that already exists survives a
     // narrowed catalog (DECISIONS 0455, P0). A new node has nothing stored.
-    $keep = $node->isNew() ? [] : self::keepSet($this->storedStructure($node));
+    $keep = $node->isNew() ? [] : $this->storedKeepSet($node);
     // A draft loaded before a same-name pair existed says `testimonials` and
     // meant the component the slot stores. Where the stored slot (same id)
     // holds the other one of the pair, keep it: a save never switches a

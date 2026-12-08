@@ -78,6 +78,18 @@
    to the full-URL path — the responsive rift image is .ain-img > picture > img, so it
    is untouched and keeps its existing (working) responsive-picture behaviour. */
 .ain-img > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Whole picture (fit: whole, DECISIONS 0552): the picture keeps its own shape,
+   centred, and never grows past its own pixels. --ain-natural-w is the original
+   width, set on the <picture> by our rift builder: rift never upscales, so a
+   small image's 2x file is the 1x file and would otherwise draw at half size.
+   Radius/shadow/ring sit on the picture itself (the wrapper's `*:` classes). */
+.ain-img--whole { display: flex; justify-content: center; }
+.ain-img--whole picture { display: block; width: 100%; max-width: var(--ain-natural-w, 100%); }
+.ain-img--whole picture img { display: block; width: 100%; height: auto; }
+.ain-img--whole > img { display: block; width: auto; max-width: 100%; height: auto; }
+/* Gallery grid tile, whole: an even 4:3 tile with the image fitted inside. */
+.ain-tile--whole picture { display: block; width: 100%; height: 100%; }
+.ain-tile--whole img { display: block; width: 100%; height: 100%; object-fit: contain; }
 /* Container-query mode (card/gallery, Phase 3): Rift emits its own self-sizing
    markup, so just let it fill the wrapper. Folds in the rift_container_query
    base library (the bespoke page shell doesn't auto-attach #attached libs). */

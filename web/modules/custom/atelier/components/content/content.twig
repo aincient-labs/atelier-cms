@@ -6,6 +6,9 @@
 }[tone|default('default')] %}
 {% set on_dark = tone in ['brand', 'inverted'] %}
 {% set has_image = variant != 'text-only' and image %}
+{# fit (0552): crop (absent) fills the 4:3 frame; whole shows the picture at its
+   own shape, centred in its column, never wider than its own pixels. #}
+{% set whole = fit|default('crop') == 'whole' %}
 
 <section class="{{ tone_class }}">
   <div class="mx-auto max-w-7xl px-6 py-20 lg:py-24">
@@ -23,7 +26,7 @@
       </div>
       {% if has_image %}
         <div class="{{ variant == 'image-left' ? 'lg:order-1' : '' }}">
-          <div class="ain-img w-full rounded-[var(--card-radius)] overflow-hidden shadow-[var(--shadow-lg)] ring-1 ring-border aspect-[4/3]">{% block image %}{{ image }}{% endblock %}</div>
+          {% if whole %}<div class="ain-img ain-img--whole *:overflow-hidden *:rounded-[var(--card-radius)] *:shadow-[var(--shadow-lg)] *:ring-1 *:ring-border">{% block image %}{{ image }}{% endblock %}</div>{% else %}<div class="ain-img w-full rounded-[var(--card-radius)] overflow-hidden shadow-[var(--shadow-lg)] ring-1 ring-border aspect-[4/3]">{{ block('image') }}</div>{% endif %}
         </div>
       {% endif %}
     </div>

@@ -12,11 +12,16 @@ name: Base image
 #
 #   push to main touching docker/base/**  → new base
 #   manual (workflow_dispatch)            → new base with Debian's latest fixes
+#   repository_dispatch base-rebuild      → the same, asked by the cms security lane
+#                                           (release/ci/base-bump.sh) when a security
+#                                           card names Debian packages no published
+#                                           base fixes yet
 #
 # No schedule (owner, 2026-11-19): a base is rebuilt on demand — when the
-# release scan blocks on a base package, or when we choose to refresh. Claude may
-# dispatch it (`gh workflow run base.yml -R aincient-labs/atelier-cms`): it
-# publishes nothing users get until a cms commit pins it.
+# release scan blocks on a base package, when the security lane needs one, or
+# when we choose to refresh. Claude may dispatch it (`gh workflow run base.yml
+# -R aincient-labs/atelier-cms`): it publishes nothing users get until a cms
+# commit pins it.
 #
 # Tags: YYYY-MM-DD.<run number> (UTC date of the run's start, unique per run —
 # a tag is never moved, so a base any release pinned keeps its name) +
@@ -45,6 +50,8 @@ on:
     branches: [main]
     paths: ['docker/base/**', '.github/workflows/base.yml']
   workflow_dispatch:
+  repository_dispatch:
+    types: [base-rebuild]
 
 concurrency:
   group: base-image

@@ -5,6 +5,8 @@
   inverted: 'bg-foreground text-background',
 }[tone|default('muted')] %}
 {% set on_dark = tone in ['brand', 'inverted'] %}
+{# size (0552): the header's logo_size steps; absent = medium (today's h-8). #}
+{% set logo_height = {'small': 'h-6', 'medium': 'h-8', 'large': 'h-12'}[size|default('medium')]|default('h-8') %}
 
 <section class="{{ tone_class }}">
   <div class="mx-auto max-w-7xl px-6 py-12">
@@ -13,7 +15,7 @@
       {% for logo in logos %}
         {% set mark %}
           {% if logo.image %}
-            <img src="{{ logo.image }}" alt="{{ logo.name }}" class="h-8 w-auto object-contain opacity-70 transition hover:opacity-100">
+            <img src="{{ logo.image }}" alt="{{ logo.name }}" class="{{ logo_height }} w-auto object-contain opacity-70 transition hover:opacity-100">
           {% else %}
             <span class="font-display text-lg font-semibold">{{ logo.name }}</span>
           {% endif %}

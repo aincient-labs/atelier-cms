@@ -21,6 +21,8 @@ export type MetaFieldDef = {
    * absolute URL at render (see aincient_pages_metatags_alter) — or a raw URL.
    */
   image?: boolean;
+  /** A line under the field saying what it does, linked to it for screen readers. */
+  help?: string;
 };
 
 export const META_FIELDS: MetaFieldDef[] = [
@@ -39,6 +41,10 @@ export const META_FIELDS: MetaFieldDef[] = [
     // fake example. SeoMetaGroup swaps in the concrete resolved URL once the
     // page has one (see its `canonical_url` placeholder override).
     placeholder: "Defaults to this page’s own URL — set to point canonical elsewhere",
+    // #41: people read this as "the page's address". It is not: it only tells
+    // search engines where the original lives. SeoMetaGroup also warns when the
+    // value points at another address on this site (canonical-check.ts).
+    help: "Tells search engines which address holds the original of this page. It doesn’t change this page’s own address, which comes from its title. Leave it blank unless this page copies another one.",
   },
   {
     key: "og_title",

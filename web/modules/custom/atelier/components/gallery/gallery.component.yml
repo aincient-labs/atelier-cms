@@ -23,6 +23,11 @@ props:
     lightbox:
       type: boolean
       default: false
+    # Image fit (0552): crop fills the frame, whole shows the picture at its
+    # own shape. No default: absent = crop, so a stored section never changes.
+    fit:
+      type: string
+      enum: [crop, whole]
     images:
       type: array
       description: 'Array of { image, caption }. caption optional.'
@@ -36,12 +41,13 @@ thirdPartySettings:
       images:
         image: image
         view_mode: gallery
+        view_modes: { crop: gallery, whole: gallery_whole }
         # Extra per-row URLs (DECISIONS 0523): `image_slide` = an uncropped
         # scale for the carousel, `image_full` = the original for the lightbox.
         styles:
           slide: wide
           full: ''
-    use: 'A set of images. variant grid = a tiled overview (screenshots, team photos, product shots); columns reflows it. variant carousel = one image at a time, shown whole and never cropped, stepped through with arrows or a swipe; use it for artwork, a portfolio piece, a photo series. lightbox = clicking an image opens it full-size; turn it on for artwork and photography.'
+    use: 'A set of images. variant grid = a tiled overview (screenshots, team photos, product shots); columns reflows it. variant carousel = one image at a time, shown whole and never cropped, stepped through with arrows or a swipe; use it for artwork, a portfolio piece, a photo series. lightbox = clicking an image opens it full-size; turn it on for artwork and photography. fit (grid only) whole = even tiles with each image fitted inside, nothing cut off (new galleries start whole); crop = images fill their tiles. The carousel always shows images whole.'
     props:
       variant: grid|carousel
       tone: ''
@@ -50,11 +56,13 @@ thirdPartySettings:
       subheading: ''
       columns: 2|3|4
       lightbox: ''
+      fit: crop|whole
       images: '[{image,caption}]'
     # Preview fixtures for the Components studio (DECISIONS 0455) — page-schema props.
     examples:
       - name: 'Bakery counter'
         props:
+          fit: crop
           variant: grid
           eyebrow: 'From the oven'
           heading: 'What we baked this week'
@@ -69,6 +77,7 @@ thirdPartySettings:
               caption: 'Rye and sunflower loaf'
       - name: 'Studio portfolio'
         props:
+          fit: whole
           variant: grid
           eyebrow: 'Selected work'
           heading: 'Recent projects'
@@ -80,6 +89,7 @@ thirdPartySettings:
               caption: 'Linden Street offices, a converted print works'
       - name: 'Product screens'
         props:
+          fit: whole
           variant: grid
           heading: 'A closer look at the app'
           columns: 4
@@ -94,6 +104,7 @@ thirdPartySettings:
               caption: 'Monthly report'
       - name: 'Portfolio piece'
         props:
+          fit: whole
           variant: carousel
           lightbox: true
           eyebrow: 'Ink on paper, 2026'

@@ -150,6 +150,8 @@ final class ComponentCatalog {
     'cards' => 'repeatable tiles for a grid container: [{title,body,icon,image,cta_label,cta_url}]. `body` accepts inline Markdown (links/bold/italic/code).',
     'exclusive' => 'whether at most one panel may be open at a time (boolean).',
     'lightbox' => 'whether clicking an image opens it full-size in an overlay viewer (boolean).',
+    'size' => 'how big the marks are: small, medium or large (absent = medium).',
+    'fit' => 'how an image sits in its frame: crop fills the frame (cuts the edges), whole shows the entire picture at its own shape. New sections start whole.',
     'panels' => 'repeatable disclosure panels: [{label, open, blocks:[{component,props}]}].',
   ];
 

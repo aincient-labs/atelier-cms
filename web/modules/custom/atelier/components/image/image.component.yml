@@ -19,9 +19,14 @@ props:
       enum: [default, bare]
       default: default
     caption: { type: string }
+    # Image fit (0552): crop fills the frame, whole shows the picture at its
+    # own shape. No default: absent = crop, so a stored section never changes.
+    fit:
+      type: string
+      enum: [crop, whole]
 slots:
   # The figure image, supplied by the renderer as a Rift responsive <picture>
-  # render array (view mode "content", 4x3) resolved from the page-schema's
+  # render array (view mode "image", 4x3; "image_whole" for fit: whole) resolved from the page-schema's
   # `image` media token — NOT authored as a prop. Alt rides inside the picture
   # (sourced from the Media entity). See PageSpikeController::component().
   image:
@@ -35,19 +40,23 @@ thirdPartySettings:
     icon: ◻
     image_props:
       image:
-        view_mode: content
-    use: 'A single standalone image with an optional caption — a figure. Use to place ONE picture on its own (a screenshot, photo, diagram, chart) when no richer section fits — content pairs an image WITH text, gallery is a GRID of images. The caption shows beneath.'
+        view_mode: image
+        view_modes: { crop: image, whole: image_whole }
+    use: 'A single standalone image with an optional caption — a figure. Use to place ONE picture on its own (a screenshot, photo, diagram, chart) when no richer section fits — content pairs an image WITH text, gallery is a GRID of images. The caption shows beneath. fit whole = the whole picture at its own shape (new sections start whole); fit crop = fill the frame, cutting the edges.'
     props:
       tone: ''
       image: ''
+      fit: crop|whole
       caption: ''
     # Preview fixtures for the Components studio (DECISIONS 0455) — page-schema props.
     examples:
       - name: 'Studio interior'
         props:
+          fit: whole
           image: 'placeholder:landscape'
           caption: 'The reading room at our Altona studio, finished in oiled oak and lime plaster.'
       - name: 'Clinic portrait'
         props:
+          fit: whole
           image: 'placeholder:portrait'
           caption: 'Our new treatment room, opened in spring with natural light on three sides.'

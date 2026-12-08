@@ -7,6 +7,24 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.34.0] — 2026-12-09
+
+**Pictures can show whole, not cropped, and images download smaller.**
+- Image, content and gallery sections have a **Fit** setting: **Crop** fills the frame as
+  before, **Whole** shows the picture at its own shape. New sections start as Whole, so a wide
+  photo or a screenshot is no longer cut off. In a gallery grid, Whole keeps even tiles with each
+  picture fitted inside. Sections you already have keep their look. Ask the assistant to "show
+  the whole picture" or "crop it", or change Fit in the section's settings.
+- Logo rows have a **Size** setting: small, medium (today's size) or large.
+- Single images download at the width they are shown, not the full screen width: a half-width
+  image on a laptop screen is about a quarter of its old size.
+- The page editor's **Canonical URL** field now says it does not change the page's address, and
+  warns when it points at another page of your site.
+
+To update, run `atelier app update`, or re-run the installer as described in the quickstart's
+**Upgrade** section. If your site is frozen, choose **Freeze now** after updating: visitors keep
+seeing the old snapshot until you do.
+
 ## [0.33.2] — 2026-12-08
 
 **The header menu works on phones.**

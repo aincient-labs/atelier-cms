@@ -802,9 +802,18 @@ final class PageSpikeController implements ContainerInjectionInterface {
     // in a typed string prop — same reason `embed` feeds its body via a slot).
     // Only converted components are mapped, so every other image prop still
     // flows through the URL path in resolveEmbeds() below (back-compat).
+    // Image fit (0552): crop | whole picks the view mode; absent = crop. An
+    // unknown value never reaches the SDC enum (it would 500 the page).
+    $fit = self::fitOf($props);
+    if (array_key_exists('fit', $props) && !in_array($props['fit'], PageStore::FITS, TRUE)) {
+      unset($props['fit']);
+    }
+    if ($name === 'logos' && array_key_exists('size', $props) && !in_array($props['size'], PageStore::SIZES, TRUE)) {
+      unset($props['size']);
+    }
     $slots = [];
     foreach ($this->imageProps($name) as $prop => $tuning) {
-      $viewMode = (string) ($tuning['view_mode'] ?? '');
+      $viewMode = self::viewModeFor($tuning, $fit);
       if ($viewMode === '' || !array_key_exists($prop, $props)) {
         continue;
       }
@@ -885,7 +894,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
     if ($rowsProp === NULL) {
       return $props;
     }
-    $map = ['rows' => $rowsProp, 'image' => (string) ($rows[$rowsProp]['image'] ?? 'image'), 'view_mode' => (string) ($rows[$rowsProp]['view_mode'] ?? '')];
+    $map = ['rows' => $rowsProp, 'image' => (string) ($rows[$rowsProp]['image'] ?? 'image'), 'view_mode' => self::viewModeFor($rows[$rowsProp], self::fitOf($props))];
     $styles = $rows[$rowsProp]['styles'] ?? [];
     $map['styles'] = is_array($styles) ? array_filter(array_map('strval', $styles), static fn($k) => preg_match('/^[a-z]+$/', (string) $k) === 1, ARRAY_FILTER_USE_KEY) : [];
     if ($map['view_mode'] === '' || !is_array($props[$map['rows']] ?? NULL)) {
@@ -920,6 +929,23 @@ final class PageSpikeController implements ContainerInjectionInterface {
       }
     }
     return $props;
+  }
+
+  /** The section's image fit (0552): 'whole' or 'crop' (absent/unknown). */
+  private static function fitOf(array $props): string {
+    return ($props['fit'] ?? NULL) === 'whole' ? 'whole' : 'crop';
+  }
+
+  /**
+   * The Rift view mode for an image prop or row map at a fit: its
+   * `view_modes.<fit>`, else its single `view_mode`, else ''.
+   */
+  private static function viewModeFor(mixed $tuning, string $fit): string {
+    if (!is_array($tuning)) {
+      return '';
+    }
+    $byFit = $tuning['view_modes'][$fit] ?? NULL;
+    return is_string($byFit) && $byFit !== '' ? $byFit : (string) ($tuning['view_mode'] ?? '');
   }
 
   /** Rift third-party settings enabling container-query mode for a slot, or []. */

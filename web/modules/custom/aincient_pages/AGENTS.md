@@ -20,7 +20,7 @@ agent (no art-direction choice; that's deliberately deferred):
 | Surface | Mechanism | Output | Why |
 |---|---|---|---|
 | **Single images** — `hero.image`, `content.image`, `article-header.cover` | SDC **slot** holding a Rift render array | real `<picture>` (srcset, webp, alt, SEO) | width ≈ viewport; semantic `<img>` matters |
-| **Repeatables** — `grid.cards[].image`, `gallery.images[].image` | **pre-rendered HTML** in a sibling `<key>_html` field | container-query `<figure>` (sized by its box, not the viewport) | a grid/gallery cell is never 100vw; slots can't nest per array row |
+| **Repeatables** — `grid.cards[].image`, `gallery.images[].image` | **pre-rendered HTML** in a sibling `<key>_html` field | meant to be a container-query `<figure>` (sized by its box); **today a plain `<picture>`**: `ImgAttributeRelocatingBuilder` ties with the CQ builder at priority 10 and wins (since `84aaf4c2`; fix deferred, `plans/image-fit.md`) | a grid/gallery cell is never 100vw; slots can't nest per array row |
 | **Decorative** — `logos[].image`, `testimonials`/`team` `avatar` | plain core image style (`IMAGE_STYLES`) | `<img src>` | small, fixed-size; Rift buys nothing (Phase 4 skip — by design, not missed) |
 
 ## The deterministic maps (all in `PageSpikeController`)
@@ -52,7 +52,17 @@ claims the slot **without** promoting its many images. The attributes ride
 `EntityEmbedResolver::picture($attributes)` → Rift's `attributes` config; our
 `ImgAttributeRelocatingBuilder` (a `RiftBuilder` plugin, priority 10) moves
 img-scoped attributes from `<picture>` — where upstream Rift puts them, inert —
-onto the inner `<img>`. Delete the plugin when Rift fixes this upstream.
+onto the inner `<img>`. It also puts the `px` unit back on `sizes` (Rift trims it) and
+sets `--ain-natural-w` (the original width) on `<picture>`. Delete each part when Rift
+fixes it upstream.
+
+**Image fit (0552).** `image`, `content`, `gallery` carry `fit: crop | whole` (absent =
+crop). The view mode comes from `image_props.<prop>.view_modes.<fit>` (rows:
+`rows.<prop>.view_modes.<fit>`), falling back to `view_mode`. `*_whole` modes are `nop`
+(the picture's own shape, width-only styles, never upscaled); the whole CSS
+(`.ain-img--whole`, `.ain-tile--whole` in `build/input.css`) caps the image at
+`--ain-natural-w` so a small picture's 2x file (= the 1x file) isn't drawn at half size.
+`PageStore` saves every new placement with `fit: whole`.
 
 ## Wiring a NEW image slot
 
