@@ -7,6 +7,12 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.34.2] — 2026-12-09
+
+### Security
+- OS package libc-bin is updated to 2.41-12+deb13u6 (was 2.41-12+deb13u5, base image 2026-12-08.9): fixes CVE-2026-84243.
+- OS package libc6 is updated to 2.41-12+deb13u6 (was 2.41-12+deb13u5, base image 2026-12-08.9): fixes CVE-2026-84243.
+
 ## [0.34.1] — 2026-12-09
 
 **Gallery and grid images download at the size of their tile.**
