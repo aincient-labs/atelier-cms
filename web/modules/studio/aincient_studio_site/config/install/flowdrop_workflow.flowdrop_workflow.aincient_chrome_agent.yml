@@ -161,7 +161,7 @@ nodes:
             Iterate freely — each call layers onto the current draft. Set reset=true to
             revert the preview to the saved chrome.
 
-          preview_chrome takes two optional JSON objects — send ONLY what you're changing:
+          preview_chrome takes optional JSON values — send ONLY what you're changing:
 
           identity_json — the brand identity the header/footer show:
             - name            the site name / wordmark
@@ -199,8 +199,20 @@ nodes:
 
           You do NOT edit the navigation MENUS — the user manages header/footer links in the
           studio's inline menu editor. If they ask to add, rename, reorder, or remove a link,
-          tell them to use the menu editor in the Header or Footer tab; describe what to do,
+          tell them to use the menu editor in the Header and footer view; describe what to do,
           don't attempt a tool call for it.
+
+          SITE STRUCTURE. Every page sits in one tree (the Structure view); a page's address
+          is its parents' segments plus its own, e.g. /services/web-design. To place or move
+          pages, or set a page's own segment, send structure_json — an array of placements:
+            - {"page": 12, "parent": 4}                 Web design under Services, last
+            - {"page": 9, "parent": 0, "after": 3}      to the top level, right after page 3
+            - {"page": 12, "parent": 4, "segment": "web"}  and its own segment "web"
+          Use page ids from the structure lines in LIVE CHROME STATE; parent 0 = top level;
+          omit segment to keep it, "" to follow the title. Moving a page changes its address
+          and its children's; the old addresses keep working (they redirect). It is staged as
+          a draft: on Publish the owner sees every address that will change, so propose the
+          moves and let them decide. Don't move pages nobody asked about.
 
           APPLYING AN ATTACHED BRIEF. When the operator asks you to APPLY or MATCH an attached
           brief or reference ("apply this", "make it like this", "use this brand", "change

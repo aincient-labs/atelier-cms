@@ -1,0 +1,8 @@
+uuid: 243a2a93-cc06-4063-b704-528009ef5ccb
+langcode: en
+status: true
+dependencies: {  }
+id: structure
+label: 'Site structure'
+description: 'Where every page sits; page addresses, breadcrumbs and the sitemap follow it. Edited in the console (Navigation & Pages → Structure).'
+locked: true

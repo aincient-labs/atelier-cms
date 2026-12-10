@@ -1,0 +1,7 @@
+langcode: en
+status: true
+dependencies: {  }
+id: structure
+label: 'Site structure'
+description: 'Where every page sits; page addresses, breadcrumbs and the sitemap follow it. Edited in the console (Navigation & Pages → Structure).'
+locked: true

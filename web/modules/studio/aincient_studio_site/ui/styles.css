@@ -264,3 +264,92 @@ button.ain-globals-menu__crumb:hover { color: var(--ain-color-text); text-decora
 .ain-settings-managers__badge { flex: none; color: var(--ain-color-text); font-size: var(--ain-font-size-xs); font-weight: 500; }
 .ain-settings-managers__meta { font-size: var(--ain-font-size-xs); line-height: 1.4; color: var(--ain-color-text-muted); font-variant-numeric: tabular-nums; }
 .ain-settings-managers__revokebtn { flex: none; white-space: nowrap; }
+
+/* === Navigation & Pages · Structure view (DECISIONS 0556, C-10) ===========
+   Every page in one tree, listed flat and indented by depth (a ledger, like
+   the menu editor: hairline rows, nesting indents, never boxes). Each row:
+   the menu editor's grip + move grid, then title / address (read-only prefix
+   + the editable last part) / quiet actions. */
+.ain-globals-structure { display: flex; flex-direction: column; gap: 8px; }
+.ain-globals-structure__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: var(--ain-rule-row); }
+.ain-globals-structure__row {
+  --ain-globals-structure-depth: 0; /* the row's nesting depth; set inline per row */
+  position: relative; display: flex; align-items: flex-start; gap: 6px;
+  padding: 7px 0 7px calc(var(--ain-globals-structure-depth, 0) * 16px);
+  border-bottom: var(--ain-rule-row);
+}
+.ain-globals-structure__row[data-drop="before"]::before,
+.ain-globals-structure__row[data-drop="after"]::after {
+  content: ""; position: absolute; left: calc(var(--ain-globals-structure-depth, 0) * 16px); right: 0; height: 2px;
+  background: var(--ain-color-accent); pointer-events: none;
+}
+.ain-globals-structure__row[data-drop="before"]::before { top: -1px; }
+.ain-globals-structure__row[data-drop="after"]::after { bottom: -1px; }
+.ain-globals-structure__row[data-drop="nest"] { box-shadow: inset 2px 0 0 var(--ain-color-accent); }
+.ain-globals-structure__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ain-globals-structure__head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ain-globals-structure__title {
+  font-size: var(--ain-font-size-sm); font-weight: 500; line-height: 1.3; color: var(--ain-color-text);
+  overflow-wrap: anywhere;
+}
+/* A word, not a chip (R6). */
+.ain-globals-structure__draft { flex: none; font-size: var(--ain-font-size-xs); color: var(--ain-color-warning); }
+.ain-globals-structure__address { display: flex; align-items: center; min-width: 0; }
+.ain-globals-structure__prefix {
+  flex: 0 1 auto; max-width: 60%; overflow-wrap: anywhere;
+  font-family: var(--ain-font-mono); font-size: var(--ain-font-size-xs); color: var(--ain-color-text-muted);
+}
+.ain-globals-structure__segment { flex: 1; min-width: 0; font-family: var(--ain-font-mono); font-size: var(--ain-font-size-xs); }
+.ain-globals-structure__current { margin: 0; font-size: var(--ain-font-size-xs); color: var(--ain-color-text-muted); }
+.ain-globals-structure__current code { font-family: var(--ain-font-mono); color: var(--ain-color-text); overflow-wrap: anywhere; }
+.ain-globals-structure__actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.ain-globals-structure__actions svg { font-size: var(--ain-size-icon-sm); }
+.ain-globals-structure__addform { display: flex; flex-direction: column; gap: 6px; padding: 4px 0; }
+.ain-globals-structure__addactions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.ain-globals-structure__open { color: var(--ain-color-text); text-decoration: underline; }
+.ain-globals-structure__open:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
+/* Addresses don't follow the structure yet: a 2px warning bar, no fill (the
+   Snapshots "serving" grammar). */
+.ain-globals-structure__notice {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  padding: 4px 0 4px 10px; box-shadow: inset 2px 0 0 var(--ain-color-warning);
+}
+.ain-globals-structure__noticetext { margin: 0; font-size: var(--ain-font-size-sm); line-height: 1.45; color: var(--ain-color-text); }
+.ain-globals-structure__notice .ain-globals-structure__addactions { align-self: stretch; }
+/* One line per moved address (the notice's list and the Publish confirmation). */
+.ain-globals-structure__moves {
+  margin: 0; padding: 6px 8px 6px 22px; max-height: 12em; overflow-y: auto; align-self: stretch;
+  font-size: var(--ain-font-size-xs); line-height: 1.5; color: var(--ain-color-text);
+  background: var(--ain-color-surface-raised);
+}
+.ain-globals-structure__moves li { overflow-wrap: anywhere; }
+.ain-globals-structure__moves code { font-family: var(--ain-font-mono); }
+.ain-globals-structure__moves svg { vertical-align: -0.125em; color: var(--ain-color-text-muted); }
+.ain-globals-structure__movetitle { font-weight: 500; }
+
+/* Header and footer: the two halves, each with its own heading. */
+.ain-globals__section { display: flex; flex-direction: column; }
+.ain-globals__section + .ain-globals__section { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--ain-color-border); }
+
+/* === Navigation & Pages · Redirects view (DECISIONS 0556, D-09) ===========
+   Three kit StudioGroups (old addresses, import, missing addresses), each a
+   ledger of hairline rows like the menu editor and the Structure view. Writes
+   save at once; forms open inline in place of the row or button. */
+.ain-globals-redirects { display: flex; flex-direction: column; }
+.ain-globals-redirects__section { display: flex; flex-direction: column; gap: 8px; }
+.ain-globals-redirects__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: var(--ain-rule-row); }
+.ain-globals-redirects__row { display: flex; align-items: flex-start; gap: 6px; padding: 7px 0; border-bottom: var(--ain-rule-row); }
+.ain-globals-redirects__row[data-editing] { display: block; }
+.ain-globals-redirects__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ain-globals-redirects__pair { margin: 0; font-size: var(--ain-font-size-sm); line-height: 1.4; color: var(--ain-color-text); overflow-wrap: anywhere; }
+.ain-globals-redirects__pair code { font-family: var(--ain-font-mono); font-size: var(--ain-font-size-xs); }
+.ain-globals-redirects__pair svg { vertical-align: -0.125em; color: var(--ain-color-text-muted); }
+.ain-globals-redirects__meta { margin: 0; font-size: var(--ain-font-size-xs); line-height: 1.4; color: var(--ain-color-text-muted); font-variant-numeric: tabular-nums; }
+.ain-globals-redirects__dot { margin: 0 5px; color: var(--ain-color-text-muted); }
+.ain-globals-redirects__action { width: 24px; height: 24px; color: var(--ain-color-text-muted); }
+.ain-globals-redirects__action:hover { color: var(--ain-color-text); }
+.ain-globals-redirects__form { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
+.ain-globals-redirects__csv { font-family: var(--ain-font-mono); font-size: var(--ain-font-size-xs); resize: vertical; }
+.ain-globals-redirects__file { display: flex; flex-direction: column; gap: 4px; font-size: var(--ain-font-size-sm); color: var(--ain-color-text-muted); }
+.ain-globals-redirects__file input { font-size: var(--ain-font-size-xs); color: var(--ain-color-text); }
+.ain-globals-redirects__result { display: flex; flex-direction: column; gap: 6px; }

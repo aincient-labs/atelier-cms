@@ -103,6 +103,9 @@ aincient_pages.chrome:
         nav_alignment:
           type: string
           label: 'Nav alignment (end|center|start)'
+        breadcrumbs:
+          type: boolean
+          label: 'Show breadcrumbs on pages below the top level of the site structure'
     footer:
       type: mapping
       label: 'Footer layout'

@@ -47,6 +47,10 @@ final class ChromeRepository {
       'sticky' => ['default' => TRUE],
       // Where the nav links align (the current look is end / right).
       'nav_alignment' => ['enum' => ['end', 'center', 'start'], 'default' => 'end'],
+      // Breadcrumbs on pages below the top level of the site structure
+      // (DECISIONS 0556, D-05): on for new sites; the 0.35.0 update stores
+      // FALSE so existing sites look the same until the owner turns them on.
+      'breadcrumbs' => ['default' => TRUE],
     ],
     'footer' => [
       // `inline` = logo block + nav in one row (the current look); `stacked` =

@@ -551,6 +551,15 @@ final class PageController implements ContainerInjectionInterface {
       elseif (str_starts_with($hint, '[')) {
         // A repeatable row shape, e.g. "[{value,label}]".
         $entry['shape'] = $hint;
+        // Typed row fields (atelier-cms#47): a list → one-per-line textarea,
+        // a boolean → checkbox, instead of a text box that stores a string.
+        $fields = preg_match('/^\[\{([^}]*)\}\]$/', $hint, $m) ? array_map('trim', explode(',', $m[1])) : [];
+        if ($list = array_values(array_intersect($fields, ComponentCatalog::ROW_LIST_FIELDS))) {
+          $entry['list_fields'] = $list;
+        }
+        if ($bool = array_values(array_intersect($fields, ComponentCatalog::ROW_BOOLEAN_FIELDS))) {
+          $entry['boolean_fields'] = $bool;
+        }
       }
       $props[] = $entry;
     }

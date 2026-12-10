@@ -423,8 +423,8 @@ function MenuRow({
 }
 
 // Nest / un-nest glyphs, in the kit's icon grammar (24-unit box, 2px
-// currentColor stroke, 1em) — the kit has no indent pair, and these are local
-// to this editor.
+// currentColor stroke, 1em) — the kit has no indent pair; these are shared by
+// this editor and the Structure view (structure-view.tsx).
 function Glyph(props: SVGProps<SVGSVGElement>) {
   return (
     <svg
@@ -443,7 +443,7 @@ function Glyph(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-const IndentIcon = () => (
+export const IndentIcon = () => (
   <Glyph>
     <polyline points="3 8 7 12 3 16" />
     <line x1="21" y1="12" x2="11" y2="12" />
@@ -452,7 +452,7 @@ const IndentIcon = () => (
   </Glyph>
 );
 
-const OutdentIcon = () => (
+export const OutdentIcon = () => (
   <Glyph>
     <polyline points="7 8 3 12 7 16" />
     <line x1="21" y1="12" x2="11" y2="12" />

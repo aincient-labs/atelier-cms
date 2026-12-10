@@ -7,6 +7,39 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.35.0] — 2026-12-10
+
+**Page addresses follow your site structure, with breadcrumbs and redirects.**
+- Arrange every page in one tree in **Navigation & Pages → Structure**. A page's address follows
+  where it sits: Web design under Services lives at `/services/web-design`. Before you publish, you
+  see every address that will change, and each old address keeps working as a redirect.
+- Nested pages can show a breadcrumb trail (`Home › Services › Web design`), switched in
+  **Header and footer**.
+- A new **Redirects** view lists every redirect, lets you add your own or import a spreadsheet of
+  old addresses, and shows the addresses visitors could not find, so you can send each one to a
+  page.
+- Redirects keep working on a frozen site and in a static export, which now carries them for
+  Netlify, Cloudflare Pages, Vercel, nginx and Apache.
+- The Navigation & Pages assistant can place pages for you; you still review the address changes
+  before publishing.
+- `sitemap.xml` now lists your pages, in the order of your structure.
+
+Fixes:
+- After an update, visitors' browsers now load the new styles straight away. Before, a browser
+  could keep the previous version's stylesheet, which showed the header's Menu button on desktop
+  next to the normal links.
+- A pricing tier's **Features** are shown again. In the editor, Features takes one item per line
+  and **Featured** is a checkbox; features saved before this release appear without re-saving.
+
+Nothing moves when you update: existing pages keep their addresses and the header stays as it
+was. When you are ready, **Update addresses** in the Structure view lists every change before
+applying it. Breadcrumbs start switched off on updated sites. On a desktop-app install, update the
+Atelier app as well so a frozen site answers moved pages' old addresses.
+
+To update, run `atelier app update`, or re-run the installer as described in the quickstart's
+**Upgrade** section. If your site is frozen, choose **Freeze now** after updating: visitors keep
+seeing the old snapshot until you do.
+
 ## [0.34.2] — 2026-12-09
 
 ### Security

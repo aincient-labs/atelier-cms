@@ -1,4 +1,4 @@
-import type { ChromeDraft, ChromeLayout, ChromeMenuLink } from "./globals-state";
+import type { ChromeDraft, ChromeLayout, ChromeMenuLink, StructureDraftItem } from "./globals-state";
 
 /**
  * Shared chrome-studio primitives (DECISIONS 0372).
@@ -50,7 +50,42 @@ export type ChromeManifest = {
     banner_active: boolean;
   };
   menus: { main: ChromeMenuLink[]; footer: ChromeMenuLink[] };
+  /** The site structure (DECISIONS 0556): every page in one tree. `null` on a
+   *  site without one; absent from an older backend. */
+  structure?: SiteStructure | null;
 };
+
+/** One page of the site structure as the manifest decorates it for display. */
+export type StructureItem = {
+  page: number;
+  title: string;
+  published: boolean;
+  languages: string[];
+  /** Typed segments only, by langcode; `{}` = the address follows the title. */
+  segments: Record<string, string>;
+  /** The effective segment in the manifest's `langcode`. */
+  segment: string;
+  /** What the title alone gives (the input's placeholder). */
+  title_segment: string;
+  /** The live address, e.g. "/services/web-design". */
+  address: string;
+  children: StructureItem[];
+};
+
+/** The site structure: `nested` = addresses already follow the tree. */
+export type SiteStructure = { nested: boolean; langcode: string; tree: StructureItem[] };
+
+/** One address a structure change moves (preview, save, update-addresses). */
+export type StructureMove = { page: number; langcode: string; title: string; from: string; to: string };
+
+/** The draft tree from the manifest's decorated one: page ids, typed segments, order. */
+export function structureDraftTree(tree: StructureItem[]): StructureDraftItem[] {
+  return (tree ?? []).map((item) => ({
+    page: Number(item.page),
+    segments: { ...(Array.isArray(item.segments) ? {} : (item.segments ?? {})) },
+    children: structureDraftTree(item.children ?? []),
+  }));
+}
 
 /** The font-delivery mode that shows a consent banner (must match BrandRepository). */
 export const DELIVERY_GOOGLE = "google";
@@ -69,7 +104,7 @@ export function titleCase(s: string): string {
 
 /** Build a working draft from the manifest (or the save response — same shape). */
 export function seedChromeDraft(
-  data: Pick<ChromeManifest, "chrome" | "identity" | "privacy" | "menus">,
+  data: Pick<ChromeManifest, "chrome" | "identity" | "privacy" | "menus" | "structure">,
 ): ChromeDraft {
   const g = data.identity?.guidelines ?? ({} as ChromeManifest["identity"]["guidelines"]);
   return {
@@ -100,5 +135,6 @@ export function seedChromeDraft(
       main: cloneChromeDraft(data.menus?.main ?? []),
       footer: cloneChromeDraft(data.menus?.footer ?? []),
     },
+    structure: data.structure ? { tree: structureDraftTree(data.structure.tree) } : null,
   };
 }

@@ -11,6 +11,7 @@ use Drupal\aincient_pages\EntityEmbedResolver;
 use Drupal\aincient_pages\MenuRepository;
 use Drupal\aincient_pages\SiteChrome;
 use Drupal\aincient_pages\SiteIdentity;
+use Drupal\aincient_pages\SiteStructure;
 use Drupal\Core\DependencyInjection\ClassResolverInterface;
 use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -38,6 +39,7 @@ final class ChromeController implements ContainerInjectionInterface {
       'logo_size' => 'Logo size',
       'sticky' => 'Stick to top on scroll',
       'nav_alignment' => 'Nav alignment',
+      'breadcrumbs' => 'Show breadcrumbs on nested pages',
     ],
     'footer' => [
       'layout' => 'Footer layout',
@@ -56,6 +58,7 @@ final class ChromeController implements ContainerInjectionInterface {
     private readonly ConsentSettings $consent,
     private readonly EntityEmbedResolver $embed,
     private readonly ClassResolverInterface $classResolver,
+    private readonly ?SiteStructure $structure = NULL,
   ) {}
 
   public static function create(ContainerInterface $container): self {
@@ -68,6 +71,7 @@ final class ChromeController implements ContainerInjectionInterface {
       $container->get('aincient_pages.consent'),
       $container->get('aincient_pages.embed_resolver'),
       $container->get('class_resolver'),
+      $container->has('aincient_pages.site_structure') ? $container->get('aincient_pages.site_structure') : NULL,
     );
   }
 
@@ -88,7 +92,19 @@ final class ChromeController implements ContainerInjectionInterface {
         'main' => $this->menus->tree('main'),
         'footer' => $this->menus->tree('footer'),
       ],
+      'structure' => $this->structureState(),
     ]);
+  }
+
+  /**
+   * The site structure for the Structure view (DECISIONS 0556), or NULL on a
+   * site without one.
+   */
+  private function structureState(): ?array {
+    if ($this->structure === NULL || !$this->structure->available()) {
+      return NULL;
+    }
+    return $this->structure->view(\Drupal::languageManager()->getDefaultLanguage()->getId());
   }
 
   /**
@@ -155,6 +171,14 @@ final class ChromeController implements ContainerInjectionInterface {
       return new JsonResponse(['error' => 'Expected a JSON object.'], 400);
     }
 
+    // A refused segment in the structure refuses the whole publish, before
+    // anything is written (DECISIONS 0556).
+    $structureTree = is_array($data['structure']['tree'] ?? NULL) && $this->structure?->available()
+      ? $data['structure']['tree'] : NULL;
+    if ($structureTree !== NULL && ($refused = $this->structure->firstSegmentError($structureTree)) !== NULL) {
+      return new JsonResponse(['error' => $refused], 422);
+    }
+
     $applied = [];
     if (is_array($data['chrome'] ?? NULL)) {
       $applied = array_merge($applied, $this->chrome->update($data['chrome']));
@@ -194,6 +218,14 @@ final class ChromeController implements ContainerInjectionInterface {
       }
     }
 
+    // The site structure (DECISIONS 0556): every page that moves gets a 301
+    // from its old address (segments were checked above).
+    $moved = [];
+    if ($structureTree !== NULL) {
+      $moved = $this->structure->publish($structureTree);
+      $applied[] = 'site structure';
+    }
+
     // Privacy: the font-delivery mode is the one lever that turns the public
     // consent banner on/off. It lives in the Foundations (brand) config, so we
     // write it through BrandRepository — saving fires BrandConfigSubscriber,
@@ -212,6 +244,8 @@ final class ChromeController implements ContainerInjectionInterface {
         'main' => $this->menus->tree('main'),
         'footer' => $this->menus->tree('footer'),
       ],
+      'structure' => $this->structureState(),
+      'moved' => $moved,
     ]);
   }
 

@@ -550,7 +550,29 @@ restore_snapshot() {
   log "ROLLBACK: restoring database from snapshot"
   $DRUSH sql:drop -y
   zcat "$SNAPSHOT_FILE" | $DRUSH sql:cli
-  $DRUSH cache:rebuild || true
+  clear_caches_without_booting
+}
+
+# After a rollback the database belongs to the PREVIOUS image again, but this
+# process is still the NEW image. A `drush cache:rebuild` here would compile the
+# new code's container (its hook map included) into cache_container and fill the
+# other bins from it; the previous image then boots on those caches and calls a
+# hook function its code does not have ("Class "<module>_<hook>" does not exist",
+# a 500 on every page; found by component-id-rewrite on cms 0556, which adds a
+# procedural hook). So empty every cache bin bootstrap-free and let the previous
+# image build its own on its first boot.
+clear_caches_without_booting() {
+  log "emptying the caches for the restored site (no bootstrap)"
+  case "${DATABASE_URL:-pgsql://}" in
+    pgsql:*)
+      $DRUSH sql:query "DO \$\$ DECLARE t text; BEGIN FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND (tablename LIKE 'cache\\_%' OR tablename = 'cachetags') LOOP EXECUTE format('TRUNCATE %I', t); END LOOP; END \$\$;" \
+        || log "WARN: could not empty the cache bins"
+      ;;
+    *)
+      $DRUSH sql:query 'TRUNCATE cache_container; TRUNCATE cache_bootstrap; TRUNCATE cache_discovery; TRUNCATE cache_default; TRUNCATE cache_entity; TRUNCATE cache_render; TRUNCATE cache_data; TRUNCATE cache_menu; TRUNCATE cache_file_parsing;' >/dev/null 2>&1 || true
+      ;;
+  esac
+  $DRUSH sql:query "DELETE FROM key_value WHERE collection = 'state' AND name = 'system.module.files';" >/dev/null 2>&1 || true
 }
 
 upgrade() {

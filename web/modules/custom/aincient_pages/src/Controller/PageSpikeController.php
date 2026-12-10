@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_pages\Controller;
 
+use Drupal\aincient_core\Asset\AssetVersion;
 use Drupal\aincient_pages\BlockStore;
 use Drupal\aincient_pages\BrandRepository;
 use Drupal\aincient_pages\CollectionInventory;
@@ -126,7 +127,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
     $content = (string) $this->renderer->renderInIsolation($build);
     $path = $this->moduleList->getPath('aincient_pages');
     $content .= $this->islands($content, $path);
-    $css = base_path() . $path . '/assets/aincient-pages.css?v=' . @filemtime("$path/assets/aincient-pages.css");
+    $css = base_path() . $path . '/assets/aincient-pages.css?v=' . AssetVersion::of("$path/assets/aincient-pages.css");
     return new Response($this->shell($content, $css, $title, $this->brand->cssVariables(), '', FALSE));
   }
 
@@ -147,7 +148,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
     $tags = '';
     foreach (['data-gallery=' => 'gallery', 'data-site-menu' => 'site-menu'] as $hook => $island) {
       if (str_contains($content, $hook)) {
-        $src = htmlspecialchars(base_path() . $path . "/js/$island.js?v=" . @filemtime("$path/js/$island.js"), ENT_QUOTES);
+        $src = htmlspecialchars(base_path() . $path . "/js/$island.js?v=" . AssetVersion::of("$path/js/$island.js"), ENT_QUOTES);
         $tags .= "\n<script src=\"$src\" defer></script>";
       }
     }
@@ -164,17 +165,28 @@ final class PageSpikeController implements ContainerInjectionInterface {
    * web fonts as a real page, so the chrome reskins with the live Foundations.
    */
   public function renderChrome(array $headerProps, array $footerProps): Response {
+    // The draft Breadcrumbs switch is a header setting but not a header prop:
+    // when on, the preview shows a sample trail under the header.
+    $sampleTrail = (bool) ($headerProps['breadcrumbs'] ?? FALSE);
+    unset($headerProps['breadcrumbs']);
     $header = $this->component('site-header', $headerProps);
     $this->chrome->cacheability()->applyTo($header);
     $build = [
       $header,
+      $sampleTrail ? $this->component('breadcrumb', [
+        'items' => [
+          ['label' => (string) t('Home'), 'url' => '#'],
+          ['label' => (string) t('Services'), 'url' => '#'],
+        ],
+        'current' => (string) t('Web design'),
+      ]) : [],
       $this->chromePreviewBody(),
       $this->component('site-footer', $footerProps),
     ];
     $content = (string) $this->renderer->renderInIsolation($build);
     $path = $this->moduleList->getPath('aincient_pages');
     $content .= $this->islands($content, $path);
-    $css = base_path() . $path . '/assets/aincient-pages.css?v=' . @filemtime("$path/assets/aincient-pages.css");
+    $css = base_path() . $path . '/assets/aincient-pages.css?v=' . AssetVersion::of("$path/assets/aincient-pages.css");
     // Chrome preview is always a studio surface — never show the consent banner.
     return new Response($this->shell($content, $css, 'Chrome preview', $this->brand->cssVariables(), '', FALSE));
   }
@@ -258,6 +270,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
     // page's own sections inside a <main> landmark (a11y: landmark-one-main).
     $build = array_merge(
       [$this->siteHeader()],
+      $node !== NULL ? $this->breadcrumb($node) : [],
       [[
         '#type' => 'html_tag',
         '#tag' => 'main',
@@ -290,7 +303,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
     }
 
     $path = $this->moduleList->getPath('aincient_pages');
-    $css = base_path() . $path . '/assets/aincient-pages.css?v=' . @filemtime("$path/assets/aincient-pages.css");
+    $css = base_path() . $path . '/assets/aincient-pages.css?v=' . AssetVersion::of("$path/assets/aincient-pages.css");
     // Collection island — progressive enhancement over the already-correct list
     // (DECISIONS 0329). Loaded ONLY when an index-mode collection actually
     // rendered (the data hook is in the markup) and only on a real canonical
@@ -298,7 +311,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
     // yet. The bespoke shell bypasses #attached, so link the self-contained,
     // deferred script directly — the consent.js precedent.
     if ($node !== NULL && str_contains($content, 'data-collection="index"')) {
-      $islandSrc = htmlspecialchars(base_path() . $path . '/js/collection.js?v=' . @filemtime("$path/js/collection.js"), ENT_QUOTES);
+      $islandSrc = htmlspecialchars(base_path() . $path . '/js/collection.js?v=' . AssetVersion::of("$path/js/collection.js"), ENT_QUOTES);
       $content .= "\n<script src=\"$islandSrc\" defer></script>";
     }
     $content .= $this->islands($content, $path);
@@ -796,6 +809,9 @@ final class PageSpikeController implements ContainerInjectionInterface {
         $props[$flag] = filter_var($props[$flag], FILTER_VALIDATE_BOOLEAN);
       }
     }
+    // Typed row fields (pricing tiers: `features` list, `featured` bool),
+    // atelier-cms#47 — also repairs rows a studio text box saved as strings.
+    $props = ComponentCatalog::normalizeRows($props);
     // Image SLOTS: a (component, prop) mapped in VIEW_MODES renders through Rift
     // as a responsive <picture> render array in the named view mode, lifted OUT
     // of the validated string props into an SDC #slot (a render array can't live
@@ -1042,6 +1058,23 @@ final class PageSpikeController implements ContainerInjectionInterface {
     return $header;
   }
 
+  /**
+   * The breadcrumb under the header on a nested page (DECISIONS 0556), or
+   * nothing. Its cache metadata follows the structure, the switch and the
+   * trail's pages.
+   *
+   * @return list<array<string, mixed>>
+   */
+  private function breadcrumb(NodeInterface $node): array {
+    $crumb = $this->chrome->breadcrumb($node);
+    if ($crumb === NULL) {
+      return [];
+    }
+    $build = $this->component('breadcrumb', $crumb['props']);
+    $crumb['cache']->applyTo($build);
+    return [$build];
+  }
+
   /** The brand footer, shown on every page (nav = core 'footer' menu). */
   private function siteFooter(): array {
     return $this->component('site-footer', $this->chrome->footerProps());
@@ -1174,7 +1207,7 @@ HTML;
       if ($modulePath === '' || !is_file("$modulePath/{$sheet['path']}")) {
         continue;
       }
-      $href = htmlspecialchars(base_path() . "$modulePath/{$sheet['path']}?v=" . @filemtime("$modulePath/{$sheet['path']}"), ENT_QUOTES);
+      $href = htmlspecialchars(base_path() . "$modulePath/{$sheet['path']}?v=" . AssetVersion::of("$modulePath/{$sheet['path']}"), ENT_QUOTES);
       $links .= "\n  <link rel=\"stylesheet\" href=\"$href\">";
     }
     return $links;

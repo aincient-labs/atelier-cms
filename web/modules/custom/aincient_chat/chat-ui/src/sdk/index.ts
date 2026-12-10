@@ -223,12 +223,12 @@ export {
   requestChromeReset,
   subscribeChromeReset,
 } from "../globals-state";
-export type { ChromeDraft, ChromeIdentity, ChromeLayout, ChromeMenuLink, ChromePrivacy } from "../globals-state";
+export type { ChromeDraft, ChromeIdentity, ChromeLayout, ChromeMenuLink, ChromePrivacy, StructureDraftItem } from "../globals-state";
 
 // The chrome manifest shape and the seed/clone helpers the three chrome
 // surfaces share (DECISIONS 0372) — core, because Identity uses them too.
-export { DELIVERY_GOOGLE, SITE_KEYS, cloneChromeDraft, seedChromeDraft, titleCase } from "../chrome-shared";
-export type { ChromeManifest, RegistrySetting } from "../chrome-shared";
+export { DELIVERY_GOOGLE, SITE_KEYS, cloneChromeDraft, seedChromeDraft, structureDraftTree, titleCase } from "../chrome-shared";
+export type { ChromeManifest, RegistrySetting, SiteStructure, StructureItem, StructureMove } from "../chrome-shared";
 
 // The "set directly" marker beside a field the chat cannot reach. Core (Identity
 // renders it too); data-driven from the injected chat-reachable set.

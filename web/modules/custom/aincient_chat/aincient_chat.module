@@ -7,6 +7,7 @@
 
 declare(strict_types=1);
 
+use Drupal\aincient_core\Asset\AssetVersion;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Render\Markup;
 use Drupal\Core\Url;
@@ -225,7 +226,7 @@ function aincient_chat_aincient_pages_shell_bottom(NodeInterface $node): array {
       'langcode' => $node->language()->getId(),
     ])->toString();
   $module_path = \Drupal::service('extension.list.module')->getPath('aincient_chat');
-  $css = base_path() . $module_path . '/css/editor-pill.css?v=' . @filemtime($module_path . '/css/editor-pill.css');
+  $css = base_path() . $module_path . '/css/editor-pill.css?v=' . AssetVersion::of($module_path . '/css/editor-pill.css');
   $link = '<link rel="stylesheet" href="' . htmlspecialchars($css, ENT_QUOTES) . '">';
   return [
     '#markup' => Markup::create($link . _aincient_chat_editor_pill_anchor($href, (string) t('Edit in Console'))),

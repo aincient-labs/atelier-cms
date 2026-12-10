@@ -119,7 +119,7 @@ final class GalleryVariantsTest extends KernelTestBase {
     $html = (string) $controller->renderFragment([
       ['id' => 's1', 'component' => 'gallery', 'props' => ['variant' => 'carousel', 'lightbox' => 'true', 'images' => [['image' => '/x.png']]]],
     ], 'T')->getContent();
-    $this->assertMatchesRegularExpression('#<script src="[^"]*/js/gallery\.js\?v=\d+" defer></script>#', $html);
+    $this->assertMatchesRegularExpression('#<script src="[^"]*/js/gallery\.js\?v=[0-9a-f]{12}" defer></script>#', $html);
     $this->assertStringContainsString('<dialog', $html, 'String "true" is cast to a boolean before the SDC.');
   }
 

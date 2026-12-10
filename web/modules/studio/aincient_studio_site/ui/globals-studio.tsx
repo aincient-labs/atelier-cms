@@ -20,11 +20,21 @@ import {
   type ChromeManifest,
   type ChromeMenuLink,
   type RegistrySetting,
+  type SiteStructure,
+  type StructureDraftItem,
+  type StructureMove,
 } from "@console/sdk";
 import { MenuEditor } from "./menu-editor";
+import { RedirectsView } from "./redirects-view";
+import { StructureMovesDialog, StructureView, previewStructure, type AddedPage } from "./structure-view";
+import { appendPage, sameStructure, seedStructure } from "./structure-tree";
 
 /**
  * The Navigation & Pages studio (machine id `globals`; DECISIONS 0372).
+ *
+ * Three views (C-10): Structure (every page in one tree — addresses, order,
+ * Add page — plus the front/404/403 "Special pages"), Header and footer, and
+ * Redirects.
  *
  * What's left of the old Globals studio after the identity half moved to Identity
  * (design_system) and email/privacy to Settings: the two chrome MENUS (main +
@@ -46,14 +56,14 @@ const SAVE_URL = apiUrl("/chrome/save");
 /** The header/footer arrangement keys THIS surface owns (the logo knobs
  *  `logo_position` / `logo_size` moved to Identity). */
 const NAV_LAYOUT_KEYS: Record<"header" | "footer", string[]> = {
-  header: ["sticky", "nav_alignment"],
+  header: ["sticky", "nav_alignment", "breadcrumbs"],
   footer: ["layout", "show_tagline", "show_credit"],
 };
 
 /** The page-routing slots this surface owns (front/404/403 — NOT `mail`). */
 const ROUTING_KEYS = ["front", "page_404", "page_403"] as const;
 
-type Tab = "header" | "footer" | "pages";
+type Tab = "structure" | "chrome" | "redirects";
 
 /** The number of changed fields vs the saved baseline (drives the dirty badge).
  *  Scoped to THIS surface: arrangement knobs, menus, and the routing slots. */
@@ -69,6 +79,7 @@ function countDirty(base: ChromeDraft, draft: ChromeDraft): number {
   for (const key of ROUTING_KEYS) {
     if ((draft.identity.site?.[key] ?? "") !== (base.identity.site?.[key] ?? "")) n++;
   }
+  if (!sameStructure(base.structure, draft.structure)) n++;
   return n;
 }
 
@@ -125,7 +136,13 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
   const [manifest, setManifest] = useState<ChromeManifest | null>(null);
   const [baseline, setBaseline] = useState<ChromeDraft | null>(null);
   const [draft, setDraft] = useState<ChromeDraft | null>(null);
-  const [tab, setTab] = useState<Tab>("header");
+  // Structure opens first; a deep link to a menu lands on Header and footer.
+  const [tab, setTab] = useState<Tab>(() => (requestedFieldAnchor()?.startsWith("menus.") ? "chrome" : "structure"));
+  // The manifest's decorated structure (titles, addresses) for display; the
+  // draft holds only the tree Publish sends.
+  const [siteStructure, setSiteStructure] = useState<SiteStructure | null>(null);
+  // The addresses a structure publish would move, while the confirmation is open.
+  const [confirmMoves, setConfirmMoves] = useState<StructureMove[] | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -144,9 +161,15 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
         if (!live) return;
         const seed = seedChromeDraft(data);
         setManifest(data);
+        setSiteStructure(data.structure ?? null);
         setBaseline(seed);
         const existing = getChromeDraft();
-        if (existing) {
+        if (existing && existing.structure === undefined && seed.structure) {
+          // A draft staged before the structure existed: adopt the saved tree.
+          const adopted = { ...existing, structure: cloneChromeDraft(seed.structure) };
+          setDraft(adopted);
+          pushChrome(adopted);
+        } else if (existing) {
           setDraft(existing);
           lastPushed.current = existing;
         } else {
@@ -172,6 +195,7 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
     () => (baseline && draft ? countDirty(baseline, draft) : 0),
     [baseline, draft],
   );
+  const structureDirty = !!baseline && !!draft && !sameStructure(baseline.structure, draft.structure);
 
   const update = useCallback(
     (next: ChromeDraft) => {
@@ -196,6 +220,38 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
     update(next);
   };
 
+  const setStructureTree = (tree: StructureDraftItem[]) => {
+    if (!draft) return;
+    const next = cloneChromeDraft(draft);
+    next.structure = { tree };
+    update(next);
+  };
+
+  const addToHeader = (link: ChromeMenuLink) => {
+    if (!draft) return;
+    const next = cloneChromeDraft(draft);
+    next.menus.main = [...next.menus.main, link];
+    update(next);
+  };
+
+  // "Add page here" already saved the page on the server, under its parent: put
+  // it in the baseline AND the draft, so it is neither a change nor lost.
+  const pageAdded = (added: AddedPage) => {
+    setSiteStructure(added.structure);
+    const place = (d: ChromeDraft): ChromeDraft =>
+      d.structure ? { ...d, structure: { tree: appendPage(d.structure.tree, added.parent, added.page) } } : d;
+    setBaseline((b) => (b ? place(b) : b));
+    if (draft) update(place(cloneChromeDraft(draft)));
+  };
+
+  // The one-time Update addresses rewrote the saved structure: reseed its slice.
+  const structureReplaced = (fresh: SiteStructure) => {
+    setSiteStructure(fresh);
+    const seeded = seedStructure(fresh);
+    setBaseline((b) => (b ? { ...b, structure: seeded } : b));
+    if (draft) update({ ...cloneChromeDraft(draft), structure: cloneChromeDraft(seeded) });
+  };
+
   const setRouting = (key: (typeof ROUTING_KEYS)[number], value: string) => {
     if (!draft) return;
     const next = cloneChromeDraft(draft);
@@ -203,7 +259,7 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
     update(next);
   };
 
-  const publish = useCallback(async () => {
+  const save = useCallback(async () => {
     if (!draft) return;
     setPublishing(true);
     setError(null);
@@ -225,6 +281,8 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
         chrome: { header: pick("header"), footer: pick("footer") },
         identity: { site },
         menus: draft.menus,
+        // The structure only when it changed: the WHOLE tree, in order.
+        ...(structureDirty && draft.structure ? { structure: { tree: draft.structure.tree } } : {}),
       };
       const res = await fetch(SAVE_URL, {
         method: "POST",
@@ -236,10 +294,16 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
       if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`);
       const seed = seedChromeDraft(data);
       const working = cloneChromeDraft(seed);
+      if (data && "structure" in data) setSiteStructure(data.structure ?? null);
       setBaseline(seed);
       setDraft(working);
       pushChrome(working);
-      setNotice("Published to the live site.");
+      const moved = Array.isArray(data?.moved) ? data.moved.length : 0;
+      setNotice(
+        moved > 0
+          ? `Published to the live site. ${moved === 1 ? "One address moved" : `${moved} addresses moved`}; the old ${moved === 1 ? "address redirects" : "addresses redirect"} to the new.`
+          : "Published to the live site.",
+      );
       reloadChromePreview();
       offerWrapup(runtime.activeThread().remoteId);
     } catch (e) {
@@ -247,7 +311,36 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
     } finally {
       setPublishing(false);
     }
-  }, [draft, pushChrome, runtime]);
+  }, [draft, pushChrome, runtime, structureDirty]);
+
+  // Publish (D-03): when the structure changed, first ask what it would move.
+  // A refused segment stops here; moved addresses need a confirmation.
+  const publish = useCallback(async () => {
+    if (!draft) return;
+    if (structureDirty && draft.structure) {
+      setPublishing(true);
+      setError(null);
+      setNotice(null);
+      try {
+        const check = await previewStructure(draft.structure.tree);
+        if (check.error) {
+          setError(check.error);
+          setPublishing(false);
+          return;
+        }
+        if ((check.moves ?? []).length > 0) {
+          setConfirmMoves(check.moves);
+          setPublishing(false);
+          return;
+        }
+      } catch (e) {
+        setError(`Couldn’t check the address changes: ${e instanceof Error ? e.message : e}`);
+        setPublishing(false);
+        return;
+      }
+    }
+    await save();
+  }, [draft, save, structureDirty]);
 
   const discard = useCallback(() => {
     if (!baseline) return;
@@ -330,110 +423,138 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
             onValueChange={setTab}
             items={[
               {
-                value: "header",
-                label: "Header",
+                value: "structure",
+                label: "Structure",
                 content: (
                   <div className="ain-globals__panel">
-                    {layoutDefs("header").map((def) => (
-                      <LayoutControl
-                        key={def.key}
-                        def={def}
-                        value={draft.chrome.header[def.key]}
-                        onChange={(v) => setLayout("header", def.key, v)}
-                      />
-                    ))}
-                    <div className="ain-studio__subgroup" id={fieldAnchorId("menus.main")}>
-                      <h4 className="ain-studio__subtitle">
-                        <HandsOnMarker reachKey="menus.main" />
-                        Navigation
-                      </h4>
+                    <StructureView
+                      structure={siteStructure}
+                      tree={draft.structure?.tree ?? []}
+                      draftChanged={structureDirty}
+                      headerLinks={draft.menus.main}
+                      onChange={setStructureTree}
+                      onAddToHeader={addToHeader}
+                      onPageAdded={pageAdded}
+                      onStructureReplaced={structureReplaced}
+                    />
+                    <div className="ain-studio__subgroup">
+                      <h4 className="ain-studio__subtitle">Special pages</h4>
                       <p className="ain-studio__groupnote">
-                        The header menu (Drupal&apos;s <code>main</code> menu).
+                        Which page answers each special URL. Anything left empty falls back
+                        to the shipped default — set only what you want to own.
                       </p>
-                      <MenuEditor
-                        links={draft.menus.main}
-                        onChange={(links) => setMenu("main", links)}
-                        addLabel="Add header link"
-                        rootLabel="Header menu"
-                      />
+                      <div id={fieldAnchorId("site.front")}>
+                        <ReferenceField
+                          label="Front page"
+                          meaning="The page shown at your site’s root URL. Empty = the default front page."
+                          value={draft.identity.site.front}
+                          onChange={(v) => setRouting("front", typeof v === "string" ? v : "")}
+                          types={["node"]}
+                          adornment={<HandsOnMarker reachKey="site.front" />}
+                        />
+                      </div>
+                      <div id={fieldAnchorId("site.page_404")}>
+                        <ReferenceField
+                          label="Not-found page (404)"
+                          meaning="Shown when a visitor hits a URL that doesn’t exist."
+                          value={draft.identity.site.page_404}
+                          onChange={(v) => setRouting("page_404", typeof v === "string" ? v : "")}
+                          types={["node"]}
+                          adornment={<HandsOnMarker reachKey="site.page_404" />}
+                        />
+                      </div>
+                      <div id={fieldAnchorId("site.page_403")}>
+                        <ReferenceField
+                          label="Access-denied page (403)"
+                          meaning="Shown when a visitor isn’t allowed to see a page."
+                          value={draft.identity.site.page_403}
+                          onChange={(v) => setRouting("page_403", typeof v === "string" ? v : "")}
+                          types={["node"]}
+                          adornment={<HandsOnMarker reachKey="site.page_403" />}
+                        />
+                      </div>
                     </div>
                   </div>
                 ),
               },
               {
-                value: "footer",
-                label: "Footer",
+                value: "chrome",
+                label: "Header and footer",
                 content: (
                   <div className="ain-globals__panel">
-                    {layoutDefs("footer").map((def) => (
-                      <LayoutControl
-                        key={def.key}
-                        def={def}
-                        value={draft.chrome.footer[def.key]}
-                        onChange={(v) => setLayout("footer", def.key, v)}
-                      />
-                    ))}
-                    <div className="ain-studio__subgroup" id={fieldAnchorId("menus.footer")}>
-                      <h4 className="ain-studio__subtitle">
-                        <HandsOnMarker reachKey="menus.footer" />
-                        Navigation
-                      </h4>
-                      <p className="ain-studio__groupnote">
-                        The footer menu (Drupal&apos;s <code>footer</code> menu).
-                      </p>
-                      <MenuEditor
-                        links={draft.menus.footer}
-                        onChange={(links) => setMenu("footer", links)}
-                        addLabel="Add footer link"
-                        rootLabel="Footer menu"
-                      />
-                    </div>
+                    <section className="ain-globals__section" aria-label="Header">
+                      <h3 className="ain-studio__subtitle">Header</h3>
+                      {layoutDefs("header").map((def) => (
+                        <LayoutControl
+                          key={def.key}
+                          def={def}
+                          value={draft.chrome.header[def.key]}
+                          onChange={(v) => setLayout("header", def.key, v)}
+                        />
+                      ))}
+                      <div className="ain-studio__subgroup" id={fieldAnchorId("menus.main")}>
+                        <h4 className="ain-studio__subtitle">
+                          <HandsOnMarker reachKey="menus.main" />
+                          Navigation
+                        </h4>
+                        <p className="ain-studio__groupnote">
+                          The header menu (Drupal&apos;s <code>main</code> menu).
+                        </p>
+                        <MenuEditor
+                          links={draft.menus.main}
+                          onChange={(links) => setMenu("main", links)}
+                          addLabel="Add header link"
+                          rootLabel="Header menu"
+                        />
+                      </div>
+                    </section>
+                    <section className="ain-globals__section" aria-label="Footer">
+                      <h3 className="ain-studio__subtitle">Footer</h3>
+                      {layoutDefs("footer").map((def) => (
+                        <LayoutControl
+                          key={def.key}
+                          def={def}
+                          value={draft.chrome.footer[def.key]}
+                          onChange={(v) => setLayout("footer", def.key, v)}
+                        />
+                      ))}
+                      <div className="ain-studio__subgroup" id={fieldAnchorId("menus.footer")}>
+                        <h4 className="ain-studio__subtitle">
+                          <HandsOnMarker reachKey="menus.footer" />
+                          Navigation
+                        </h4>
+                        <p className="ain-studio__groupnote">
+                          The footer menu (Drupal&apos;s <code>footer</code> menu).
+                        </p>
+                        <MenuEditor
+                          links={draft.menus.footer}
+                          onChange={(links) => setMenu("footer", links)}
+                          addLabel="Add footer link"
+                          rootLabel="Footer menu"
+                        />
+                      </div>
+                    </section>
                   </div>
                 ),
               },
               {
-                value: "pages",
-                label: "Pages",
+                value: "redirects",
+                label: "Redirects",
                 content: (
                   <div className="ain-globals__panel">
-                    <p className="ain-studio__groupnote">
-                      Which page answers each special URL. Anything left empty falls back
-                      to the shipped default — set only what you want to own.
-                    </p>
-                    <div id={fieldAnchorId("site.front")}>
-                      <ReferenceField
-                        label="Front page"
-                        meaning="The page shown at your site’s root URL. Empty = the default front page."
-                        value={draft.identity.site.front}
-                        onChange={(v) => setRouting("front", typeof v === "string" ? v : "")}
-                        types={["node"]}
-                        adornment={<HandsOnMarker reachKey="site.front" />}
-                      />
-                    </div>
-                    <div id={fieldAnchorId("site.page_404")}>
-                      <ReferenceField
-                        label="Not-found page (404)"
-                        meaning="Shown when a visitor hits a URL that doesn’t exist."
-                        value={draft.identity.site.page_404}
-                        onChange={(v) => setRouting("page_404", typeof v === "string" ? v : "")}
-                        types={["node"]}
-                        adornment={<HandsOnMarker reachKey="site.page_404" />}
-                      />
-                    </div>
-                    <div id={fieldAnchorId("site.page_403")}>
-                      <ReferenceField
-                        label="Access-denied page (403)"
-                        meaning="Shown when a visitor isn’t allowed to see a page."
-                        value={draft.identity.site.page_403}
-                        onChange={(v) => setRouting("page_403", typeof v === "string" ? v : "")}
-                        types={["node"]}
-                        adornment={<HandsOnMarker reachKey="site.page_403" />}
-                      />
-                    </div>
+                    <RedirectsView />
                   </div>
                 ),
               },
             ]}
+          />
+          <StructureMovesDialog
+            moves={confirmMoves}
+            onCancel={() => setConfirmMoves(null)}
+            onConfirm={() => {
+              setConfirmMoves(null);
+              void save();
+            }}
           />
         </>
       )}

@@ -80,7 +80,7 @@ class Exporter {
     $notify('Writing 404, robots.txt, redirects, sitemap …');
     $this->exportNotFoundPage($options, $out, $exported_assets, $result);
     $this->copyRobotsTxt($out);
-    $this->writeRedirects($out, $redirects);
+    $this->writeRedirects($out, $redirects, $result->pages, $options);
     $this->writeSitemap($out, $options->baseUrl, array_keys($result->pages));
 
     if ($options->runLinkCheck) {
@@ -201,25 +201,48 @@ class Exporter {
   }
 
   /**
-   * Writes redirect entities + render-time redirects in _redirects format.
+   * Writes redirect entities + render-time redirects in every host's format
+   * ({@see RedirectFiles}; DECISIONS 0556, C-08).
    *
-   * The Netlify-style "from to status" plain-text format is also understood
-   * by Cloudflare Pages — our two flagship deploy targets.
+   * A redirect entity's source carries no language prefix; its language does.
+   * The old address a visitor has is the prefixed one, so it is added here.
    */
-  private function writeRedirects(string $out, array $renderRedirects): void {
-    $lines = [];
+  private function writeRedirects(string $out, array $renderRedirects, array $pages, ExportOptions $options): void {
+    $entries = [];
     if ($this->moduleHandler->moduleExists('redirect')) {
+      $prefixes = (array) (\Drupal::config('language.negotiation')->get('url.prefixes') ?? []);
       /** @var \Drupal\redirect\Entity\Redirect $redirect */
       foreach ($this->entityTypeManager->getStorage('redirect')->loadMultiple() as $redirect) {
-        $lines[] = sprintf('/%s %s %d', ltrim($redirect->getSourcePathWithQuery(), '/'), $redirect->getRedirectUrl()->toString(), $redirect->getStatusCode());
+        if ($redirect->hasField('status') && !$redirect->get('status')->isEmpty() && !$redirect->get('status')->value) {
+          continue;
+        }
+        $langcode = (string) $redirect->language()->getId();
+        $prefix = ($prefixes[$langcode] ?? '') !== '' ? '/' . $prefixes[$langcode] : '';
+        try {
+          $target = $redirect->getRedirectUrl()->toString();
+        }
+        catch (\Throwable) {
+          continue;
+        }
+        $entries[] = [
+          'source' => $prefix . '/' . ltrim($redirect->getSourcePathWithQuery(), '/'),
+          'target' => $this->localTarget($target, $options->baseUrl),
+          'status' => (int) $redirect->getStatusCode(),
+        ];
       }
     }
     foreach ($renderRedirects as $path => $redirect) {
-      $lines[] = sprintf('%s %s %d', $path, $redirect['target'], $redirect['status']);
+      $entries[] = ['source' => $path, 'target' => $this->localTarget((string) $redirect['target'], $options->baseUrl), 'status' => (int) $redirect['status']];
     }
-    if ($lines) {
-      $this->write($out . '/_redirects', implode("\n", $lines) . "\n");
-    }
+    RedirectFiles::write($entries, $pages, $options->baseUrl, $options->snapshot, function (string $file, string $content) use ($out): void {
+      $this->write($out . '/' . $file, $content);
+    });
+  }
+
+  /** An absolute URL on the exported site becomes root-relative. */
+  private function localTarget(string $target, string $baseUrl): string {
+    $base = rtrim($baseUrl, '/');
+    return $base !== '' && str_starts_with($target, $base . '/') ? substr($target, strlen($base)) : $target;
   }
 
   private function writeSitemap(string $out, string $baseUrl, array $paths): void {

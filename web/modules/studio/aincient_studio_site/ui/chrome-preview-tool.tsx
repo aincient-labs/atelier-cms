@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { makeSafeAssistantToolUI } from "@console/kit";
 import {
   consoleNav,
@@ -8,6 +8,7 @@ import {
   setChromeDraft,
   type ChromeDraft,
 } from "@console/sdk";
+import { placePages, type StructurePlacement } from "./structure-tree";
 
 /**
  * Live chrome preview tool — the Globals (chrome) agent's primary edit surface,
@@ -26,11 +27,19 @@ import {
  *   layout   — { header?: { logo_position?, logo_size?, sticky?, nav_alignment? },
  *               footer?: { layout?, logo_size?, show_tagline? } }
  *   reset    — revert the whole draft to the saved chrome
+ *   structure — { langcode, placements: [{ page, parent, after?, segment? }] }:
+ *               page placements in the site structure (DECISIONS 0556, C-04),
+ *               applied in order to `draft.structure.tree` (structure-tree.ts
+ *               placePages). A placement that no longer fits (unknown page or
+ *               parent, a page under itself) is skipped and the card says so;
+ *               the rest still apply. Before the studio has seeded the
+ *               structure, placements are skipped with a note.
  *
- * MENUS are not in the agent's scope (the inline menu editor owns them), so this
- * never touches `draft.menus`. Merged once per tool call (guarded). The studio
- * subscribes to draft changes, so the agent's edit also flows into the rail
- * fields + the unsaved-change count.
+ * MENUS are still not in the agent's scope (the inline menu editor owns them),
+ * so this never touches `draft.menus`. Merged once per tool call (guarded). The
+ * studio subscribes to draft changes, so the agent's edit also flows into the
+ * rail fields + the unsaved-change count — a placement counts as a structure
+ * change, so Publish runs the address preview + moves confirmation.
  */
 
 export type ChromePreviewPayload = {
@@ -43,13 +52,19 @@ export type ChromePreviewPayload = {
     footer?: Record<string, string | boolean>;
   };
   reset?: boolean;
+  /** Page placements in the site structure, applied in order. */
+  structure?: { langcode: string; placements: StructurePlacement[] } | null;
   rejected?: string[];
   /** A one-line framing sentence (also sent as the tool summary). */
   summary?: string;
 };
 
-/** Tool calls whose ops we've already applied this page-session (de-dupe). */
-const applied = new Set<string>();
+/** What applying a card did to its structure placements (for the card's note). */
+export type ApplyOutcome = { placed: number; skipped: number; unseeded: boolean };
+
+/** Tool calls whose ops we've already applied this page-session (de-dupe), with
+ *  their outcome, so a re-mounted card still shows its note. */
+const applied = new Map<string, ApplyOutcome>();
 
 /** A minimal empty draft, used only if the agent edits before the studio seeds. */
 function emptyDraft(): ChromeDraft {
@@ -70,11 +85,12 @@ function emptyDraft(): ChromeDraft {
 }
 
 /** Merge one chrome preview op into the shared draft store. */
-function applyOps(payload: ChromePreviewPayload): void {
+export function applyOps(payload: ChromePreviewPayload): ApplyOutcome {
+  const outcome: ApplyOutcome = { placed: 0, skipped: 0, unseeded: false };
   if (payload.reset) {
     // Only the studio holds the saved baseline — ask it to revert.
     requestChromeReset();
-    return;
+    return outcome;
   }
   // Build on the current draft (the studio seeds it on mount); fall back to a
   // skeleton on the rare cold path (the studio adopts it once it mounts).
@@ -96,7 +112,21 @@ function applyOps(payload: ChromePreviewPayload): void {
     if (incoming) next.chrome[sec] = { ...next.chrome[sec], ...incoming };
   }
 
+  const placements = payload.structure?.placements ?? [];
+  if (placements.length > 0) {
+    if (next.structure) {
+      const r = placePages(next.structure.tree, placements, payload.structure?.langcode ?? "");
+      next.structure = { tree: r.tree };
+      outcome.skipped = r.skipped.length;
+      outcome.placed = placements.length - r.skipped.length;
+    } else {
+      // The studio hasn't seeded the structure yet: nothing to place into.
+      outcome.unseeded = true;
+    }
+  }
+
   setChromeDraft(next);
+  return outcome;
 }
 
 /** Count the leaf changes the payload carries, for the card label. */
@@ -112,18 +142,21 @@ function changeCount(payload: ChromePreviewPayload): number {
   return n;
 }
 
-function ChromePreviewCard({ payload, toolCallId }: { payload: ChromePreviewPayload; toolCallId: string }) {
+export function ChromePreviewCard({ payload, toolCallId }: { payload: ChromePreviewPayload; toolCallId: string }) {
+  const [outcome, setOutcome] = useState<ApplyOutcome | null>(() => applied.get(toolCallId) ?? null);
   // Apply once per tool call; opening the studio ensures the preview is visible.
   useEffect(() => {
     if (applied.has(toolCallId)) return;
-    applied.add(toolCallId);
+    applied.set(toolCallId, { placed: 0, skipped: 0, unseeded: false });
     ensureStudio("globals");
-    applyOps(payload);
+    const result = applyOps(payload);
+    applied.set(toolCallId, result);
+    setOutcome(result);
     // Catch the machine up to the studio the agent yanked to (no thread switch).
     consoleNav.adoptRoom({ kind: "studio", studio: "globals" });
   }, [payload, toolCallId]);
 
-  const count = changeCount(payload);
+  const count = changeCount(payload) + (outcome?.placed ?? 0);
   const label = payload.reset
     ? "Reverted the preview to the saved chrome"
     : `Applied to preview · ${count} change${count === 1 ? "" : "s"}`;
@@ -134,6 +167,14 @@ function ChromePreviewCard({ payload, toolCallId }: { payload: ChromePreviewPayl
       <div className="ain-brandprev__body">
         <span className="ain-brandprev__label">{label}</span>
         <span className="ain-brandprev__hint">Preview only — Publish in the room to apply it site-wide</span>
+        {outcome && outcome.skipped > 0 && (
+          <span className="ain-brandprev__rejected">
+            Skipped {outcome.skipped === 1 ? "one placement that no longer fits" : `${outcome.skipped} placements that no longer fit`} the structure.
+          </span>
+        )}
+        {outcome?.unseeded && (
+          <span className="ain-brandprev__rejected">Open the Structure view to stage page placements.</span>
+        )}
         {payload.rejected && payload.rejected.length > 0 && (
           <span className="ain-brandprev__rejected">Skipped invalid: {payload.rejected.join(", ")}</span>
         )}

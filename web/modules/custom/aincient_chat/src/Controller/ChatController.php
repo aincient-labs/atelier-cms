@@ -484,6 +484,30 @@ final class ChatController extends ControllerBase {
       }
     }
 
+    // The site structure draft (DECISIONS 0556): one indented line per page,
+    // so the agent can name page ids in structure_json placements.
+    $tree = $chromeContext['structure']['tree'] ?? NULL;
+    if (is_array($tree) && $tree !== [] && \Drupal::entityTypeManager()->hasDefinition('node')) {
+      $flat = [];
+      $walk = static function (array $level, int $depth) use (&$walk, &$flat): void {
+        foreach ($level as $item) {
+          if (is_array($item) && isset($item['page']) && count($flat) < 300) {
+            $flat[] = [(int) $item['page'], $depth, is_array($item['segments'] ?? NULL) ? $item['segments'] : []];
+            $walk(is_array($item['children'] ?? NULL) ? $item['children'] : [], $depth + 1);
+          }
+        }
+      };
+      $walk($tree, 0);
+      $nodes = \Drupal::entityTypeManager()->getStorage('node')->loadMultiple(array_column($flat, 0));
+      $lines[] = '- structure (page id, title, typed segment; indent = child of the line above):';
+      foreach ($flat as [$page, $depth, $segments]) {
+        $title = isset($nodes[$page]) ? (string) $nodes[$page]->label() : '(missing page)';
+        $typed = array_filter(array_map('strval', $segments), static fn(string $v): bool => $v !== '');
+        $lines[] = str_repeat('  ', $depth + 1) . '- page ' . $page . ' "' . str_replace(["\n", '"'], [' ', "'"], $title) . '"'
+          . ($typed ? ' segment=' . implode(',', array_map(static fn($l, $v) => $l . ':' . $v, array_keys($typed), $typed)) : '');
+      }
+    }
+
     return $lines === [] ? NULL : implode("\n", $lines);
   }
 

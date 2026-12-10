@@ -247,6 +247,62 @@ final class ComponentCatalog {
   }
 
   /**
+   * ROW-FIELD names (inside a repeatable's rows) that hold a LIST of strings —
+   * pricing tiers' `features`. The studio renders a one-per-line textarea for
+   * them; normalizeRows() turns a stored string into the list the twig loops
+   * over (atelier-cms#47: a text box stored a string, `for` printed nothing).
+   */
+  public const ROW_LIST_FIELDS = ['features'];
+
+  /**
+   * ROW-FIELD names that hold a boolean — pricing tiers' `featured`. The studio
+   * renders a checkbox; normalizeRows() coerces a stored string (a text box let
+   * "no" mark a tier featured).
+   */
+  public const ROW_BOOLEAN_FIELDS = ['featured'];
+
+  /**
+   * Typed row fields of every repeatable in $props (ROW_LIST_FIELDS → string
+   * list, ROW_BOOLEAN_FIELDS → bool). Rows are lists of arrays; anything else
+   * passes through untouched, so a component without these fields is a no-op.
+   *
+   * @param array<string, mixed> $props
+   *
+   * @return array<string, mixed>
+   */
+  public static function normalizeRows(array $props): array {
+    foreach ($props as $prop => $rows) {
+      if (!is_array($rows) || !array_is_list($rows)) {
+        continue;
+      }
+      foreach ($rows as $i => $row) {
+        if (!is_array($row)) {
+          continue;
+        }
+        foreach (self::ROW_LIST_FIELDS as $field) {
+          if (!array_key_exists($field, $row)) {
+            continue;
+          }
+          $value = $row[$field];
+          $items = is_array($value) ? $value : (is_scalar($value) ? preg_split('/\R/', (string) $value) : []);
+          $row[$field] = array_values(array_filter(
+            array_map(static fn($item): string => is_scalar($item) ? trim((string) $item) : '', $items),
+            static fn(string $item): bool => $item !== '',
+          ));
+        }
+        foreach (self::ROW_BOOLEAN_FIELDS as $field) {
+          if (array_key_exists($field, $row) && !is_bool($row[$field])) {
+            $row[$field] = filter_var($row[$field], FILTER_VALIDATE_BOOLEAN);
+          }
+        }
+        $rows[$i] = $row;
+      }
+      $props[$prop] = $rows;
+    }
+    return $props;
+  }
+
+  /**
    * Components whose `variant` enum is RENDERER-INTERNAL — the chrome-light
    * `bare` mode (drop the section band) the renderer selects for a NESTED block,
    * never the author. It is therefore absent from the component's SECTIONS props

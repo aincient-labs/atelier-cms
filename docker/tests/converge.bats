@@ -219,6 +219,19 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   [[ "$output" == *"rolled back"* ]]
 }
 
+@test "a rollback empties the caches without booting the new code" {
+  # A cache:rebuild after the restore ran the NEW image's code on the OLD
+  # database: it cached the new container (hook map included), and the
+  # previous image then served 500s calling a hook it does not have
+  # (component-id-rewrite on cms 0556). The restore must clear caches by SQL.
+  export MOCK_INSTALLED=1 MOCK_UPDATEDB_FAIL=1
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  cli_line=$(grep -n "sql:cli" "$DRUSH_LOG" | tail -1 | cut -d: -f1)
+  ! tail -n +"$cli_line" "$DRUSH_LOG" | grep -q "cache:rebuild"
+  tail -n +"$cli_line" "$DRUSH_LOG" | grep -q "TRUNCATE %I"
+}
+
 @test "UNHEALTHY upgrade rolls back too (regression guard: health under the trap)" {
   # Guards the exact bug found on 2026-05-31: a failing health check used to
   # NOT roll back because the ERR trap was cleared before the check ran.

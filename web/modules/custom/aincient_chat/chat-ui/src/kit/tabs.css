@@ -6,3 +6,6 @@
 .ain-tabs { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .ain-tabs__list { align-self: flex-start; }
 .ain-tabs__panel:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
+/* Radix marks inactive panels `hidden`; a panel class that sets `display`
+   (e.g. .ain-studio__groups) would otherwise keep them in the layout. */
+.ain-tabs__panel[hidden] { display: none; }

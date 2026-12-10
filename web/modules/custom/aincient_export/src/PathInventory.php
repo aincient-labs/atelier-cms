@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\aincient_export;
 
 use Drupal\aincient_pages\CollectionInventory;
+use Drupal\aincient_pages\SiteStructure;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
@@ -29,6 +30,9 @@ final class PathInventory {
     // stays independently testable. In the distribution the two always ship
     // together and the collection JSON + archive paths are enumerated below.
     private readonly ?CollectionInventory $collectionInventory = NULL,
+    // OPTIONAL (@?): the site structure orders the pages (DECISIONS 0556), so
+    // the exported sitemap.xml lists them parents first, as the owner arranged.
+    private readonly ?SiteStructure $structure = NULL,
   ) {}
 
   /**
@@ -57,6 +61,9 @@ final class PathInventory {
       ->condition('status', 1)
       ->sort('nid')
       ->execute();
+    if ($this->structure !== NULL && $this->structure->available()) {
+      $nids = $this->structure->sortNids(array_values($nids));
+    }
     foreach ($node_storage->loadMultiple($nids) as $node) {
       foreach ($this->translatedPaths($node, $languages) as $path) {
         $paths[] = $path;

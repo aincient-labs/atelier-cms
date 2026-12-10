@@ -28,6 +28,9 @@ final class ExportOptions {
    * @param array<string, mixed> $markerExtra
    *   Extra fields merged into the .aincient-export.json marker (a frozen
    *   snapshot records its label, timestamp and author here).
+   * @param bool $snapshot
+   *   A frozen snapshot the appliance serves: redirects go into the map the
+   *   edge answers from instead of host formats and refresh pages.
    */
   public function __construct(
     public readonly string $outDir,
@@ -38,6 +41,7 @@ final class ExportOptions {
     public readonly bool $runLinkCheck = TRUE,
     public readonly array $checkIgnore = [],
     public readonly array $markerExtra = [],
+    public readonly bool $snapshot = FALSE,
   ) {}
 
 }

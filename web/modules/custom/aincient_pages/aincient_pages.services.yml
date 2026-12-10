@@ -159,7 +159,7 @@ services:
     arguments: ['@entity_type.manager']
   aincient_pages.chrome:
     class: Drupal\aincient_pages\SiteChrome
-    arguments: ['@menu.link_tree', '@aincient_pages.brand', '@aincient_pages.site_identity', '@aincient_pages.chrome_repository', '@language_manager', '@config.factory', '@entity_type.manager', '@current_route_match']
+    arguments: ['@menu.link_tree', '@aincient_pages.brand', '@aincient_pages.site_identity', '@aincient_pages.chrome_repository', '@language_manager', '@config.factory', '@entity_type.manager', '@current_route_match', '@?aincient_pages.site_structure']
   # The metatag tag set for one rendered page. The chrome-less shell builds its
   # own <head>, so it resolves tags here — including the front-page defaults
   # metatag only applies from its own page pipeline (issue #29).
@@ -268,3 +268,18 @@ services:
   aincient_pages.component_id_rewrite:
     class: Drupal\aincient_pages\Update\ComponentIdRewrite
     arguments: ['@database', '@aincient_pages.catalog', '@plugin.manager.sdc', '@config.factory', '@entity_type.manager', '@logger.channel.aincient_pages']
+  # The site structure (DECISIONS 0556): one hidden `structure` menu link per
+  # page, per-language segments, and the address rule behind [node:ain-address].
+  # The pathauto/path_alias services are OPTIONAL (@?) so kernel tests without
+  # them, and a site that dropped pathauto, still build the container.
+  aincient_pages.redirects:
+    class: Drupal\aincient_pages\Redirects
+    arguments: ['@entity_type.manager', '@database', '@language_manager', '@config.factory', '@?path_alias.manager', '@datetime.time']
+  aincient_pages.missing_address_subscriber:
+    class: Drupal\aincient_pages\EventSubscriber\MissingAddressSubscriber
+    arguments: ['@aincient_pages.redirects', '@language_manager']
+    tags:
+      - { name: event_subscriber }
+  aincient_pages.site_structure:
+    class: Drupal\aincient_pages\SiteStructure
+    arguments: ['@entity_type.manager', '@state', '@?pathauto.generator', '@?pathauto.alias_cleaner', '@?pathauto.alias_uniquifier', '@?path_alias.repository']

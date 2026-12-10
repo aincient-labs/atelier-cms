@@ -91,6 +91,7 @@ import { SeoMetaGroup } from "./seo-meta-group";
 import { TeaserGroup } from "./teaser-group";
 import { BlogGroup } from "./blog-group";
 import { moveItem } from "./move-item";
+import { isOn, listText } from "./row-fields";
 import { retiredReason } from "./retired-slot";
 import { AddToMenuRow } from "./add-to-menu";
 
@@ -116,6 +117,12 @@ type PropDef = {
   enum?: string[];
   /** A repeatable row shape, e.g. "[{value,label}]" — render a rows editor. */
   shape?: string;
+  /** Row fields of `shape` that hold a list of strings (pricing `features`) —
+   *  render a one-per-line textarea, store an array (atelier-cms#47). */
+  list_fields?: string[];
+  /** Row fields of `shape` that hold a boolean (pricing `featured`) — render a
+   *  checkbox, store a bool. */
+  boolean_fields?: string[];
   /** This prop holds an image (a media:<id> token) — render a media picker. */
   image?: boolean;
   /** This prop holds a link target (a URL, a path, or a page reference token) —
@@ -2166,11 +2173,19 @@ function RowsControl({
   revert?: ReactNode;
 }) {
   const fields = useMemo(() => shapeFields(prop.shape ?? ""), [prop.shape]);
+  const listFields = useMemo(() => new Set(prop.list_fields ?? []), [prop.list_fields]);
+  const boolFields = useMemo(() => new Set(prop.boolean_fields ?? []), [prop.boolean_fields]);
   const setField = (rowIdx: number, field: string, fieldValue: unknown) => {
     const next = value.map((row, i) => (i === rowIdx ? { ...row, [field]: fieldValue } : row));
     onChange(next);
   };
-  const addRow = () => onChange([...value, Object.fromEntries(fields.map((f) => [f, ""]))]);
+  const addRow = () =>
+    onChange([
+      ...value,
+      Object.fromEntries(
+        fields.map((f) => [f, listFields.has(f) ? [] : boolFields.has(f) ? false : ""]),
+      ),
+    ]);
   const removeRow = (rowIdx: number) => onChange(value.filter((_, i) => i !== rowIdx));
 
   // Reorder — the section stack's two paths, at row scale: a hover grip that
@@ -2261,6 +2276,35 @@ function RowsControl({
                     value={row[field]}
                     onChange={(v) => setField(rowIdx, field, v)}
                   />
+                ) : listFields.has(field) ? (
+                  // A list of strings (pricing `features`): one item per line.
+                  // Lines are kept raw while typing (a trailing empty line is
+                  // how a new item starts); the server drops empties on save.
+                  <label key={field} className="ain-field">
+                    <span className="ain-field__label">
+                      <span className="ain-field__labeltext">{humanize(field)}</span>
+                    </span>
+                    <textarea
+                      className="ain-field__input ain-field__textarea"
+                      value={listText(row[field])}
+                      onChange={(e) => setField(rowIdx, field, e.target.value.split("\n"))}
+                      placeholder="One per line"
+                      spellCheck={false}
+                      rows={4}
+                    />
+                  </label>
+                ) : boolFields.has(field) ? (
+                  <label key={field} className="ain-field ain-field--check">
+                    <input
+                      type="checkbox"
+                      className="ain-field__checkbox"
+                      checked={isOn(row[field])}
+                      onChange={(e) => setField(rowIdx, field, e.target.checked)}
+                    />
+                    <span className="ain-field__label">
+                      <span className="ain-field__labeltext">{humanize(field)}</span>
+                    </span>
+                  </label>
                 ) : (
                   <input
                     key={field}

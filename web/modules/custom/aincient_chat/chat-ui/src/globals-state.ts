@@ -67,11 +67,22 @@ export type ChromePrivacy = {
 };
 
 /** The whole Globals working draft (what the preview renders, what Publish saves). */
+/** One page of the site structure draft (DECISIONS 0556): the page id, its
+ *  typed address segments by langcode (`{}` = follows the title), its children. */
+export type StructureDraftItem = {
+  page: number;
+  segments: Record<string, string>;
+  children: StructureDraftItem[];
+};
+
 export type ChromeDraft = {
   chrome: ChromeLayout;
   identity: ChromeIdentity;
   privacy: ChromePrivacy;
   menus: { main: ChromeMenuLink[]; footer: ChromeMenuLink[] };
+  /** The site structure, the WHOLE tree in order — Navigation & Pages' slice;
+   *  `null` on a site without one. The chrome preview ignores it. */
+  structure?: { tree: StructureDraftItem[] } | null;
 };
 
 let current: ChromeDraft | null = null;

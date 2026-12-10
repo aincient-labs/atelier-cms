@@ -10,6 +10,11 @@ declare(strict_types=1);
 use Drupal\aincient_pages\ConsoleDeepLink;
 use Aincient\PageModel\ReservedAliases;
 use Drupal\aincient_pages\SiteIdentity;
+use Drupal\aincient_pages\Redirects;
+use Drupal\aincient_pages\SiteStructure;
+use Drupal\Core\Entity\ContentEntityInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
+use Drupal\Core\Render\BubbleableMetadata;
 use Drupal\Core\Access\AccessResult;
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Entity\EntityTypeInterface;
@@ -195,6 +200,7 @@ function aincient_pages_page_attachments_alter(array &$attachments): void {
  * deleted node so the shipped system.site default shows through again.
  */
 function aincient_pages_node_delete(EntityInterface $node): void {
+  _aincient_pages_structure_after_delete($node);
   $config = \Drupal::configFactory()->getEditable(SiteIdentity::CONFIG);
   $site = $config->get('site') ?: [];
   $token = 'entity:node:' . $node->id();
@@ -286,4 +292,220 @@ function aincient_pages_modules_installed(array $modules, bool $is_syncing): voi
     return;
   }
   \Drupal::service('aincient_pages.component_id_rewrite')->resolveAfterInstall();
+}
+
+/**
+ * Implements hook_entity_base_field_info().
+ *
+ * The site structure keeps each page's typed address segments on its
+ * `structure` menu link, as a langcode => segment map (DECISIONS 0556, C-07).
+ * Kept off the page so moving a page or editing its segment never saves the
+ * page (no revision, no review).
+ */
+function aincient_pages_entity_base_field_info(EntityTypeInterface $entity_type): array {
+  if ($entity_type->id() !== 'menu_link_content') {
+    return [];
+  }
+  return [
+    SiteStructure::SEGMENTS_FIELD => BaseFieldDefinition::create('map')
+      ->setLabel(t('Address segments'))
+      ->setDescription(t('Per-language address segments of the page this site-structure link places.'))
+      ->setRequired(FALSE),
+  ];
+}
+
+/**
+ * The site structure service, or NULL where the structure is not set up.
+ */
+function _aincient_pages_structure(EntityInterface $node): ?SiteStructure {
+  if (!$node instanceof ContentEntityInterface || $node->getEntityTypeId() !== 'node' || $node->bundle() !== SiteStructure::BUNDLE) {
+    return NULL;
+  }
+  if (!\Drupal::hasService('aincient_pages.site_structure')) {
+    return NULL;
+  }
+  $structure = \Drupal::service('aincient_pages.site_structure');
+  return $structure->available() ? $structure : NULL;
+}
+
+/**
+ * Implements hook_node_insert().
+ *
+ * A new page gets its place in the site structure at the top level (D-08).
+ * Runs before pathauto's hook_entity_insert, so the first alias already reads
+ * the structure.
+ */
+function aincient_pages_node_insert(EntityInterface $node): void {
+  _aincient_pages_structure($node)?->place($node);
+}
+
+/**
+ * Implements hook_node_update().
+ *
+ * Keeps the structure link's title in step, and when a page's segment follows
+ * its title, a rename moves every page under it too, each with a 301 (D-03).
+ * Only the default revision counts: a draft rename moves nothing until it is
+ * published.
+ */
+function aincient_pages_node_update(EntityInterface $node): void {
+  $structure = _aincient_pages_structure($node);
+  if ($structure === NULL || !$node instanceof ContentEntityInterface) {
+    return;
+  }
+  $structure->place($node);
+  if (!$node->isDefaultRevision()) {
+    return;
+  }
+  $structure->retitle($node);
+  if (!$structure->nested()) {
+    return;
+  }
+  $original = $node->original ?? NULL;
+  if (!$original instanceof ContentEntityInterface) {
+    return;
+  }
+  $labels = static function (ContentEntityInterface $entity): array {
+    $out = [];
+    foreach (array_keys($entity->getTranslationLanguages()) as $langcode) {
+      $out[$langcode] = (string) $entity->getTranslation($langcode)->label();
+    }
+    ksort($out);
+    return $out;
+  };
+  if ($labels($original) !== $labels($node)) {
+    $structure->realias($structure->descendants((int) $node->id()));
+  }
+}
+
+/**
+ * Implements hook_node_predelete().
+ *
+ * Lifts a deleted page's children to its own parent before menu_link_content
+ * removes its structure link; their new addresses are written once the page
+ * is gone (see aincient_pages_node_delete()).
+ */
+function aincient_pages_node_predelete(EntityInterface $node): void {
+  $structure = _aincient_pages_structure($node);
+  if ($structure === NULL) {
+    return;
+  }
+  $affected = &drupal_static('aincient_pages_structure_detached', []);
+  $affected[(int) $node->id()] = $structure->detach((int) $node->id());
+}
+
+function _aincient_pages_structure_after_delete(EntityInterface $node): void {
+  $affected = &drupal_static('aincient_pages_structure_detached', []);
+  $nids = $affected[(int) $node->id()] ?? [];
+  unset($affected[(int) $node->id()]);
+  $structure = _aincient_pages_structure($node);
+  if ($structure !== NULL && $nids && $structure->nested()) {
+    $structure->realias($nids);
+  }
+}
+
+/**
+ * Implements hook_simple_sitemap_links_alter().
+ *
+ * The sitemap lists pages in site-structure order, parents before children
+ * (DECISIONS 0556, plan m2-5). Other links keep their slots; only the page
+ * links are re-ordered among themselves.
+ */
+function aincient_pages_simple_sitemap_links_alter(array &$links, $sitemap): void {
+  if (!\Drupal::hasService('aincient_pages.site_structure')) {
+    return;
+  }
+  $structure = \Drupal::service('aincient_pages.site_structure');
+  if (!$structure->available()) {
+    return;
+  }
+  $order = $structure->order();
+  $slots = [];
+  $pages = [];
+  foreach ($links as $key => $link) {
+    $info = $link['meta']['entity_info'] ?? NULL;
+    if (($info['entity_type'] ?? NULL) === 'node' && isset($order[(int) ($info['id'] ?? 0)])) {
+      $slots[] = $key;
+      $pages[] = [$order[(int) $info['id']], count($pages), $link];
+    }
+  }
+  usort($pages, static fn($a, $b) => [$a[0], $a[1]] <=> [$b[0], $b[1]]);
+  foreach ($slots as $i => $key) {
+    $links[$key] = $pages[$i][2];
+  }
+}
+
+/**
+ * Implements hook_token_info().
+ */
+function aincient_pages_token_info(): array {
+  return [
+    'tokens' => [
+      'node' => [
+        'ain-address' => [
+          'name' => t('Page address'),
+          'description' => t("The page's address from the site structure: its parents' segments and its own (DECISIONS 0556)."),
+        ],
+      ],
+    ],
+  ];
+}
+
+/**
+ * Implements hook_tokens().
+ */
+function aincient_pages_tokens(string $type, array $tokens, array $data, array $options, BubbleableMetadata $bubbleable_metadata): array {
+  if ($type !== 'node' || !isset($tokens['ain-address']) || !($data['node'] ?? NULL) instanceof ContentEntityInterface) {
+    return [];
+  }
+  $node = $data['node'];
+  if (isset($options['langcode']) && $node->hasTranslation($options['langcode'])) {
+    $node = $node->getTranslation($options['langcode']);
+  }
+  $structure = \Drupal::hasService('aincient_pages.site_structure') ? \Drupal::service('aincient_pages.site_structure') : NULL;
+  $value = $structure instanceof SiteStructure
+    ? $structure->address($node)
+    : (string) $node->label();
+  $bubbleable_metadata->addCacheTags(['config:system.menu.' . SiteStructure::MENU]);
+  return [$tokens['ain-address'] => $value];
+}
+
+/**
+ * Implements hook_menu_link_content_insert().
+ */
+function aincient_pages_menu_link_content_insert(EntityInterface $link): void {
+  _aincient_pages_structure_link_changed($link);
+}
+
+/**
+ * Implements hook_menu_link_content_update().
+ */
+function aincient_pages_menu_link_content_update(EntityInterface $link): void {
+  _aincient_pages_structure_link_changed($link);
+}
+
+/**
+ * Implements hook_menu_link_content_delete().
+ */
+function aincient_pages_menu_link_content_delete(EntityInterface $link): void {
+  _aincient_pages_structure_link_changed($link);
+}
+
+/**
+ * A structure link changed outside SiteStructure: drop its cached lookups.
+ */
+function _aincient_pages_structure_link_changed(EntityInterface $link): void {
+  if ($link->get('menu_name')->value === SiteStructure::MENU && \Drupal::hasService('aincient_pages.site_structure')) {
+    \Drupal::service('aincient_pages.site_structure')->reset();
+  }
+}
+
+/**
+ * Implements hook_cron().
+ *
+ * The missing-addresses log keeps 90 days and a capped row count (0556, m3-2).
+ */
+function aincient_pages_cron(): void {
+  if (\Drupal::database()->schema()->tableExists(Redirects::TABLE)) {
+    \Drupal::service('aincient_pages.redirects')->purge();
+  }
 }

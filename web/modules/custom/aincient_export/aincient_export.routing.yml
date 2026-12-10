@@ -30,3 +30,17 @@ aincient_export.snapshot_file:
 # The Settings studio's ACTIONS (freeze / use / keep / delete) are the studio's
 # own routes — `aincient_studio_site.routing.yml`, under the same paths. Only
 # the read-only list above and the snapshot files below are core's.
+
+# A frozen site's answer for an old address (DECISIONS 0556, m3-3): the edge
+# asks only for addresses the served snapshot marks as moved, and this answers
+# from that snapshot's own map — a redirect or a 404, never a page. Public: the
+# map holds only the redirects the frozen site already serves.
+aincient_export.moved_address:
+  path: '/atelier/moved-address'
+  defaults:
+    _controller: '\Drupal\aincient_export\Controller\MovedAddressController::answer'
+  methods: [GET, HEAD]
+  requirements:
+    _access: 'TRUE'
+  options:
+    no_cache: TRUE

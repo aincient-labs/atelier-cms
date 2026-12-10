@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_pages\Controller;
 
+use Drupal\aincient_core\Asset\AssetVersion;
 use Drupal\aincient_pages\BrandRepository;
 use Aincient\PageModel\Catalog\ComponentCatalogInterface;
 use Drupal\aincient_pages\Catalog\ExampleRenderer;
@@ -396,7 +397,7 @@ HTML;
       if ($modulePath === '' || !is_file("$modulePath/{$sheet['path']}")) {
         continue;
       }
-      $links .= "\n  " . '<link rel="stylesheet" href="' . htmlspecialchars(base_path() . "$modulePath/{$sheet['path']}?v=" . @filemtime("$modulePath/{$sheet['path']}"), ENT_QUOTES) . '">';
+      $links .= "\n  " . '<link rel="stylesheet" href="' . htmlspecialchars(base_path() . "$modulePath/{$sheet['path']}?v=" . AssetVersion::of("$modulePath/{$sheet['path']}"), ENT_QUOTES) . '">';
     }
     $brandCss = $this->brand->cssVariables();
     $brand = $brandCss !== '' ? "\n  <style>$brandCss</style>" : '';

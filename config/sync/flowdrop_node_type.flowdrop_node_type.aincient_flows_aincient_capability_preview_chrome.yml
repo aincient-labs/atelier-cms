@@ -6,7 +6,7 @@ dependencies:
     - aincient_flows
 id: aincient_flows_aincient_capability_preview_chrome
 label: 'Capability: Preview chrome'
-description: "Update the user's LIVE chrome preview by setting brand identity (name/tagline/tone/footer note) and/or header/footer layout. Applies instantly to the preview and stages an unsaved draft — does NOT publish. Menus are edited by the user. Set reset=true to revert to the saved chrome."
+description: "Update the user's LIVE chrome preview by setting brand identity (name/tagline/tone/footer note) header/footer layout and/or page placements in the site structure. Applies instantly to the preview and stages an unsaved draft — does NOT publish. Menus are edited by the user. Set reset=true to revert to the saved chrome."
 category: tools
 icon: 'mdi:cog'
 plugin_version: 1.0.0
@@ -21,6 +21,10 @@ parameters:
     connectable: true
     required: false
   reset:
+    configurable: false
+    connectable: true
+    required: false
+  structure_json:
     configurable: false
     connectable: true
     required: false

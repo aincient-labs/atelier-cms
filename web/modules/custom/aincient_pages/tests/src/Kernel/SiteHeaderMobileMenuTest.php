@@ -112,7 +112,7 @@ final class SiteHeaderMobileMenuTest extends KernelTestBase {
 
   public function testShellLoadsTheIslandOnlyWithTheMenu(): void {
     $controller = PageSpikeController::create($this->container);
-    $island = '#<script src="[^"]*/js/site-menu\.js\?v=\d+" defer></script>#';
+    $island = '#<script src="[^"]*/js/site-menu\.js\?v=[0-9a-f]{12}" defer></script>#';
 
     $with = (string) $controller->renderChrome(['name' => 'Acme', 'logo_url' => '', 'nav' => self::NAV], [])->getContent();
     $this->assertMatchesRegularExpression($island, $with);

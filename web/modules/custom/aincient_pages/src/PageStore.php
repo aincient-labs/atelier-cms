@@ -475,6 +475,9 @@ final class PageStore {
         $props[$flag] = filter_var($props[$flag], FILTER_VALIDATE_BOOLEAN);
       }
     }
+    // Typed row fields (pricing tiers: `features` list, `featured` bool),
+    // atelier-cms#47 — also repairs rows a studio text box saved as strings.
+    $props = ComponentCatalog::normalizeRows($props);
     // accordion: the first heterogeneous container.
     if ($name === 'accordion') {
       // Validate each panel's child blocks against the bounded child allow-list

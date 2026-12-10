@@ -400,3 +400,130 @@ aincient_pages.pack_gallery:
     module: '[a-z][a-z0-9_]*'
   options:
     no_cache: 'TRUE'
+
+# ── Site structure (Navigation & Pages → Structure; DECISIONS 0556) ─────────
+# The tree itself rides /atelier/chrome/manifest + /atelier/chrome/save (one
+# studio draft, one Publish). These answer what a draft would move, and run the
+# one-time Update addresses action (GET lists, POST applies).
+aincient_pages.structure_preview:
+  path: '/atelier/structure/preview'
+  defaults:
+    _controller: '\Drupal\aincient_pages\Controller\StructureController::preview'
+  methods: [POST]
+  requirements:
+    _permission: 'use aincient studio globals'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie', 'basic_auth']
+
+aincient_pages.structure_update_addresses:
+  path: '/atelier/structure/update-addresses'
+  defaults:
+    _controller: '\Drupal\aincient_pages\Controller\StructureController::updateAddresses'
+  methods: [GET, POST]
+  requirements:
+    _permission: 'use aincient studio globals'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie', 'basic_auth']
+
+aincient_pages.structure_add_page:
+  path: '/atelier/structure/add-page'
+  defaults:
+    _controller: '\Drupal\aincient_pages\Controller\StructureController::addPage'
+  methods: [POST]
+  requirements:
+    _permission: 'use aincient studio globals,use aincient studio content'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie', 'basic_auth']
+
+# ── Redirects (Navigation & Pages → Redirects; DECISIONS 0556, D-09) ────────
+# Old addresses and where they go, plus the missing-addresses log (m3-2).
+# Saved at once: a redirect is a deliberate one-row live write.
+aincient_pages.redirects:
+  path: '/atelier/redirects'
+  defaults:
+    _controller: '\Drupal\aincient_pages\Controller\RedirectsController::list'
+  methods: [GET]
+  requirements:
+    _permission: 'use aincient studio globals'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie', 'basic_auth']
+    no_cache: TRUE
+
+aincient_pages.redirects_add:
+  path: '/atelier/redirects'
+  defaults:
+    _controller: '\Drupal\aincient_pages\Controller\RedirectsController::add'
+  methods: [POST]
+  requirements:
+    _permission: 'use aincient studio globals'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie', 'basic_auth']
+    no_cache: TRUE
+
+aincient_pages.redirects_import:
+  path: '/atelier/redirects/import'
+  defaults:
+    _controller: '\Drupal\aincient_pages\Controller\RedirectsController::import'
+  methods: [POST]
+  requirements:
+    _permission: 'use aincient studio globals'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie', 'basic_auth']
+    no_cache: TRUE
+
+aincient_pages.redirects_missing:
+  path: '/atelier/redirects/missing'
+  defaults:
+    _controller: '\Drupal\aincient_pages\Controller\RedirectsController::missing'
+  methods: [GET]
+  requirements:
+    _permission: 'use aincient studio globals'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie', 'basic_auth']
+    no_cache: TRUE
+
+aincient_pages.redirects_missing_resolve:
+  path: '/atelier/redirects/missing'
+  defaults:
+    _controller: '\Drupal\aincient_pages\Controller\RedirectsController::resolveMissing'
+  methods: [POST]
+  requirements:
+    _permission: 'use aincient studio globals'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie', 'basic_auth']
+    no_cache: TRUE
+
+aincient_pages.redirects_update:
+  path: '/atelier/redirects/{id}'
+  defaults:
+    _controller: '\Drupal\aincient_pages\Controller\RedirectsController::update'
+  methods: [POST]
+  requirements:
+    _permission: 'use aincient studio globals'
+    id: '\d+'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie', 'basic_auth']
+    no_cache: TRUE
+
+aincient_pages.redirects_delete:
+  path: '/atelier/redirects/{id}'
+  defaults:
+    _controller: '\Drupal\aincient_pages\Controller\RedirectsController::delete'
+  methods: [DELETE]
+  requirements:
+    _permission: 'use aincient studio globals'
+    id: '\d+'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie', 'basic_auth']
+    no_cache: TRUE
+

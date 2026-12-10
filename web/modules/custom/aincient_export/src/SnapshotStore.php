@@ -180,6 +180,7 @@ final class SnapshotStore {
       baseUrl: $baseUrl,
       runLinkCheck: $runLinkCheck,
       checkIgnore: $checkIgnore,
+      snapshot: TRUE,
       markerExtra: [
         'label' => $label !== '' ? $label : NULL,
         'frozen_at' => date(DATE_ATOM, $now),

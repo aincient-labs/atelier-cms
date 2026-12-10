@@ -69,6 +69,7 @@ final class SiteChrome {
     private readonly ConfigFactoryInterface $configFactory,
     private readonly EntityTypeManagerInterface $entityTypeManager,
     private readonly RouteMatchInterface $routeMatch,
+    private readonly ?SiteStructure $structure = NULL,
   ) {}
 
   /** Props for the `atelier:site-header` SDC. */
@@ -78,7 +79,40 @@ final class SiteChrome {
       'logo_url' => $this->identity->logoUrl(),
       'nav' => $this->nav('main'),
       'language_links' => $this->languageLinks(),
-    ] + $this->chrome->header();
+    ] + array_diff_key($this->chrome->header(), ['breadcrumbs' => TRUE]);
+  }
+
+  /**
+   * Props for the `atelier:breadcrumb` SDC on a page, with the cache metadata
+   * the trail depends on, or NULL where no trail shows (DECISIONS 0556).
+   *
+   * A trail shows only when the header's Breadcrumbs switch is on and the page
+   * sits below the top level of the site structure (D-05), never on the front
+   * page. The cache metadata names the structure menu, the chrome settings and
+   * every page in the trail, so a move, a rename or the switch rebuilds it.
+   *
+   * @return array{props: array{items: list<array{label: string, url: string}>, current: string}, cache: \Drupal\Core\Cache\CacheableMetadata}|null
+   */
+  public function breadcrumb(ContentEntityInterface $node): ?array {
+    $cache = (new CacheableMetadata())
+      ->addCacheTags(['config:' . ChromeRepository::CONFIG, 'config:system.menu.' . SiteStructure::MENU])
+      ->addCacheableDependency($node);
+    if ($this->structure === NULL || !$this->chrome->header()['breadcrumbs'] || $this->isFrontPage()) {
+      return NULL;
+    }
+    $trail = $this->structure->trail($node);
+    if ($trail === []) {
+      return NULL;
+    }
+    $items = [['label' => (string) t('Home', [], ['langcode' => $node->language()->getId()]), 'url' => Url::fromRoute('<front>')->toString()]];
+    foreach ($trail as $step) {
+      $items[] = ['label' => $step['label'], 'url' => $step['url']];
+      $cache->addCacheTags(['node:' . $step['page']]);
+    }
+    return [
+      'props' => ['items' => $items, 'current' => (string) $node->label()],
+      'cache' => $cache,
+    ];
   }
 
   /**

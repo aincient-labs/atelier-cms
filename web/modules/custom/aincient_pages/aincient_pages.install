@@ -23,6 +23,7 @@ use Drupal\node\NodeInterface;
  * draft" structurally impossible.
  */
 function aincient_pages_schema(): array {
+  $schema[\Drupal\aincient_pages\Redirects::TABLE] = _aincient_pages_missing_address_schema();
   $schema['aincient_edit_lock'] = [
     'description' => 'Single-writer editor lock per node + language (see EditLock).',
     'fields' => [
@@ -712,4 +713,131 @@ function aincient_pages_update_10020(): \Drupal\Core\StringTranslation\Translata
   }
   \Drupal::service('module_installer')->install(['atelier'], FALSE);
   return t('Enabled the atelier module (built-in components).');
+}
+
+/**
+ * Implements hook_install().
+ *
+ * New sites get nested addresses and breadcrumbs (the State defaults); this
+ * only makes sure pathauto leaves the address token's slashes alone.
+ */
+function aincient_pages_install(bool $is_syncing): void {
+  _aincient_pages_address_token_safe();
+}
+
+/**
+ * Keep pathauto from cleaning the slashes out of [node:ain-address].
+ */
+function _aincient_pages_address_token_safe(): void {
+  $config = \Drupal::configFactory()->getEditable('pathauto.settings');
+  if ($config->isNew()) {
+    return;
+  }
+  $safe = (array) $config->get('safe_tokens');
+  if (!in_array('ain-address', $safe, TRUE)) {
+    $safe[] = 'ain-address';
+    $config->set('safe_tokens', $safe)->save();
+  }
+}
+
+/**
+ * Add the site structure (DECISIONS 0556) without moving any address.
+ *
+ * Creates the hidden `structure` menu (with config/sync's UUID, so the next
+ * config:import keeps it), installs the per-language segment field on menu
+ * links, and places every page: nested as the header nests it, every other
+ * page at the top level (C-02). The header itself is not changed. Existing
+ * addresses stay flat until the owner runs Update addresses (D-06), and
+ * breadcrumbs stay off until the owner turns them on (D-05).
+ */
+function aincient_pages_update_10021(): \Drupal\Core\StringTranslation\TranslatableMarkup {
+  $state = \Drupal::state();
+  $state->set(\Drupal\aincient_pages\SiteStructure::STATE_NESTED, FALSE);
+  // Breadcrumbs stay off on existing sites until the owner turns them on in
+  // the header settings (D-05). aincient_pages.chrome is config-ignored, so
+  // the next config:import keeps this.
+  $chrome = \Drupal::configFactory()->getEditable(\Drupal\aincient_pages\ChromeRepository::CONFIG);
+  $header = (array) ($chrome->get('header') ?? []);
+  $header['breadcrumbs'] = FALSE;
+  $chrome->set('header', $header)->save();
+
+  $etm = \Drupal::entityTypeManager();
+  if (!$etm->hasDefinition('menu_link_content')) {
+    return t('No menu links on this site; the site structure is not set up.');
+  }
+
+  $updates = \Drupal::entityDefinitionUpdateManager();
+  if (!$updates->getFieldStorageDefinition(\Drupal\aincient_pages\SiteStructure::SEGMENTS_FIELD, 'menu_link_content')) {
+    $updates->installFieldStorageDefinition(
+      \Drupal\aincient_pages\SiteStructure::SEGMENTS_FIELD,
+      'menu_link_content',
+      'aincient_pages',
+      aincient_pages_entity_base_field_info($etm->getDefinition('menu_link_content'))[\Drupal\aincient_pages\SiteStructure::SEGMENTS_FIELD],
+    );
+  }
+
+  $menus = $etm->getStorage('menu');
+  if (!$menus->load(\Drupal\aincient_pages\SiteStructure::MENU)) {
+    $sync = \Drupal::service('config.storage.sync')->read('system.menu.structure') ?: [];
+    $menus->create(array_intersect_key($sync, array_flip(['uuid', 'langcode', 'id', 'label', 'description', 'locked'])) + [
+      'id' => \Drupal\aincient_pages\SiteStructure::MENU,
+      'label' => 'Site structure',
+      'locked' => TRUE,
+    ])->save();
+  }
+
+  _aincient_pages_address_token_safe();
+
+  /** @var \Drupal\aincient_pages\SiteStructure $structure */
+  $structure = \Drupal::service('aincient_pages.site_structure');
+  $structure->reset();
+  $created = $structure->seedFromHeader();
+  return t('Site structure added: @n pages placed. Addresses are unchanged; run Update addresses in Navigation & Pages to nest them.', ['@n' => $created]);
+}
+
+/**
+ * The missing-addresses log (DECISIONS 0556, m3-2): see Redirects.
+ */
+function _aincient_pages_missing_address_schema(): array {
+  return [
+    'description' => 'Addresses visitors asked for that the live site did not have (kept 90 days).',
+    'fields' => [
+      'path' => [
+        'description' => 'The path as asked for, language prefix included.',
+        'type' => 'varchar',
+        'length' => 255,
+        'not null' => TRUE,
+      ],
+      'langcode' => [
+        'description' => 'The language the address resolved to.',
+        'type' => 'varchar_ascii',
+        'length' => 12,
+        'not null' => TRUE,
+        'default' => '',
+      ],
+      'count' => [
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+        'default' => 0,
+      ],
+      'last_seen' => [
+        'type' => 'int',
+        'not null' => TRUE,
+        'default' => 0,
+      ],
+    ],
+    'primary key' => ['path', 'langcode'],
+    'indexes' => ['last_seen' => ['last_seen'], 'count' => ['count']],
+  ];
+}
+
+/**
+ * Add the missing-addresses log (DECISIONS 0556, m3-2).
+ */
+function aincient_pages_update_10022(): void {
+  $schema = \Drupal::database()->schema();
+  if (!$schema->tableExists(\Drupal\aincient_pages\Redirects::TABLE)) {
+    $schema->createTable(\Drupal\aincient_pages\Redirects::TABLE, _aincient_pages_missing_address_schema());
+  }
 }

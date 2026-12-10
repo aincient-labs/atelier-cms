@@ -6,6 +6,8 @@ namespace Drupal\aincient_studio_site;
 
 use Drupal\aincient_pages\ChromeRepository;
 use Drupal\aincient_pages\SiteIdentity;
+use Drupal\aincient_pages\SiteStructure;
+use Drupal\Core\Language\LanguageManagerInterface;
 
 /**
  * Builds a validated chrome-preview widget envelope from raw preview args.
@@ -30,6 +32,14 @@ use Drupal\aincient_pages\SiteIdentity;
  * agent actually set) — NOT the raw `*_json` arg shape.
  */
 final class ChromePreviewApplier {
+
+  /** The most placements one call may stage. */
+  private const MAX_PLACEMENTS = 50;
+
+  public function __construct(
+    private readonly ?SiteStructure $structure = NULL,
+    private readonly ?LanguageManagerInterface $languageManager = NULL,
+  ) {}
 
   /**
    * Build a chrome-preview widget envelope from raw preview args.
@@ -115,16 +125,71 @@ final class ChromePreviewApplier {
       }
     }
 
-    if (!$reset && $identity === [] && $layout === []) {
-      return ['error' => 'Error: provide at least one identity field or layout setting to preview, or set reset=true.'
+    // ── 3. Site structure placements (DECISIONS 0556, C-04) ───────────────────
+    // Staged into the same draft: the studio's Publish lists every address a
+    // placement moves before anything is saved, so the owner decides.
+    $structure = [];
+    $structureRaw = trim((string) ($args['structure_json'] ?? ''));
+    if ($structureRaw !== '') {
+      if ($this->structure === NULL || !$this->structure->available()) {
+        return ['error' => 'Error: this site has no site structure to arrange.'];
+      }
+      $decoded = json_decode($structureRaw, TRUE);
+      if (!is_array($decoded) || !array_is_list($decoded)) {
+        return ['error' => 'Error: structure must be a JSON array of {page, parent, after?, segment?}.'];
+      }
+      if (count($decoded) > self::MAX_PLACEMENTS) {
+        return ['error' => 'Error: stage at most ' . self::MAX_PLACEMENTS . ' placements per call.'];
+      }
+      $index = $this->structure->linkIndex();
+      $langcode = $this->languageManager?->getDefaultLanguage()->getId() ?? 'en';
+      foreach ($decoded as $i => $op) {
+        $page = is_array($op) ? (int) ($op['page'] ?? 0) : 0;
+        $parent = is_array($op) ? (int) ($op['parent'] ?? 0) : 0;
+        $after = is_array($op) && isset($op['after']) ? (int) $op['after'] : NULL;
+        if (!isset($index[$page])) {
+          $rejected[] = 'structure.' . $i . ' (no page ' . $page . ')';
+          continue;
+        }
+        if ($parent !== 0 && (!isset($index[$parent]) || $parent === $page)) {
+          $rejected[] = 'structure.' . $i . ' (no parent page ' . $parent . ')';
+          continue;
+        }
+        $placement = ['page' => $page, 'parent' => $parent];
+        if ($after !== NULL && $after !== 0) {
+          if (!isset($index[$after]) || $after === $page) {
+            $rejected[] = 'structure.' . $i . ' (no sibling page ' . $after . ')';
+            continue;
+          }
+          $placement['after'] = $after;
+        }
+        if (is_array($op) && array_key_exists('segment', $op)) {
+          $segment = $this->structure->clean(trim((string) $op['segment']));
+          $refused = $this->structure->segmentError($segment, $parent === 0, $page, $langcode);
+          if ($refused !== NULL) {
+            $rejected[] = 'structure.' . $i . ' (' . $refused . ')';
+            continue;
+          }
+          $placement['segment'] = $segment;
+        }
+        $structure[] = $placement;
+      }
+      if ($structure !== []) {
+        $structure = ['langcode' => $langcode, 'placements' => $structure];
+      }
+    }
+
+    if (!$reset && $identity === [] && $layout === [] && $structure === []) {
+      return ['error' => 'Error: provide at least one identity field, layout setting or structure placement to preview, or set reset=true.'
         . ($rejected ? ' Rejected (unknown key or invalid value): ' . implode(', ', $rejected) . '.' : '')];
     }
 
-    $count = $this->countChanges($identity) + $this->countChanges($layout);
+    $count = $this->countChanges($identity) + $this->countChanges($layout) + count($structure['placements'] ?? []);
     $summary = $reset
       ? 'Reverted the preview to the saved chrome.'
       : 'Previewing ' . $count . ' chrome ' . ($count === 1 ? 'change' : 'changes')
-        . ' — watch the live preview, then Publish to apply.';
+        . ' — watch the live preview, then Publish to apply.'
+        . ($structure !== [] ? ' Publish lists every address a move changes before anything is saved.' : '');
     if ($rejected) {
       $summary .= ' (Skipped invalid: ' . implode(', ', $rejected) . '.)';
     }
@@ -134,6 +199,7 @@ final class ChromePreviewApplier {
       'payload' => [
         'identity' => $identity,
         'layout' => $layout,
+        'structure' => $structure === [] ? NULL : $structure,
         'reset' => $reset,
         'rejected' => $rejected,
       ],

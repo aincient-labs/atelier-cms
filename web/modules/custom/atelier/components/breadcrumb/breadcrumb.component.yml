@@ -1,0 +1,18 @@
+name: Breadcrumb
+status: experimental
+group: 'AIncient Chrome'
+description: 'Where the page sits in the site structure: Home, its parents, then the page itself (DECISIONS 0556). Rendered by the page shell on nested pages when the header''s Breadcrumbs switch is on; never placed in a page.'
+props:
+  type: object
+  properties:
+    items:
+      type: array
+      description: 'The trail from Home to the parent: [{label, url}], Home first.'
+    current:
+      type: string
+      description: 'The current page title (last item, not a link).'
+thirdPartySettings:
+  atelier:
+    api: 1
+    tier: chrome
+    order: 15

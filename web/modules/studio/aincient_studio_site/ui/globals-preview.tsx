@@ -87,11 +87,13 @@ export function GlobalsPreview() {
       return;
     }
     const seq = ++reqSeq.current;
+    // The site structure isn't part of the chrome render.
+    const { structure: _structure, ...chrome } = draft;
     fetch(PREVIEW_URL, {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(draft),
+      body: JSON.stringify(chrome),
     })
       .then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((text) => {

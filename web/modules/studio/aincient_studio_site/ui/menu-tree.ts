@@ -1,8 +1,7 @@
-import type { ChromeMenuLink } from "@console/sdk";
-
 /**
  * Pure, immutable moves over a chrome menu tree (`ChromeMenuLink[]`, nested via
- * `children`), addressed by INDEX PATHS: `[2, 0]` is the first child of the
+ * `children`) — and any other tree of the same shape, such as the site
+ * structure draft (`structure-tree.ts`) — addressed by INDEX PATHS: `[2, 0]` is the first child of the
  * third top-level link; a "parent path" names a sibling array (`[]` = the top
  * level, `[2]` = the third link's children).
  *
@@ -14,8 +13,11 @@ import type { ChromeMenuLink } from "@console/sdk";
  * can skip committing a draft when nothing moved (`next === tree`).
  */
 
+/** Any node with nested `children` (a menu link, a structure draft item). */
+type TreeNode<T> = { children?: T[] };
+
 /** The sibling array at `path` (each step descends into that index's children). */
-export function levelAt(tree: ChromeMenuLink[], path: number[]): ChromeMenuLink[] {
+export function levelAt<T extends TreeNode<T>>(tree: T[], path: number[]): T[] {
   let level = tree;
   for (const i of path) {
     level = level[i]?.children ?? [];
@@ -24,11 +26,7 @@ export function levelAt(tree: ChromeMenuLink[], path: number[]): ChromeMenuLink[
 }
 
 /** Immutably replace the sibling array at `path`, returning a new root tree. */
-export function setLevelAt(
-  tree: ChromeMenuLink[],
-  path: number[],
-  next: ChromeMenuLink[],
-): ChromeMenuLink[] {
+export function setLevelAt<T extends TreeNode<T>>(tree: T[], path: number[], next: T[]): T[] {
   if (path.length === 0) return next;
   const [head, ...rest] = path;
   return tree.map((link, idx) =>
@@ -37,7 +35,7 @@ export function setLevelAt(
 }
 
 /** Truncate a drill path to the longest prefix that still resolves in `tree`. */
-export function clampPath(tree: ChromeMenuLink[], path: number[]): number[] {
+export function clampPath<T extends TreeNode<T>>(tree: T[], path: number[]): number[] {
   const out: number[] = [];
   let level = tree;
   for (const i of path) {
@@ -49,7 +47,7 @@ export function clampPath(tree: ChromeMenuLink[], path: number[]): number[] {
 }
 
 /** True when `path` resolves to a link (and, for a parent path, to a sibling array). */
-function resolves(tree: ChromeMenuLink[], path: number[]): boolean {
+function resolves<T extends TreeNode<T>>(tree: T[], path: number[]): boolean {
   return clampPath(tree, path).length === path.length;
 }
 
@@ -66,12 +64,12 @@ const isPrefix = (prefix: number[], path: number[]) =>
  * `toParent` that doesn't resolve, a move into the link itself or any of its
  * descendants (a cycle), and a move that lands where the link already is.
  */
-export function moveLink(
-  tree: ChromeMenuLink[],
+export function moveLink<T extends TreeNode<T>>(
+  tree: T[],
   from: number[],
   toParent: number[],
   toIndex: number,
-): ChromeMenuLink[] {
+): T[] {
   if (from.length === 0 || !resolves(tree, from) || !resolves(tree, toParent)) return tree;
   // A link cannot live inside itself or its own subtree.
   if (isPrefix(from, toParent)) return tree;
@@ -115,24 +113,24 @@ export function moveLink(
  * Reorder within one sibling array: the link at index `from` ends up at index
  * `to` (final position, `moveItem` semantics — Move up/down is `to = from ∓ 1`).
  */
-export function reorderLink(
-  tree: ChromeMenuLink[],
+export function reorderLink<T extends TreeNode<T>>(
+  tree: T[],
   parent: number[],
   from: number,
   to: number,
-): ChromeMenuLink[] {
+): T[] {
   const len = levelAt(tree, parent).length;
   if (to < 0 || to >= len) return tree;
   return moveLink(tree, [...parent, from], parent, to > from ? to + 1 : to);
 }
 
 /** Nest: move the link at `index` INTO its sibling at `target`, as that sibling's LAST child. */
-export function nestLink(
-  tree: ChromeMenuLink[],
+export function nestLink<T extends TreeNode<T>>(
+  tree: T[],
   parent: number[],
   index: number,
   target: number,
-): ChromeMenuLink[] {
+): T[] {
   if (index === target) return tree;
   const host = levelAt(tree, parent)[target];
   if (!host) return tree;
@@ -145,16 +143,16 @@ export function nestLink(
  * came from — the ancestor-level link it was nested under. `depth = level − 1`
  * is a plain outdent.
  */
-export function moveToAncestor(
-  tree: ChromeMenuLink[],
+export function moveToAncestor<T extends TreeNode<T>>(
+  tree: T[],
   path: number[],
   depth: number,
-): ChromeMenuLink[] {
+): T[] {
   if (depth < 0 || depth >= path.length - 1) return tree;
   return moveLink(tree, path, path.slice(0, depth), path[depth] + 1);
 }
 
 /** Outdent: move the link at `path` out of its submenu, right after its former parent. */
-export function outdentLink(tree: ChromeMenuLink[], path: number[]): ChromeMenuLink[] {
+export function outdentLink<T extends TreeNode<T>>(tree: T[], path: number[]): T[] {
   return moveToAncestor(tree, path, path.length - 2);
 }
