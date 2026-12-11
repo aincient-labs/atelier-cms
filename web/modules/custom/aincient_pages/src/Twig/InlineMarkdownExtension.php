@@ -45,8 +45,12 @@ final class InlineMarkdownExtension extends AbstractExtension {
    *   The prop value (coerced to string; non-strings render as '').
    * @param bool $breaks
    *   Convert source newlines to <br> (used on multi-paragraph `body`).
+   *
+   * @return \Drupal\Core\Render\Markup|string
+   *   Markup, or '' for an empty value (Markup::create('') returns a plain
+   *   string — a missing faq answer or testimonial quote crashed on it).
    */
-  public function render(mixed $value, bool $breaks = FALSE): Markup {
+  public function render(mixed $value, bool $breaks = FALSE): Markup|string {
     $source = is_string($value) ? $value : '';
     return Markup::create($this->markdown->toInlineHtml($source, $breaks));
   }

@@ -7,6 +7,21 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.36.1] — 2026-12-11
+
+**Half-filled sections no longer break the page preview.**
+- Adding a pricing section before it has any tiers showed "Couldn't render the preview" instead
+  of the page. The same happened to an FAQ question without an answer and to a testimonial
+  without a quote. These sections now preview, and publish, while you fill them in.
+
+**Security**
+- OS packages updated: Apache 2.4.72 fixes CVE-2026-130807, CVE-2026-137827, CVE-2026-138782 and
+  CVE-2026-141404; ImageMagick fixes CVE-2026-123273.
+
+To update, run `atelier app update`, or re-run the installer as described in the quickstart's
+**Upgrade** section. If your site is frozen, choose **Freeze now** after updating: visitors keep
+seeing the old snapshot until you do.
+
 ## [0.36.0] — 2026-12-11
 
 **Pictures on pricing tiers, and a Fit choice for the split hero.**

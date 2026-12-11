@@ -91,4 +91,19 @@ final class ComponentRenderTest extends KernelTestBase {
     $this->assertStringNotContainsString('<a', $html);
   }
 
+  /**
+   * A pricing section added before any tier exists renders instead of
+   * throwing (filter() on null tiers — the studio preview 500'd).
+   */
+  public function testPricingRendersWithoutTiers(): void {
+    $catalog = $this->container->get('aincient_pages.catalog')->for('landing');
+    $build = [
+      '#type' => 'component',
+      '#component' => $catalog->pluginId('pricing'),
+      '#props' => ['heading' => 'Fixture pricing'],
+    ];
+    $html = (string) $this->container->get('renderer')->renderInIsolation($build);
+    $this->assertStringContainsString('Fixture pricing', $html);
+  }
+
 }

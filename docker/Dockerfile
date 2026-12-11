@@ -148,7 +148,7 @@ RUN find /app /split -exec touch -h -t 202401010000 {} +
 #   public, multi-arch and cosign-signed, then rewrites this line.
 #
 # The digest is the authority; the date tag is for humans. Never pin a tag alone.
-FROM ghcr.io/aincient-labs/atelier-base:2026-12-08.9@sha256:b57d49cc894a5d75d8d9b6b62b1a73902c11c7398f92b9c6c55033c742e755fc AS runtime
+FROM ghcr.io/aincient-labs/atelier-base:2026-12-11.10@sha256:26aabf9deb6f1a5b1a752eef657513fbca566d402d1068821106ec3e9d3020b4 AS runtime
 
 # Defence against a wrong pin: the base proves all of this when it is built, so
 # here it is a cheap re-check that writes no file (an empty layer). PHP floor =
