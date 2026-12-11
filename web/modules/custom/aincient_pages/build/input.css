@@ -87,6 +87,20 @@
 .ain-img--whole picture { display: block; width: 100%; max-width: var(--ain-natural-w, 100%); }
 .ain-img--whole picture img { display: block; width: 100%; height: auto; }
 .ain-img--whole > img { display: block; width: auto; max-width: 100%; height: auto; }
+/* Capped whole picture (split hero, atelier-cms#49): a tall portrait or a
+   wide panorama keeps its shape but never outgrows the screen. The <picture>
+   steps aside and the <img> carries the frame, so radius, ring and shadow hug
+   the picture at whatever size the cap leaves it. */
+.ain-img--whole.ain-img--capped picture { display: contents; }
+.ain-img--whole.ain-img--capped picture img,
+.ain-img--whole.ain-img--capped > img {
+  width: auto;
+  max-width: min(100%, var(--ain-natural-w, 100%));
+  height: auto;
+  max-height: min(70vh, 44rem);
+  border-radius: var(--card-radius);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-2xl);
+}
 /* Gallery grid tile, whole: an even 4:3 tile with the image fitted inside. */
 .ain-tile--whole picture { display: block; width: 100%; height: 100%; }
 .ain-tile--whole img { display: block; width: 100%; height: 100%; object-fit: contain; }

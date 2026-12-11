@@ -45,6 +45,13 @@ view_modes:
     attributes:
       loading: eager
     fallback_transform: 1280w960h-webp-80
+  hero_whole:
+    label: 'Hero, whole picture'
+    sizes: 'xs:85vw sm:90vw md:93vw lg:96vw xl:584px'
+    aspect_ratios: 'nop nop nop nop nop'
+    attributes:
+      loading: eager
+    fallback_transform: 584w-webp-80
   cover:
     label: 'Article cover (2x1)'
     sizes: 'xs:100vw sm:100vw md:100vw lg:100vw xl:100vw'

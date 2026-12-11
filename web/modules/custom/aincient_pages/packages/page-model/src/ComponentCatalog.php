@@ -145,7 +145,7 @@ final class ComponentCatalog {
     'images' => 'repeatable images: [{image,caption}].',
     'quotes' => 'repeatable testimonial quotes: [{quote,author,role,avatar}]. `quote` accepts inline Markdown (links/bold/italic/code).',
     'members' => 'repeatable people: [{name,role,bio,avatar}]. `bio` accepts inline Markdown (links/bold/italic/code).',
-    'tiers' => 'repeatable pricing tiers: [{name,price,period,description,features,cta_label,cta_url,featured}]. `description` accepts inline Markdown (links/bold/italic/code).',
+    'tiers' => 'repeatable pricing tiers: [{name,image,price,period,description,features,cta_label,cta_url,featured}]. `image` is optional (a media token; full card width at the top in a 4:3 frame, cropped or whole per the section `fit`). `description` accepts inline Markdown (links/bold/italic/code).',
     'questions' => 'repeatable Q&A pairs: [{question,answer}]. `answer` accepts inline Markdown (links/bold/italic/code).',
     'cards' => 'repeatable tiles for a grid container: [{title,body,icon,image,cta_label,cta_url}]. `body` accepts inline Markdown (links/bold/italic/code).',
     'exclusive' => 'whether at most one panel may be open at a time (boolean).',

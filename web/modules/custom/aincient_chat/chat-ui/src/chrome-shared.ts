@@ -48,6 +48,9 @@ export type ChromeManifest = {
     options: string[];
     /** Whether the SAVED state shows a consent banner (a cross-check for the rail). */
     banner_active: boolean;
+    /** Whether any brand font is NOT bundled, i.e. would load from Google under
+     *  Google delivery. Absent from an older backend (treat as true). */
+    remote_fonts?: boolean;
   };
   menus: { main: ChromeMenuLink[]; footer: ChromeMenuLink[] };
   /** The site structure (DECISIONS 0556): every page in one tree. `null` on a

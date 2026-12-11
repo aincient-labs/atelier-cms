@@ -79,7 +79,7 @@ final class BrandForm extends ConfigFormBase {
       '#title' => $this->t('Font delivery'),
       '#options' => [
         BrandRepository::DELIVERY_SELFHOST => $this->t('Self-host (private) — vendor the fonts to this site, so visitors load them from your own origin. No third-party request, no cookie banner needed.'),
-        BrandRepository::DELIVERY_GOOGLE => $this->t('Load from Google Fonts — visitors are asked for consent first (a banner appears); until they accept, the system font is shown and nothing is sent to Google.'),
+        BrandRepository::DELIVERY_GOOGLE => $this->t('Load from Google Fonts — brand fonts that don\'t ship with Atelier load from Google once visitors consent (a banner asks first); until they accept, the system font is shown and nothing is sent to Google.'),
       ],
       '#default_value' => $config->get('font_delivery') ?: BrandRepository::DELIVERY_GOOGLE,
       '#description' => $this->t('How the families above reach your public pages. Self-host is the strongest privacy posture (GDPR); it fetches the fonts once when you save.'),

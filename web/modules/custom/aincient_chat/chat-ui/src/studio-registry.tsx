@@ -83,6 +83,16 @@ export function studioDef(key: StudioKey | undefined): StudioDef | undefined {
 }
 
 /**
+ * The display name of a studio — the room name the nav shows ("Pages" for the
+ * `content` id). Falls back to the raw id for a key the registry does not know
+ * (a studio switched off or removed since the id was stored), so a caller can
+ * always print something.
+ */
+export function studioName(key: StudioKey): string {
+  return studioDef(key)?.name ?? key;
+}
+
+/**
  * Whether a studio renders an editor/preview split-pane (vs full-width chat) —
  * known from the manifest (`ui.entry` present ⇒ a `load`), so the answer is
  * synchronous whether or not the studio's chunk has arrived.

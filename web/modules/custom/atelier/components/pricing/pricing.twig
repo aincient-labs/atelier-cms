@@ -5,8 +5,21 @@
   inverted: 'bg-foreground text-background',
 }[tone|default('default')] %}
 {% set on_dark = tone in ['brand', 'inverted'] %}
+{% set whole = fit|default('crop') == 'whole' %}
 {% set count = tiers|length %}
 {% set cols = count >= 3 ? 'lg:grid-cols-3' : (count == 2 ? 'sm:grid-cols-2' : '') %}
+{# Stacked cards stay a readable width (and their images sharp) instead of
+   stretching across a tablet; a lone tier never spans the whole grid. #}
+{% set card_width = count >= 3 ? 'mx-auto w-full max-w-md lg:max-w-none' : (count == 1 ? 'mx-auto w-full max-w-md' : '') %}
+{% set any_image = tiers|filter(t => t.image_html or t.image)|length > 0 %}
+{% set any_featured = tiers|filter(t => t.featured)|length > 0 %}
+{# On the brand tone the primary colour IS the section, so the featured tier
+   inverts to the background colour; elsewhere it carries the primary. #}
+{% set on_brand = tone == 'brand' %}
+{% set featured_class = on_brand ? 'border-background ring-2 ring-background shadow-[var(--shadow-lg)]' : 'border-primary ring-2 ring-primary shadow-[var(--shadow-lg)]' %}
+{% set badge_class = on_brand ? 'bg-background text-foreground' : 'bg-primary text-primary-foreground' %}
+{% set cta_featured = on_brand ? 'bg-background text-foreground' : 'bg-primary text-primary-foreground' %}
+{% set cta_plain = on_brand ? 'border border-current' : (on_dark ? 'bg-background text-foreground' : 'border border-border') %}
 
 <section class="{{ tone_class }}">
   <div class="mx-auto max-w-7xl px-6 py-20 lg:py-24">
@@ -19,8 +32,25 @@
     {% endif %}
     <div class="mx-auto grid max-w-5xl gap-8 {{ cols }}">
       {% for t in tiers %}
-        <div class="flex flex-col rounded-[var(--card-radius)] border p-8 {{ t.featured ? 'border-primary ring-2 ring-primary shadow-[var(--shadow-lg)]' : 'border-[color:var(--card-border)]' }} {{ on_dark ? 'bg-background/5' : 'bg-card text-card-foreground' }}">
-          {% if t.featured %}<p class="mb-2 inline-flex self-start rounded-[var(--button-radius)] bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground">Most popular</p>{% endif %}
+        {% set has_image = t.image_html or t.image %}
+        <div class="flex flex-col overflow-hidden rounded-[var(--card-radius)] border {{ card_width }} {{ t.featured ? featured_class : 'border-[color:var(--card-border)]' }} {{ on_dark ? 'bg-background/5' : 'bg-card text-card-foreground' }}">
+          {# image (atelier-cms#45): optional product/plan picture across the
+             card's full width in a 4:3 frame. fit (0552): crop (absent) fills
+             the frame, cut around the focal point by the Rift view mode; whole
+             shows the picture entire inside it. image_html = the Rift picture
+             (rows map), image = the raw-URL fallback. When any tier has an
+             image, a tier without one gets an empty frame so every price and
+             button lines up, and the badge sits on the frame's corner. #}
+          {% if any_image %}
+            <div class="relative aspect-[4/3] w-full shrink-0 overflow-hidden border-b border-[color:var(--card-border)] {{ has_image and not whole ? 'ain-img' : '' }} {{ has_image and whole ? 'ain-tile--whole' : '' }} {{ (not has_image or whole) and not on_dark ? 'bg-muted' : '' }} {{ not has_image and on_dark ? 'bg-background/10' : '' }}"{% if not has_image %} aria-hidden="true"{% endif %}>
+              {% if t.image_html %}{{ t.image_html|raw }}{% elseif t.image %}<img src="{{ t.image }}" alt="{{ t.image_alt|default(t.name) }}" loading="lazy" decoding="async"{% if not whole %} class="h-full w-full object-cover"{% endif %}>{% endif %}
+              {% if t.featured %}<p class="absolute left-3 top-3 rounded-[var(--button-radius)] px-3 py-1 text-xs font-semibold shadow-[var(--shadow-lg)] {{ badge_class }}">Most popular</p>{% endif %}
+            </div>
+          {% endif %}
+          <div class="flex flex-1 flex-col p-8">
+          {# Without images the badge stays in the flow; every tier keeps its
+             row so the names and prices line up. #}
+          {% if not any_image and any_featured %}<p class="mb-2 inline-flex self-start rounded-[var(--button-radius)] px-3 py-1 text-xs font-semibold {{ badge_class }} {{ t.featured ? '' : 'invisible' }}"{% if not t.featured %} aria-hidden="true"{% endif %}>Most popular</p>{% endif %}
           <h3 class="font-display text-lg [font-weight:var(--subheading-weight)]">{{ t.name }}</h3>
           {% if t.description %}<p class="mt-1 text-sm {{ on_dark ? '' : 'text-muted-foreground' }}">{{ t.description|inline_md }}</p>{% endif %}
           <div class="mt-5 flex items-baseline gap-1">
@@ -28,15 +58,16 @@
             {% if t.period %}<span class="text-sm {{ on_dark ? '' : 'text-muted-foreground' }}">/{{ t.period }}</span>{% endif %}
           </div>
           {% if t.features %}
-            <ul class="mt-6 space-y-3 text-sm">
+            <ul class="mt-6 mb-8 space-y-3 text-sm">
               {% for f in t.features %}
                 <li class="flex gap-2"><span class="{{ on_dark ? '' : 'text-primary-on-surface' }}">&check;</span><span class="{{ on_dark ? '' : 'text-muted-foreground' }}">{{ f }}</span></li>
               {% endfor %}
             </ul>
           {% endif %}
           {% if t.cta_label %}
-            <a href="{{ t.cta_url|default('#') }}" class="mt-auto inline-flex items-center justify-center rounded-[var(--button-radius)] px-6 py-3 text-sm [font-weight:var(--button-weight)] transition {{ t.featured ? 'bg-primary text-primary-foreground' : (on_dark ? 'bg-background text-foreground' : 'border border-border') }} hover:opacity-90">{{ t.cta_label }}</a>
+            <a href="{{ t.cta_url|default('#') }}" class="mt-auto inline-flex items-center justify-center rounded-[var(--button-radius)] px-6 py-3 text-sm [font-weight:var(--button-weight)] transition {{ t.featured ? cta_featured : cta_plain }} hover:opacity-90">{{ t.cta_label }}</a>
           {% endif %}
+          </div>
         </div>
       {% endfor %}
     </div>

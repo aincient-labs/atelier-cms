@@ -146,6 +146,11 @@ export { groupByProvider } from "../catalog-meta";
 // this user may enter the studio it points at. Content (Phase E.4).
 export { pageDeepLink, isStudioAccessible } from "../studios";
 
+// A studio id's display name ("content" → "Pages"), the same name the nav and the
+// room tree show; falls back to the id. Content's edit-lock banner names the room
+// the pen holder is in.
+export { studioName } from "../studio-registry";
+
 // Which studio the console is in (the preview card decides whether to yank).
 export { activeStudioKey } from "../flow";
 

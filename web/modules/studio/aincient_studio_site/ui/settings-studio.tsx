@@ -49,7 +49,7 @@ const DELIVERY_COPY: Record<string, { label: string; desc: string }> = {
   },
   google: {
     label: "Load from Google Fonts",
-    desc: "Visitors are asked for consent first (a banner appears). Until they accept, the system font is shown and nothing is sent to Google.",
+    desc: "Brand fonts that don't ship with Atelier load from Google once visitors consent (a banner asks first). Until they accept, the system font is shown and nothing is sent to Google.",
   },
 };
 
@@ -200,6 +200,11 @@ export function SettingsStudio({ onClose }: { onClose: () => void }) {
     };
   }, [discard]);
 
+  // The banner appears only under Google delivery AND when some brand font does
+  // not ship with Atelier; bundled fonts are always served from the site itself.
+  const bannerShown =
+    draft?.privacy.font_delivery === DELIVERY_GOOGLE && manifest?.privacy.remote_fonts !== false;
+
   return (
     <div className="ain-studio__rail" data-testid="studio-rail" inert={railInert} data-studio="settings">
       <StudioActionsPortal>
@@ -293,12 +298,14 @@ export function SettingsStudio({ onClose }: { onClose: () => void }) {
               })}
               <p
                 className="ain-globals__consent-status"
-                data-active={draft.privacy.font_delivery === DELIVERY_GOOGLE || undefined}
+                data-active={bannerShown || undefined}
               >
                 <ShieldCheckIcon />{" "}
-                {draft.privacy.font_delivery === DELIVERY_GOOGLE
+                {bannerShown
                   ? "Consent banner shown — visitors are asked before any font loads from Google."
-                  : "No consent banner — nothing third-party loads from your public pages."}
+                  : draft.privacy.font_delivery === DELIVERY_GOOGLE
+                    ? "No consent banner — your brand fonts ship with Atelier and are served from your site."
+                    : "No consent banner — nothing third-party loads from your public pages."}
               </p>
             </div>
           </div>

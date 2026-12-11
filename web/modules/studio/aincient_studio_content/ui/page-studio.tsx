@@ -85,6 +85,7 @@ import {
   activeStudioKey,
   openBlock,
   groupByProvider,
+  studioName,
 } from "@console/sdk";
 import { useConsoleChat } from "@console/aui";
 import { SeoMetaGroup } from "./seo-meta-group";
@@ -94,6 +95,7 @@ import { moveItem } from "./move-item";
 import { isOn, listText } from "./row-fields";
 import { retiredReason } from "./retired-slot";
 import { AddToMenuRow } from "./add-to-menu";
+import { lockBannerText } from "./lock-banner";
 
 /** One site language (GET /atelier/page/manifest → translation.languages). */
 type Lang = { id: string; label: string; default: boolean };
@@ -1123,9 +1125,7 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
       {lockHeldBy && !isBlock && (
         <div className="ain-studio__conflict" role="alert">
           <span className="ain-studio__conflictmsg">
-            {lockHeldBy.mine
-              ? `You’re editing this page in another tab${lockSince ? ` (opened ${lockSince})` : ""}. Take over here to make changes — the other tab will lose the lock and any unsaved edits there.`
-              : `${lockHeldBy.name} is editing this page${lockHeldBy.studio ? ` in ${lockHeldBy.studio}` : ""}${lockSince ? `, since ${lockSince}` : ""}. Take over to make changes — their unsaved edits will be lost.`}
+            {lockBannerText(lockHeldBy, lockSince, studioName)}
           </span>
           <div className="ain-studio__confirmbtns">
             <Button

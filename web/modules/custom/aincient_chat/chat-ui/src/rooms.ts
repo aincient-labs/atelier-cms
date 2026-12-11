@@ -2,7 +2,7 @@ import type { ComponentType, SVGProps } from "react";
 import { studioOfThread } from "./flow";
 import { activeRoom } from "./console-nav";
 import { COLLECTION_STUDIO, DESIGN_SYSTEM_STUDIO, MEDIA_STUDIO, isBrowseRoom, roomBadge, roomId, roomStudio, sameRoom, sectionRoom, type Room } from "./rooms-core";
-import { studioDef } from "./studio-registry";
+import { studioDef, studioName } from "./studio-registry";
 import { agentsForStudio } from "./studios";
 import { threadActivity } from "./thread-meta";
 import { threadWorkingNode } from "./thread-working-node";
@@ -42,7 +42,7 @@ export type ThreadRow = { remoteId: string; sealed?: boolean; archived?: boolean
 
 /** The human label for a room (a Node room falls back to "Page {nid}"). */
 export function roomLabel(room: Room): string {
-  if (room.kind === "studio") return studioDef(room.studio)?.name ?? room.studio;
+  if (room.kind === "studio") return studioName(room.studio);
   if (room.kind === "list") return "Browse pages";
   if (room.kind === "shelf") return "Browse the Library";
   if (room.kind === "draft") return "New page";

@@ -447,7 +447,7 @@ final class CatalogCompilerTest extends UnitTestCase {
     ], $catalog->variants());
 
     $this->assertSame(
-      'variant(centered|split), tone(default|muted|brand|inverted), eyebrow, heading, subheading, cta_label, cta_url, secondary_label, secondary_url, image',
+      'variant(centered|split), tone(default|muted|brand|inverted), eyebrow, heading, subheading, cta_label, cta_url, secondary_label, secondary_url, fit(crop|whole), image',
       $catalog->signature('hero'),
     );
     $this->assertSame(['default', 'muted', 'brand', 'inverted'], $catalog->tones());

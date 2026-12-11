@@ -12,26 +12,41 @@ props:
     eyebrow: { type: string }
     heading: { type: string }
     subheading: { type: string }
+    # Image fit (0552): crop fills the 4:3 frame (cut around the image's focal
+    # point), whole shows each picture entire inside it. No default: absent =
+    # crop, so a stored section never changes.
+    fit:
+      type: string
+      enum: [crop, whole]
     tiers:
       type: array
-      description: 'Array of { name, price, period, description, features (string[]), cta_label, cta_url, featured (bool) }.'
+      description: 'Array of { name, image, price, period, description, features (string[]), cta_label, cta_url, featured (bool) }. image optional (a product or plan picture, full card width at the top in a 4:3 frame; fit says crop or whole).'
 thirdPartySettings:
   atelier:
     api: 1
     tier: section
     order: 110
     icon: $
-    use: 'Plan/price tiers side by side. Mark one tier featured to draw the eye. Follow with faq or cta.'
+    # Tier images render as Rift pictures (rows map, like gallery). The 2-column
+    # gallery cell sizes (xl 608px) cover a 2- or 3-tier card's width.
+    rows:
+      tiers:
+        image: image
+        view_mode: gallery_c2
+        view_modes: { crop: gallery_c2, whole: gallery_whole_c2 }
+    use: 'Plan/price tiers side by side. Mark one tier featured to draw the eye. A tier may carry an image (a product photo or plan picture, full card width at the top of its card) — use it when the tiers are products, and give every tier one or none. fit whole = each picture shown entire in its frame, nothing cut off (new sections start whole); fit crop = pictures fill the frame, edges cut. Follow with faq or cta.'
     props:
       tone: ''
       eyebrow: ''
       heading: ''
       subheading: ''
-      tiers: '[{name,price,period,description,features,cta_label,cta_url,featured}]'
+      fit: crop|whole
+      tiers: '[{name,image,price,period,description,features,cta_label,cta_url,featured}]'
     # Preview fixtures for the Components studio (DECISIONS 0455) — page-schema props.
     examples:
       - name: 'Software plans'
         props:
+          fit: whole
           eyebrow: 'Pricing'
           heading: 'Simple plans that grow with you'
           subheading: 'Every plan includes unlimited invoices and email support. Cancel any time.'
@@ -72,6 +87,7 @@ thirdPartySettings:
               featured: false
       - name: 'Yoga memberships'
         props:
+          fit: whole
           heading: 'Class passes and memberships'
           tiers:
             - name: 'Ten-class pass'
@@ -95,3 +111,40 @@ thirdPartySettings:
               cta_label: 'Join now'
               cta_url: '/membership'
               featured: true
+      - name: 'Print shop'
+        props:
+          fit: crop
+          eyebrow: 'Shop'
+          heading: 'Prints from the studio'
+          subheading: 'Giclée prints on cotton rag paper, signed and numbered.'
+          tiers:
+            - name: 'Small print'
+              image: 'placeholder:landscape'
+              price: '€45'
+              description: 'A4, unframed.'
+              features:
+                - 'Signed and numbered'
+                - 'Ships in a tube'
+              cta_label: 'Buy'
+              cta_url: '/shop/small'
+              featured: false
+            - name: 'Large print'
+              image: 'placeholder:landscape'
+              price: '€95'
+              description: 'A2, unframed.'
+              features:
+                - 'Signed and numbered'
+                - 'Ships flat'
+              cta_label: 'Buy'
+              cta_url: '/shop/large'
+              featured: true
+            - name: 'Framed print'
+              image: 'placeholder:landscape'
+              price: '€180'
+              description: 'A3 in an oak frame.'
+              features:
+                - 'Signed and numbered'
+                - 'Ready to hang'
+              cta_label: 'Buy'
+              cta_url: '/shop/framed'
+              featured: false

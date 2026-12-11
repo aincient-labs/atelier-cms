@@ -201,6 +201,18 @@ final class BrandRepositoryTest extends KernelTestBase {
   }
 
   /**
+   * remoteFamilies() names only the brand fonts that don't ship bundled.
+   */
+  public function testRemoteFamiliesSkipBundledFonts(): void {
+    $this->brand()->update([], ['Playfair Display', 'Lora'], BrandRepository::DELIVERY_GOOGLE);
+    $this->assertSame([], $this->brand()->remoteFamilies(), 'A curated pairing is all bundled.');
+    $this->brand()->update([], ['Lora', 'Roboto Slab']);
+    $this->assertSame(['Roboto Slab'], $this->brand()->remoteFamilies());
+    $this->brand()->update([], ['Fraunces', 'Schibsted Grotesk']);
+    $this->assertSame([], $this->brand()->remoteFamilies(), 'The default pair is always on.');
+  }
+
+  /**
    * The default pair is already always-on, so it needs no link at all.
    */
   public function testDefaultPairNeedsNoLink(): void {

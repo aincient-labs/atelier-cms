@@ -20,6 +20,12 @@ props:
     cta_url: { type: string }
     secondary_label: { type: string }
     secondary_url: { type: string }
+    # Image fit (0552), split variant only: crop fills the 4:3 frame, whole
+    # shows the picture at its own shape. No default: absent = crop, so a
+    # stored hero never changes.
+    fit:
+      type: string
+      enum: [crop, whole]
 slots:
   # The hero image, supplied by the renderer as a Rift responsive <picture>
   # render array (view mode "hero", 4x3) resolved from the page-schema's
@@ -38,7 +44,8 @@ thirdPartySettings:
       image:
         style: wide
         view_mode: hero
-    use: 'Top-of-page opener; the only full-viewport section. Open every page with one, never stack two.'
+        view_modes: { crop: hero, whole: hero_whole }
+    use: 'Top-of-page opener; the only full-viewport section. Open every page with one, never stack two. fit (split only) whole = the image at its own shape, nothing cut off (new heroes start whole); crop = the image fills a 4:3 frame, edges cut.'
     props:
       variant: centered|split
       tone: ''
@@ -49,11 +56,13 @@ thirdPartySettings:
       cta_url: ''
       secondary_label: ''
       secondary_url: ''
+      fit: crop|whole
       image: ''
     # Preview fixtures for the Components studio (DECISIONS 0455) — page-schema props.
     examples:
       - name: 'Studio opener'
         props:
+          fit: whole
           variant: split
           eyebrow: 'Architecture · Hamburg'
           heading: 'Quiet buildings for busy lives'
@@ -65,6 +74,7 @@ thirdPartySettings:
           image: 'placeholder:landscape'
       - name: 'Bakery welcome'
         props:
+          fit: whole
           variant: centered
           eyebrow: 'Open daily from 7 am'
           heading: 'Sourdough, baked before sunrise'

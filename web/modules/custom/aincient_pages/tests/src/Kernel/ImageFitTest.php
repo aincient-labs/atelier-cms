@@ -9,7 +9,8 @@ use Drupal\KernelTests\KernelTestBase;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
- * Image fit: crop | whole on image, content and gallery (atelier-cms#44).
+ * Image fit: crop | whole on image, content, gallery and the split hero
+ * (atelier-cms#44, #49).
  *
  * Absent = crop, so a stored section never changes; a NEW placement is saved
  * whole (DECISIONS 0552 D7); an unknown value is dropped. Crop renders the
@@ -54,10 +55,11 @@ final class ImageFitTest extends KernelTestBase {
       ['component' => 'gallery', 'props' => ['images' => [['image' => '/a.png']]]],
       ['component' => 'image', 'props' => ['image' => '/a.png', 'fit' => 'crop']],
       ['component' => 'image', 'props' => ['image' => '/a.png', 'fit' => 'stretch']],
-      ['component' => 'hero', 'props' => ['heading' => 'H']],
+      ['component' => 'hero', 'props' => ['variant' => 'split', 'heading' => 'H', 'image' => '/a.png']],
+      ['component' => 'cta', 'props' => ['heading' => 'H']],
     ]);
-    $this->assertSame(['whole', 'whole', 'whole', 'crop', 'whole'], array_map(static fn($s) => $s['props']['fit'] ?? NULL, array_slice($out, 0, 5)));
-    $this->assertArrayNotHasKey('fit', $out[5]['props'], 'A component without fit never gains it.');
+    $this->assertSame(['whole', 'whole', 'whole', 'crop', 'whole', 'whole'], array_map(static fn($s) => $s['props']['fit'] ?? NULL, array_slice($out, 0, 6)));
+    $this->assertArrayNotHasKey('fit', $out[6]['props'], 'A component without fit never gains it.');
   }
 
   public function testKeptSlotNeverGainsFit(): void {
@@ -124,9 +126,14 @@ final class ImageFitTest extends KernelTestBase {
     $frames = [
       'image' => '<div class="ain-img flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-[var(--card-radius)] bg-muted text-muted-foreground shadow-[var(--shadow-lg)] ring-1 ring-border">',
       'content' => '<div class="ain-img w-full rounded-[var(--card-radius)] overflow-hidden shadow-[var(--shadow-lg)] ring-1 ring-border aspect-[4/3]">',
+      'hero' => '<div class="ain-img rounded-[var(--card-radius)] shadow-[var(--shadow-2xl)] ring-1 ring-border w-full overflow-hidden aspect-[4/3]">',
     ];
     foreach ($frames as $name => $frame) {
-      $props = $name === 'image' ? ['variant' => 'default'] : ['variant' => 'image-right', 'heading' => 'H'];
+      $props = match ($name) {
+        'image' => ['variant' => 'default'],
+        'hero' => ['variant' => 'split', 'heading' => 'H'],
+        default => ['variant' => 'image-right', 'heading' => 'H'],
+      };
       $this->assertStringContainsString($frame, $this->renderSlotted($name, $props), "$name without fit");
       $this->assertStringContainsString($frame, $this->renderSlotted($name, $props + ['fit' => 'crop']), "$name crop");
       $whole = $this->renderSlotted($name, $props + ['fit' => 'whole']);

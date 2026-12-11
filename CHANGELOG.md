@@ -7,6 +7,28 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.36.0] — 2026-12-11
+
+**Pictures on pricing tiers, and a Fit choice for the split hero.**
+- Pricing tiers can show a picture across the top of each card. The section's **Fit** chooses
+  **Whole** (the full picture inside the frame) or **Crop** (the frame filled, cut around the
+  picture's focal point). When some tiers have a picture and others don't, prices and buttons
+  still line up, and "Most popular" sits on the picture's corner.
+- The split hero takes the same **Fit**: **Whole** shows the picture at its own shape, no taller
+  than most of the screen; **Crop** keeps the 4:3 frame. Existing heroes look as before; new ones
+  start with Whole.
+
+Fixes:
+- On the brand colour background, the featured pricing tier is visible again.
+- When every brand font ships with Atelier, **Settings** now says the fonts are served from your
+  site, instead of promising a consent banner that isn't needed.
+- The "someone is editing this page" banner names the room ("in Pages") instead of an internal
+  name.
+
+To update, run `atelier app update`, or re-run the installer as described in the quickstart's
+**Upgrade** section. If your site is frozen, choose **Freeze now** after updating: visitors keep
+seeing the old snapshot until you do.
+
 ## [0.35.0] — 2026-12-10
 
 **Page addresses follow your site structure, with breadcrumbs and redirects.**

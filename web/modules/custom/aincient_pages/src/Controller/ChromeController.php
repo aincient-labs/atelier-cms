@@ -281,6 +281,7 @@ final class ChromeController implements ContainerInjectionInterface {
    * GDPR consent banner on (Google) or off (self-host). `banner_active` mirrors
    * {@see ConsentSettings::isActive()} so the rail can show the live consequence
    * of the current choice (a banner appears iff a non-essential category is on).
+   * `remote_fonts` says whether the mode matters at all for the current brand.
    */
   private function privacyState(): array {
     return [
@@ -290,6 +291,9 @@ final class ChromeController implements ContainerInjectionInterface {
         BrandRepository::DELIVERY_GOOGLE,
       ],
       'banner_active' => $this->consent->isActive(),
+      // Whether any brand font would come from Google under Google delivery.
+      // FALSE when every brand font is bundled: the mode then changes nothing.
+      'remote_fonts' => $this->brand->remoteFamilies() !== [],
     ];
   }
 

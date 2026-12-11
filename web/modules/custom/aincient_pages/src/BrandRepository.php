@@ -337,6 +337,21 @@ final class BrandRepository implements BrandTokenSourceInterface {
   }
 
   /**
+   * The brand families that do NOT ship bundled with Atelier.
+   *
+   * Only these follow the delivery mode: under Google delivery they are the
+   * consent-gated request, under self-host they are vendored. Empty means every
+   * brand font is served from the site itself, whatever the mode says, so no
+   * consent banner can appear (the Settings status line reads this).
+   *
+   * @return list<string>
+   */
+  public function remoteFamilies(): array {
+    $families = $this->fontFamilies();
+    return $families ? array_values($this->fontVendor->bundled($families)['rest']) : [];
+  }
+
+  /**
    * How the public render paths should load the brand web fonts.
    *
    * One descriptor, consumed identically by the themed render path

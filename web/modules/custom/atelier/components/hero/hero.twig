@@ -5,6 +5,10 @@
   inverted: 'bg-foreground text-background',
 }[tone|default('default')] %}
 {% set on_dark = tone in ['brand', 'inverted'] %}
+{# fit (0552, split only): crop (absent) fills the 4:3 frame; whole shows the
+   picture at its own shape, centred in its column, never wider than its own
+   pixels and never taller than min(70vh, 44rem), the gallery's cap (ain-img--capped). #}
+{% set whole = fit|default('crop') == 'whole' %}
 {% set btn_primary = on_dark ? 'bg-background text-foreground hover:opacity-90' : 'bg-primary text-primary-foreground hover:opacity-90' %}
 {% set btn_ghost = on_dark ? 'hover:opacity-80' : 'text-muted-foreground hover:text-foreground' %}
 
@@ -21,7 +25,7 @@
         </div>
       </div>
       <div class="relative">
-        {% if image %}<div class="ain-img rounded-[var(--card-radius)] shadow-[var(--shadow-2xl)] ring-1 ring-border w-full overflow-hidden aspect-[4/3]">{% block image %}{{ image }}{% endblock %}</div>{% endif %}
+        {% if image %}{% if whole %}<div class="ain-img ain-img--whole ain-img--capped">{% block image %}{{ image }}{% endblock %}</div>{% else %}<div class="ain-img rounded-[var(--card-radius)] shadow-[var(--shadow-2xl)] ring-1 ring-border w-full overflow-hidden aspect-[4/3]">{{ block('image') }}</div>{% endif %}{% endif %}
       </div>
     </div>
   {% else %}
