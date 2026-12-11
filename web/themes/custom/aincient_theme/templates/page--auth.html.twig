@@ -57,7 +57,7 @@
   <aside class="ain-auth-panel">
     <div class="ain-auth-panel__id">
       {% if ain_auth.logo_url %}
-        <img src="{{ ain_auth.logo_url }}" alt="{{ ain_auth.name }}" class="ain-auth-panel__logo" />
+        <img src="{{ ain_auth.panel_logo_url|default(ain_auth.logo_url) }}" alt="{{ ain_auth.name }}" class="ain-auth-panel__logo" />
       {% else %}
         <p class="ain-auth-panel__name">{{ ain_auth.name }}</p>
       {% endif %}

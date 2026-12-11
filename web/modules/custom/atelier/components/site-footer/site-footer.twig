@@ -4,7 +4,7 @@
 <footer class="bg-[var(--site-footer-bg)] text-[var(--site-footer-fg)]">
   <div class="mx-auto max-w-7xl px-6 py-12 flex flex-col gap-6 {{ stacked ? 'items-center text-center' : 'md:flex-row md:items-center md:justify-between' }}">
     <div class="flex items-center gap-3 {{ stacked ? 'flex-col' : '' }}">
-      {% if logo_url %}<img src="{{ logo_url }}" alt="{{ name|default('AIncient') }}" class="{{ logo_height }} w-auto">{% endif %}
+      {% if logo_url %}<img src="{{ logo_url }}" data-site-logo="footer"{% if logo_url_light and logo_url_dark %} data-logo-light="{{ logo_url_light }}" data-logo-dark="{{ logo_url_dark }}"{% endif %} alt="{{ name|default('AIncient') }}" class="{{ logo_height }} w-auto">{% endif %}
       <div>
         <p class="font-display text-lg font-bold">{{ name|default('AIncient') }}</p>
         {% if tagline and (show_tagline ?? true) %}<p class="mt-1 text-sm">{{ tagline }}</p>{% endif %}

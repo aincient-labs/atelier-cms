@@ -7,6 +7,10 @@ props:
   properties:
     name: { type: string }
     logo_url: { type: string }
+    logo_url_light:
+      type: string
+      description: 'With logo_url_dark: both candidates when the logo is picked automatically by background (DECISIONS 0559); the Brand-studio preview re-picks from the computed background. Empty otherwise.'
+    logo_url_dark: { type: string }
     nav:
       type: array
       description: 'Array of { label, url }.'

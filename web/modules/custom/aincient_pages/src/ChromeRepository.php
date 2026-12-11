@@ -43,6 +43,11 @@ final class ChromeRepository {
       // 480x480 `large` image style ({@see SiteIdentity::LOGO_STYLE}), so a
       // taller box would outrun the derivative and render soft on HiDPI.
       'logo_size' => ['enum' => ['small', 'medium', 'large'], 'default' => 'medium'],
+      // Which logo shows here (DECISIONS 0559): `auto` picks the logo for dark
+      // backgrounds when this surface's background resolves dark, `logo` and
+      // `dark` force one (a see-through header over a photo is the case a
+      // colour cannot decide). Falls back to the logo when no dark one is set.
+      'logo_variant' => ['enum' => ['auto', 'logo', 'dark'], 'default' => 'auto'],
       // Whether the header sticks to the top on scroll (the current behaviour).
       'sticky' => ['default' => TRUE],
       // Where the nav links align (the current look is end / right).
@@ -59,6 +64,11 @@ final class ChromeRepository {
       // The footer mark is secondary, so the same three steps sit one notch
       // below the header's. `medium` is the pre-variant 1.75rem look.
       'logo_size' => ['enum' => ['small', 'medium', 'large'], 'default' => 'medium'],
+      // Which logo shows here (DECISIONS 0559): `auto` picks the logo for dark
+      // backgrounds when this surface's background resolves dark, `logo` and
+      // `dark` force one (a see-through header over a photo is the case a
+      // colour cannot decide). Falls back to the logo when no dark one is set.
+      'logo_variant' => ['enum' => ['auto', 'logo', 'dark'], 'default' => 'auto'],
       // Whether the tagline shows under the footer name.
       'show_tagline' => ['default' => TRUE],
       // The default-on "Made with ♥ using Atelier CMS by AIncient Labs" attribution

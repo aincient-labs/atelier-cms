@@ -57,6 +57,9 @@ aincient_pages.identity:
     logo:
       type: string
       label: 'Logo media token (media:<id>, or empty)'
+    logo_dark:
+      type: string
+      label: 'Logo for dark backgrounds, media token (media:<id>, or empty = the logo)'
     favicon:
       type: string
       label: 'Favicon media token (media:<id>, or empty)'
@@ -97,6 +100,9 @@ aincient_pages.chrome:
         logo_size:
           type: string
           label: 'Logo size (small|medium|large)'
+        logo_variant:
+          type: string
+          label: 'Which logo the header shows (auto|logo|dark)'
         sticky:
           type: boolean
           label: 'Stick the header to the top on scroll'
@@ -116,6 +122,9 @@ aincient_pages.chrome:
         logo_size:
           type: string
           label: 'Logo size (small|medium|large)'
+        logo_variant:
+          type: string
+          label: 'Which logo the footer shows (auto|logo|dark)'
         show_tagline:
           type: boolean
           label: 'Show the tagline under the footer name'

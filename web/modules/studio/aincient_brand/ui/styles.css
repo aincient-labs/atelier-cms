@@ -378,3 +378,13 @@
    hands-on marker for the whole immutable Tier-0 foundation. */
 .ain-design-system-pop__basehead { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .ain-design-system-pop__basehead .ain-design-system-pop__heading { margin: 0; }
+
+/* ------------------------------------------- logo fields (Identity card, 0559) */
+.ain-design-system-logo__hint {
+  margin: 6px 0 2px; padding: 6px 10px; border-left: 2px solid var(--ain-color-border-strong);
+  font-size: var(--ain-font-size-xs); line-height: 1.45; color: var(--ain-color-text-muted);
+}
+.ain-design-system-logo__surface {
+  margin: 14px 0 4px; font-size: var(--ain-font-size-xs); font-weight: 600; letter-spacing: .02em;
+  color: var(--ain-color-text);
+}

@@ -7,6 +7,24 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.37.0] — 2026-12-11
+
+**A second logo for dark backgrounds.**
+- In **Identity**, add an optional **Logo for dark backgrounds**: a light version of your logo.
+  Your site shows it wherever the background behind the logo is dark (the footer, on most
+  brands, and the side panel of the sign-in and maintenance screens), and your usual logo
+  everywhere else. Change a colour and the right logo follows.
+- The live preview now shows a logo you have picked before you publish it, and swaps between
+  the two logos as you try colours.
+- The logo settings are grouped by **Header** and **Footer**. A new **Show** setting starts on
+  **Automatic**; choose a logo by hand where the colour can't decide, such as a see-through
+  header over a photo.
+- Logos show whole in the picker, and the logo for dark backgrounds sits on a dark tile.
+
+To update, run `atelier app update`, or re-run the installer as described in the quickstart's
+**Upgrade** section. If your site is frozen, choose **Freeze now** after updating: visitors keep
+seeing the old snapshot until you do.
+
 ## [0.36.1] — 2026-12-11
 
 **Half-filled sections no longer break the page preview.**

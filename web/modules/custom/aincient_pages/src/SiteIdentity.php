@@ -106,6 +106,48 @@ final class SiteIdentity {
     return $this->embed->url($token, self::LOGO_STYLE) ?? '';
   }
 
+  /**
+   * The logo for dark backgrounds as a `media:<id>` token, or '' when none is
+   * set (the surfaces then show {@see self::logo()}). DECISIONS 0559.
+   */
+  public function logoDark(): string {
+    return (string) ($this->configFactory->get(self::CONFIG)->get('logo_dark') ?? '');
+  }
+
+  /** Persist the logo for dark backgrounds as a `media:<id>` token ('' clears it). */
+  public function setLogoDark(string $token): void {
+    $this->configFactory->getEditable(self::CONFIG)->set('logo_dark', trim($token))->save();
+  }
+
+  /**
+   * The logo URL for one surface (DECISIONS 0559).
+   *
+   * @param bool|null $dark
+   *   Whether the surface's background is dark (NULL = unknown → the logo).
+   * @param string $variant
+   *   The surface's `logo_variant`: `auto` follows $dark, `logo`/`dark` force.
+   * @param string|null $logo
+   *   A draft logo token to use instead of the saved one (studio preview).
+   * @param string|null $logoDark
+   *   A draft dark-background logo token, likewise.
+   *
+   * @return array{logo_url: string, logo_url_light: string, logo_url_dark: string}
+   *   `logo_url` is the pick; the other two are both candidates, set only when
+   *   `auto` has a real choice to make (so the studio preview can re-pick from
+   *   the frame's computed background as the draft colours change).
+   */
+  public function logoFor(?bool $dark, string $variant = 'auto', ?string $logo = NULL, ?string $logoDark = NULL): array {
+    $light = $this->logoUrlForToken($logo ?? $this->logo());
+    $darkUrl = $this->logoUrlForToken($logoDark ?? $this->logoDark());
+    $useDark = $darkUrl !== '' && ($variant === 'dark' || ($variant === 'auto' && $dark === TRUE));
+    $auto = $variant === 'auto' && $darkUrl !== '' && $light !== '';
+    return [
+      'logo_url' => $useDark ? $darkUrl : $light,
+      'logo_url_light' => $auto ? $light : '',
+      'logo_url_dark' => $auto ? $darkUrl : '',
+    ];
+  }
+
   /** A compact brand brief for the AI's page-designer prompt (or ''). */
   public function promptBrief(): string {
     $g = $this->guidelines();

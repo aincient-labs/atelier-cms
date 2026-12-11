@@ -38,6 +38,8 @@ export type ChromeManifest = {
     footer_note: string;
     /** `media:<id>` tokens (or '' for none) — the unified picker's value. */
     logo: string;
+    /** The logo for dark backgrounds (DECISIONS 0559); absent from an older backend. */
+    logo_dark?: string;
     favicon: string;
     /** Site information (mail + front/403/404 `entity:node:<id>` tokens). */
     site: { mail: string; front: string; page_403: string; page_404: string };
@@ -56,6 +58,9 @@ export type ChromeManifest = {
   /** The site structure (DECISIONS 0556): every page in one tree. `null` on a
    *  site without one; absent from an older backend. */
   structure?: SiteStructure | null;
+  /** Whether each surface's background is dark under the SAVED brand (null =
+   *  cannot tell); absent from an older backend (DECISIONS 0559). */
+  logo_surfaces?: { header: boolean | null; footer: boolean | null };
 };
 
 /** One page of the site structure as the manifest decorates it for display. */
@@ -123,6 +128,7 @@ export function seedChromeDraft(
       },
       footer_note: String(data.identity?.footer_note ?? ""),
       logo: String(data.identity?.logo ?? ""),
+      logo_dark: String(data.identity?.logo_dark ?? ""),
       favicon: String(data.identity?.favicon ?? ""),
       site: {
         mail: String(data.identity?.site?.mail ?? ""),

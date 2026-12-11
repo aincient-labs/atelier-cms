@@ -1,9 +1,11 @@
 header:
   logo_position: left
   logo_size: medium
+  logo_variant: auto
   sticky: true
   nav_alignment: end
 footer:
   layout: inline
   logo_size: medium
+  logo_variant: auto
   show_tagline: true

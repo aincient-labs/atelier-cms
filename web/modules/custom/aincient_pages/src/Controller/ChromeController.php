@@ -37,6 +37,7 @@ final class ChromeController implements ContainerInjectionInterface {
     'header' => [
       'logo_position' => 'Logo position',
       'logo_size' => 'Logo size',
+      'logo_variant' => 'Header logo',
       'sticky' => 'Stick to top on scroll',
       'nav_alignment' => 'Nav alignment',
       'breadcrumbs' => 'Show breadcrumbs on nested pages',
@@ -44,6 +45,7 @@ final class ChromeController implements ContainerInjectionInterface {
     'footer' => [
       'layout' => 'Footer layout',
       'logo_size' => 'Logo size',
+      'logo_variant' => 'Footer logo',
       'show_tagline' => 'Show tagline',
       'show_credit' => 'Show "Made with Atelier" credit',
     ],
@@ -93,7 +95,22 @@ final class ChromeController implements ContainerInjectionInterface {
         'footer' => $this->menus->tree('footer'),
       ],
       'structure' => $this->structureState(),
+      'logo_surfaces' => $this->logoSurfaces(),
     ]);
+  }
+
+  /**
+   * Whether each chrome surface's background is dark under the SAVED brand
+   * (TRUE/FALSE, NULL = cannot tell): the Identity card's "add a logo for dark
+   * backgrounds" hint reads it (DECISIONS 0559).
+   *
+   * @return array{header: bool|null, footer: bool|null}
+   */
+  private function logoSurfaces(): array {
+    return [
+      'header' => $this->siteChrome->surfaceIsDark('header'),
+      'footer' => $this->siteChrome->surfaceIsDark('footer'),
+    ];
   }
 
   /**
@@ -125,12 +142,11 @@ final class ChromeController implements ContainerInjectionInterface {
 
     $name = trim((string) ($identity['guidelines']['name'] ?? $this->identity->name()));
     $tagline = trim((string) ($identity['guidelines']['tagline'] ?? $this->identity->tagline()));
-    // The draft carries a `media:<id>` logo TOKEN (the unified picker's value);
-    // resolve it to a display-size URL here, falling back to the saved logo when
-    // the draft hasn't touched it.
-    $logoUrl = array_key_exists('logo', $identity)
-      ? $this->identity->logoUrlForToken((string) $identity['logo'])
-      : $this->identity->logoUrl();
+    // The draft carries `media:<id>` logo TOKENS (the unified picker's value);
+    // each surface picks between them by its background (DECISIONS 0559),
+    // falling back to the saved logos when the draft hasn't touched them.
+    $draftLogo = array_key_exists('logo', $identity) ? (string) $identity['logo'] : NULL;
+    $draftLogoDark = array_key_exists('logo_dark', $identity) ? (string) $identity['logo_dark'] : NULL;
     $note = trim((string) ($identity['footer_note'] ?? $this->identity->footerNote()));
     if ($note === '') {
       $note = '© ' . date('Y') . ' ' . ($name !== '' ? $name : 'AIncient');
@@ -138,17 +154,17 @@ final class ChromeController implements ContainerInjectionInterface {
 
     $headerProps = [
       'name' => $name,
-      'logo_url' => $logoUrl,
       'nav' => $this->draftNav($menus['main'] ?? NULL, 'main'),
-    ] + $layout['header'];
+    ] + $this->siteChrome->logoProps('header', (string) $layout['header']['logo_variant'], $draftLogo, $draftLogoDark)
+      + array_diff_key($layout['header'], ['logo_variant' => TRUE]);
     $footerProps = [
       'name' => $name,
       'tagline' => $tagline,
-      'logo_url' => $logoUrl,
       'nav' => $this->draftNav($menus['footer'] ?? NULL, 'footer'),
       'note' => $note,
       'credit' => SiteChrome::credit(),
-    ] + $layout['footer'];
+    ] + $this->siteChrome->logoProps('footer', (string) $layout['footer']['logo_variant'], $draftLogo, $draftLogoDark)
+      + array_diff_key($layout['footer'], ['logo_variant' => TRUE]);
 
     return $this->spike()->renderChrome($headerProps, $footerProps);
   }
@@ -157,7 +173,7 @@ final class ChromeController implements ContainerInjectionInterface {
    * POST /atelier/chrome/save — publish the studio's working chrome draft.
    *
    * Body: `{ chrome?: {header,footer}, identity?: {guidelines, footer_note, logo,
-   * favicon, site}, menus?: {main:[…], footer:[…]} }` — `logo`/`favicon` are
+   * logo_dark, favicon, site}, menus?: {main:[…], footer:[…]} }` — `logo`/`favicon` are
    * `media:<id>` tokens (or '' to clear); `site` is `{mail, front, page_403,
    * page_404}` where the page slots are `entity:node:<id>` tokens ('' = shipped
    * system.site default). Persists layout (ChromeRepository), identity + site
@@ -195,6 +211,10 @@ final class ChromeController implements ContainerInjectionInterface {
       if (array_key_exists('logo', $identity)) {
         $this->identity->setLogo((string) $identity['logo']);
         $applied[] = 'logo';
+      }
+      if (array_key_exists('logo_dark', $identity)) {
+        $this->identity->setLogoDark((string) $identity['logo_dark']);
+        $applied[] = 'logo for dark backgrounds';
       }
       if (array_key_exists('favicon', $identity)) {
         $this->identity->setFavicon((string) $identity['favicon']);
@@ -269,6 +289,7 @@ final class ChromeController implements ContainerInjectionInterface {
       ],
       'footer_note' => $this->identity->footerNote(),
       'logo' => $this->identity->logo(),
+      'logo_dark' => $this->identity->logoDark(),
       'favicon' => $this->identity->favicon(),
       'site' => $this->identity->site(),
     ];

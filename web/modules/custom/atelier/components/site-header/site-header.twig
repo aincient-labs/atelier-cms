@@ -13,7 +13,7 @@
       {% if logo_url %}
         {# `max-h-full` keeps a large logo inside the bar if --site-header-height
            is dialled below the logo height; width stays aspect-preserving. #}
-        <img src="{{ logo_url }}" alt="{{ name|default('Home') }}" class="{{ logo_height }} max-h-full w-auto">
+        <img src="{{ logo_url }}" data-site-logo="header"{% if logo_url_light and logo_url_dark %} data-logo-light="{{ logo_url_light }}" data-logo-dark="{{ logo_url_dark }}"{% endif %} alt="{{ name|default('Home') }}" class="{{ logo_height }} max-h-full w-auto">
       {% else %}
         {{ name|default('Home') }}
       {% endif %}

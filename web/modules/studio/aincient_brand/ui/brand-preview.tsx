@@ -6,10 +6,15 @@ import {
   getBrandOverrides,
   getPendingFonts,
   type BrandOverrides,
+  apiUrl,
+  getChromeDraft,
+  subscribeChromeDraft,
+  type ChromeDraft,
   interceptPreviewLinks,
   injectPreviewScrollbar,
   neutralizePreviewTabbing,
 } from "@console/sdk";
+import { applyLogoDraft, syncAutoLogos, type LogoDraft } from "./logo-pick";
 
 /**
  * Google Fonts stylesheet URL for the staged families. Mirrors
@@ -104,6 +109,16 @@ export function BrandPreview() {
   // release mid-momentum (the old drift) and can't get stuck if no event fires.
   const echoY = useRef<{ draft: number; saved: number }>({ draft: -1, saved: -1 });
 
+  // The Identity card's draft logos, resolved to URLs (null = none staged yet).
+  // The server renders the SAVED logos; the preview swaps in the draft ones and
+  // re-picks by background whenever either the logos or the colours change.
+  const logoDraft = useRef<LogoDraft | null>(null);
+  const applyLogos = useCallback(() => {
+    const doc = frameRef.current?.contentDocument;
+    if (logoDraft.current) applyLogoDraft(doc, logoDraft.current);
+    syncAutoLogos(doc);
+  }, []);
+
   const apply = useCallback((overrides: BrandOverrides) => {
     const root = frameRef.current?.contentDocument?.documentElement;
     if (!root) return;
@@ -117,7 +132,55 @@ export function BrandPreview() {
       next.add(key);
     }
     applied.current = next;
-  }, []);
+    // Draft colours can flip a surface dark or light: re-pick its logo (0559).
+    applyLogos();
+  }, [applyLogos]);
+
+  // Follow the Identity card's logo draft (0559). Tokens resolve to the same
+  // display-size derivative the server renders (SiteIdentity::LOGO_STYLE).
+  useEffect(() => {
+    let seq = 0;
+    const urls = new Map<string, string>();
+    const resolve = async (token: string): Promise<string> => {
+      if (!token) return "";
+      const known = urls.get(token);
+      if (known !== undefined) return known;
+      try {
+        const res = await fetch(apiUrl(`/media/url?token=${encodeURIComponent(token)}&style=large`), {
+          credentials: "same-origin",
+        });
+        const data = res.ok ? await res.json() : null;
+        const url = typeof data?.url === "string" ? data.url : "";
+        urls.set(token, url);
+        return url;
+      } catch {
+        return "";
+      }
+    };
+    const onDraft = async (draft: ChromeDraft | null) => {
+      const mine = ++seq;
+      if (!draft) {
+        logoDraft.current = null;
+        return;
+      }
+      const [light, dark] = await Promise.all([
+        resolve(draft.identity.logo ?? ""),
+        resolve(draft.identity.logo_dark ?? ""),
+      ]);
+      if (mine !== seq) return;
+      logoDraft.current = {
+        light,
+        dark,
+        show: {
+          header: draft.chrome.header?.logo_variant as string | undefined,
+          footer: draft.chrome.footer?.logo_variant as string | undefined,
+        },
+      };
+      applyLogos();
+    };
+    void onDraft(getChromeDraft());
+    return subscribeChromeDraft((d) => void onDraft(d));
+  }, [applyLogos]);
 
   // A preset stages web fonts that can't be expressed as a CSS var. Load the
   // matching Google Fonts stylesheet into the iframe so the font-family override

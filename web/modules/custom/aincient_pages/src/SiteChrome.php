@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_pages;
 
+use Aincient\PageModel\ColorContrast;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Cache\CacheableMetadata;
 use Drupal\Core\Config\ConfigFactoryInterface;
@@ -70,16 +71,53 @@ final class SiteChrome {
     private readonly EntityTypeManagerInterface $entityTypeManager,
     private readonly RouteMatchInterface $routeMatch,
     private readonly ?SiteStructure $structure = NULL,
+    private readonly ?ColorContrast $contrast = NULL,
   ) {}
+
+  /**
+   * The background token behind the logo on each surface (DECISIONS 0559).
+   * The header is `bg-background/85`, the footer `--site-footer-bg`, and the
+   * auth/maintenance identity panel `--foreground` (aincient_theme input.css).
+   */
+  public const LOGO_SURFACES = [
+    'header' => 'background',
+    'footer' => 'site_footer_bg',
+    'panel' => 'foreground',
+  ];
+
+  /**
+   * Whether a surface's background is dark under the given brand tokens (the
+   * saved brand when NULL). NULL when it cannot be told.
+   *
+   * @param array<string, string>|null $tokens
+   */
+  public function surfaceIsDark(string $surface, ?array $tokens = NULL): ?bool {
+    $token = self::LOGO_SURFACES[$surface] ?? NULL;
+    if ($token === NULL || $this->contrast === NULL) {
+      return NULL;
+    }
+    return $this->contrast->isDark($token, $tokens ?? $this->brand->tokens());
+  }
+
+  /**
+   * The logo props for one surface: the pick plus, when `auto` has a choice,
+   * both candidates (see {@see SiteIdentity::logoFor()}).
+   *
+   * @return array{logo_url: string, logo_url_light: string, logo_url_dark: string}
+   */
+  public function logoProps(string $surface, string $variant = 'auto', ?string $logo = NULL, ?string $logoDark = NULL): array {
+    return $this->identity->logoFor($this->surfaceIsDark($surface), $variant, $logo, $logoDark);
+  }
 
   /** Props for the `atelier:site-header` SDC. */
   public function headerProps(): array {
+    $header = $this->chrome->header();
     return [
       'name' => $this->identity->name(),
-      'logo_url' => $this->identity->logoUrl(),
       'nav' => $this->nav('main'),
       'language_links' => $this->languageLinks(),
-    ] + array_diff_key($this->chrome->header(), ['breadcrumbs' => TRUE]);
+    ] + $this->logoProps('header', $header['logo_variant'])
+      + array_diff_key($header, ['breadcrumbs' => TRUE, 'logo_variant' => TRUE]);
   }
 
   /**
@@ -259,14 +297,15 @@ final class SiteChrome {
     if ($note === '') {
       $note = '© ' . date('Y') . ' ' . ($this->identity->name() ?: 'AIncient');
     }
+    $footer = $this->chrome->footer();
     return [
       'name' => $this->identity->name(),
       'tagline' => $this->identity->tagline(),
-      'logo_url' => $this->identity->logoUrl(),
       'nav' => $this->nav('footer'),
       'note' => $note,
       'credit' => self::credit(),
-    ] + $this->chrome->footer();
+    ] + $this->logoProps('footer', $footer['logo_variant'])
+      + array_diff_key($footer, ['logo_variant' => TRUE]);
   }
 
   /**

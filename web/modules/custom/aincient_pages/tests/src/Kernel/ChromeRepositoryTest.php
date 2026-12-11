@@ -37,11 +37,11 @@ final class ChromeRepositoryTest extends KernelTestBase {
     // The shipped install config matches the registry defaults (a fresh site is
     // unchanged from the pre-variant look).
     $this->assertSame(
-      ['logo_position' => 'left', 'logo_size' => 'medium', 'sticky' => TRUE, 'nav_alignment' => 'end', 'breadcrumbs' => TRUE],
+      ['logo_position' => 'left', 'logo_size' => 'medium', 'logo_variant' => 'auto', 'sticky' => TRUE, 'nav_alignment' => 'end', 'breadcrumbs' => TRUE],
       $this->repo()->header(),
     );
     $this->assertSame(
-      ['layout' => 'inline', 'logo_size' => 'medium', 'show_tagline' => TRUE, 'show_credit' => TRUE],
+      ['layout' => 'inline', 'logo_size' => 'medium', 'logo_variant' => 'auto', 'show_tagline' => TRUE, 'show_credit' => TRUE],
       $this->repo()->footer(),
     );
   }

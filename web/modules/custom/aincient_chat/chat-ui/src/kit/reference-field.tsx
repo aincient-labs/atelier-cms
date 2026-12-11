@@ -70,6 +70,7 @@ export function ReferenceField({
   adornment,
   compact = false,
   hideLabel = false,
+  thumb = "photo",
 }: {
   label: string;
   meaning?: string;
@@ -96,6 +97,10 @@ export function ReferenceField({
   /** Drop the raw-token chip / manual-entry row — for narrow hosts (e.g. the
    *  menu-editor rail) where the token is noise and would collapse to "e…". */
   compact?: boolean;
+  /** How the thumbnail shows the image: `photo` fills the square (the default);
+   *  `mark` shows a logo whole; `mark-on-dark` does so on a dark tile, for a
+   *  light logo that would vanish on the light square (DECISIONS 0559). */
+  thumb?: "photo" | "mark" | "mark-on-dark";
   /** Suppress the label row — the HOST already labels this control (LinkField
    *  puts the label and the URL｜Page switch on one line above it). `label` is
    *  still required, and still names the control for assistive tech. */
@@ -175,7 +180,7 @@ export function ReferenceField({
       <div className="ain-media__control">
         <button
           type="button"
-          className="ain-btn ain-media__thumb"
+          className={`ain-btn ain-media__thumb${thumb === "photo" ? "" : " ain-media__thumb--mark"}${thumb === "mark-on-dark" ? " ain-media__thumb--on-dark" : ""}`}
           onClick={() => !disabled && setOpen((o) => !o)}
           disabled={disabled}
           aria-expanded={open}

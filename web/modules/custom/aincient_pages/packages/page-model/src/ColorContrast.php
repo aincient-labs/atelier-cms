@@ -156,6 +156,31 @@ final class ColorContrast {
   }
 
   /**
+   * Whether a colour TOKEN renders dark: white reads better on it than black.
+   *
+   * The same test WCAG uses to pick black or white text (luminance below
+   * ~0.179, where the two contrasts meet). The site chrome uses it to choose
+   * between the logo and the logo for dark backgrounds per surface (DECISIONS
+   * 0559). NULL when the token does not resolve to a colour we can parse.
+   *
+   * @param string $token
+   *   A design-token name (e.g. `site_footer_bg`, `background`).
+   * @param array<string, string> $overrides
+   *   Token overrides (the saved brand or a studio draft).
+   */
+  public function isDark(string $token, array $overrides = []): ?bool {
+    $effective = $this->effective($overrides);
+    if (!array_key_exists($token, $effective)) {
+      return NULL;
+    }
+    $rgb = $this->toLinear((string) $effective[$token], $effective, $this->cssVarToName(), $this->tokens->tailwindValues());
+    if ($rgb === NULL) {
+      return NULL;
+    }
+    return $this->ratio($rgb, [1.0, 1.0, 1.0]) > $this->ratio($rgb, [0.0, 0.0, 0.0]);
+  }
+
+  /**
    * The effective value of every token: a known override, else its default.
    *
    * Overrides may be keyed by token name or css_var — {@see TokenResolver} owns

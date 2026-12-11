@@ -54,6 +54,7 @@ import {
 } from "@console/sdk";
 import { useConsoleChat } from "@console/aui";
 import { emitBrandStatus, subscribeBrandStatus } from "./brand-status-state";
+import { getSurfaceDarkness, subscribeSurfaceDarkness, type SurfaceDarkness } from "./logo-pick";
 
 /** One token, as returned by /atelier/brand/manifest. */
 type TokenDef = {
@@ -368,7 +369,17 @@ const LOGO_LAYOUT: { section: "header" | "footer"; key: string }[] = [
   { section: "header", key: "logo_position" },
   { section: "header", key: "logo_size" },
   { section: "footer", key: "logo_size" },
+  // Which logo each surface shows (DECISIONS 0559).
+  { section: "header", key: "logo_variant" },
+  { section: "footer", key: "logo_variant" },
 ];
+
+/** How the `logo_variant` options read in the rail (the raw enum is terse). */
+const LOGO_VARIANT_LABELS: Record<string, string> = {
+  auto: "Automatic (by background)",
+  logo: "Logo",
+  dark: "Logo for dark backgrounds",
+};
 
 /** The changed-field count for the Identity slice (prose + logo/favicon + knobs). */
 function countIdentityDirty(base: ChromeDraft, draft: ChromeDraft): number {
@@ -380,6 +391,7 @@ function countIdentityDirty(base: ChromeDraft, draft: ChromeDraft): number {
   }
   if ((draft.identity.footer_note ?? "") !== (base.identity.footer_note ?? "")) n++;
   if ((draft.identity.logo ?? "") !== (base.identity.logo ?? "")) n++;
+  if ((draft.identity.logo_dark ?? "") !== (base.identity.logo_dark ?? "")) n++;
   if ((draft.identity.favicon ?? "") !== (base.identity.favicon ?? "")) n++;
   for (const { section, key } of LOGO_LAYOUT) {
     if (draft.chrome[section]?.[key] !== base.chrome[section]?.[key]) n++;
@@ -515,6 +527,16 @@ export function IdentityStudio({ onClose }: { onClose: () => void }) {
       if (!idDraft) return;
       const next = cloneChromeDraft(idDraft);
       next.identity.logo = token;
+      updateIdentity(next);
+    },
+    [idDraft, updateIdentity],
+  );
+
+  const setLogoDarkToken = useCallback(
+    (token: string) => {
+      if (!idDraft) return;
+      const next = cloneChromeDraft(idDraft);
+      next.identity.logo_dark = token;
       updateIdentity(next);
     },
     [idDraft, updateIdentity],
@@ -657,14 +679,19 @@ export function IdentityStudio({ onClose }: { onClose: () => void }) {
         guidelines: idDraft.identity.guidelines,
         footer_note: idDraft.identity.footer_note,
         logo: idDraft.identity.logo,
+        logo_dark: idDraft.identity.logo_dark ?? "",
         favicon: idDraft.identity.favicon,
       },
       chrome: {
         header: {
           logo_position: idDraft.chrome.header?.logo_position,
           logo_size: idDraft.chrome.header?.logo_size,
+          logo_variant: idDraft.chrome.header?.logo_variant,
         },
-        footer: { logo_size: idDraft.chrome.footer?.logo_size },
+        footer: {
+          logo_size: idDraft.chrome.footer?.logo_size,
+          logo_variant: idDraft.chrome.footer?.logo_variant,
+        },
       },
     };
     const res = await fetch(CHROME_SAVE_URL, {
@@ -1057,6 +1084,7 @@ export function IdentityStudio({ onClose }: { onClose: () => void }) {
             onGuideline={setGuideline}
             onFooterNote={setFooterNote}
             onLogo={setLogoToken}
+            onLogoDark={setLogoDarkToken}
             onFavicon={setFaviconToken}
             onLogoLayout={setLogoLayout}
           />
@@ -1284,10 +1312,13 @@ function LogoLayoutControl({
   def,
   value,
   onChange,
+  optionLabels,
 }: {
   def: RegistrySetting;
   value: string | boolean | undefined;
   onChange: (v: string) => void;
+  /** Display text per enum value; falls back to the title-cased value. */
+  optionLabels?: Record<string, string>;
 }) {
   const id = useId();
   return (
@@ -1303,11 +1334,47 @@ function LogoLayoutControl({
       >
         {(def.enum ?? []).map((opt) => (
           <option key={opt} value={opt}>
-            {titleCase(opt)}
+            {optionLabels?.[opt] ?? titleCase(opt)}
           </option>
         ))}
       </select>
     </div>
+  );
+}
+
+/**
+ * The note under the two logo fields (DECISIONS 0559). It reads the surfaces
+ * the way the preview shows them, so a draft that darkens the footer brings it
+ * up before Publish; until the preview has measured, the saved brand decides.
+ * Says nothing when there is nothing to act on.
+ */
+function LogoDarkHint({
+  hasLogo,
+  hasDark,
+  saved,
+}: {
+  hasLogo: boolean;
+  hasDark: boolean;
+  saved: ChromeManifest["logo_surfaces"];
+}) {
+  const [measured, setMeasured] = useState<SurfaceDarkness | null>(getSurfaceDarkness);
+  useEffect(() => subscribeSurfaceDarkness(setMeasured), []);
+  const read = measured ?? saved;
+  const dark = (["header", "footer"] as const).filter((s) => read?.[s] === true);
+  const light = (["header", "footer"] as const).filter((s) => read?.[s] === false);
+  let text = "";
+  if (hasLogo && !hasDark && dark.length > 0) {
+    const where = dark.length > 1 ? "header and footer have" : `${dark[0]} has`;
+    text = `Your ${where} a dark background. If the logo is hard to see there, add a light version as the logo for dark backgrounds.`;
+  } else if (!hasLogo && hasDark && light.length > 0) {
+    const where = light.length > 1 ? "header and footer" : `the ${light[0]}`;
+    text = `With no logo image, ${where} show${light.length > 1 ? "" : "s"} the site name instead.`;
+  }
+  if (!text) return null;
+  return (
+    <p className="ain-design-system-logo__hint" role="note">
+      {text}
+    </p>
   );
 }
 
@@ -1325,6 +1392,7 @@ function IdentityCard({
   onGuideline,
   onFooterNote,
   onLogo,
+  onLogoDark,
   onFavicon,
   onLogoLayout,
 }: {
@@ -1333,6 +1401,7 @@ function IdentityCard({
   onGuideline: (key: (typeof IDENTITY_GUIDELINE_KEYS)[number], value: string) => void;
   onFooterNote: (value: string) => void;
   onLogo: (token: string) => void;
+  onLogoDark: (token: string) => void;
   onFavicon: (token: string) => void;
   onLogoLayout: (section: "header" | "footer", key: string, value: string) => void;
 }) {
@@ -1352,6 +1421,8 @@ function IdentityCard({
   const logoPosition = knob("header", "logo_position");
   const headerLogoSize = knob("header", "logo_size");
   const footerLogoSize = knob("footer", "logo_size");
+  const headerLogoVariant = knob("header", "logo_variant");
+  const footerLogoVariant = knob("footer", "logo_variant");
   return (
     <StudioGroup
       className="ain-design-system-group"
@@ -1418,28 +1489,66 @@ function IdentityCard({
                 onChange={(v) => onLogo(typeof v === "string" ? v : "")}
                 types={["media"]}
                 allowUpload
+                thumb="mark"
                 adornment={<HandsOnMarker reachKey="identity.logo" />}
               />
             </div>
+            <div id={fieldAnchorId("identity.logo_dark")}>
+              <ReferenceField
+                label="Logo for dark backgrounds"
+                meaning="Optional. A light version of the logo; the site shows it wherever the background is dark."
+                value={draft.identity.logo_dark ?? ""}
+                onChange={(v) => onLogoDark(typeof v === "string" ? v : "")}
+                types={["media"]}
+                allowUpload
+                thumb="mark-on-dark"
+                adornment={<HandsOnMarker reachKey="identity.logo_dark" />}
+              />
+            </div>
+            <LogoDarkHint
+              hasLogo={!!draft.identity.logo}
+              hasDark={!!draft.identity.logo_dark}
+              saved={manifest.logo_surfaces}
+            />
+
+            <h5 className="ain-design-system-logo__surface">Header</h5>
             {logoPosition && (
               <LogoLayoutControl
-                def={logoPosition}
+                def={{ ...logoPosition, label: "Position" }}
                 value={draft.chrome.header?.logo_position}
                 onChange={(v) => onLogoLayout("header", "logo_position", v)}
               />
             )}
             {headerLogoSize && (
               <LogoLayoutControl
-                def={{ ...headerLogoSize, label: "Header logo size" }}
+                def={{ ...headerLogoSize, label: "Size" }}
                 value={draft.chrome.header?.logo_size}
                 onChange={(v) => onLogoLayout("header", "logo_size", v)}
               />
             )}
+            {headerLogoVariant && (
+              <LogoLayoutControl
+                def={{ ...headerLogoVariant, label: "Show" }}
+                value={draft.chrome.header?.logo_variant}
+                onChange={(v) => onLogoLayout("header", "logo_variant", v)}
+                optionLabels={LOGO_VARIANT_LABELS}
+              />
+            )}
+
+            <h5 className="ain-design-system-logo__surface">Footer</h5>
             {footerLogoSize && (
               <LogoLayoutControl
-                def={{ ...footerLogoSize, label: "Footer logo size" }}
+                def={{ ...footerLogoSize, label: "Size" }}
                 value={draft.chrome.footer?.logo_size}
                 onChange={(v) => onLogoLayout("footer", "logo_size", v)}
+              />
+            )}
+            {footerLogoVariant && (
+              <LogoLayoutControl
+                def={{ ...footerLogoVariant, label: "Show" }}
+                value={draft.chrome.footer?.logo_variant}
+                onChange={(v) => onLogoLayout("footer", "logo_variant", v)}
+                optionLabels={LOGO_VARIANT_LABELS}
               />
             )}
           </div>
