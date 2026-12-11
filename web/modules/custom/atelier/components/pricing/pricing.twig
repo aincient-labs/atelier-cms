@@ -6,6 +6,8 @@
 }[tone|default('default')] %}
 {% set on_dark = tone in ['brand', 'inverted'] %}
 {% set whole = fit|default('crop') == 'whole' %}
+{# A just-added section has no tiers yet: filter() throws on null. #}
+{% set tiers = tiers|default([]) %}
 {% set count = tiers|length %}
 {% set cols = count >= 3 ? 'lg:grid-cols-3' : (count == 2 ? 'sm:grid-cols-2' : '') %}
 {# Stacked cards stay a readable width (and their images sharp) instead of
