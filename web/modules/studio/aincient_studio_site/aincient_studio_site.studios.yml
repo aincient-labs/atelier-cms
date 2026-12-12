@@ -1,5 +1,5 @@
 # The site-wide studios (plans/studio-modules.md "The manifest", DECISIONS 0430)
-# — TWO studio ids in one module, because they are two slices of ONE surface:
+# — THREE studio ids in one module (Redirects joined in 0560), because they are two slices of ONE surface:
 # the old Globals studio split three ways (DECISIONS 0372) into Identity
 # (`design_system`, still core), Navigation & Pages (`globals`) and Settings
 # (`settings`); the latter two read the same /atelier/chrome/manifest, stage
@@ -33,6 +33,24 @@ globals:
     icon: layout
   flows: [aincient_chrome_agent]
   capabilities: [preview_chrome]
+# `redirects` (DECISIONS 0560, room:D-03/D-05/D-06): the old addresses, the
+# missing-addresses log and the CSV import, moved out of Navigation & Pages
+# into a room of their own next to it (weight 21) so old and new addresses get
+# the full width. Its own permission (`use aincient studio redirects`, granted
+# on update to every role that could use Navigation & Pages) gates the
+# `/atelier/redirects/*` routes, which stay in core (aincient_pages) because
+# the redirect store and the missing-addresses subscriber are core. Its writes
+# are saved at once; its chat proposes, the owner applies.
+redirects:
+  label: 'Redirects'
+  description: 'Old addresses and where they go, the addresses visitors asked for that the site could not find, and a spreadsheet import.'
+  help: 'Add or import redirects in the room, or ask the chat for a group of them; the chat only proposes, nothing changes until you apply it.'
+  weight: 21
+  ui:
+    entry: ui/redirects.tsx
+    icon: arrow-left-right
+  flows: [aincient_redirects_agent]
+  capabilities: [read_redirects, read_missing_addresses, find_pages, propose_redirects]
 settings:
   label: 'Settings'
   description: 'Site email, privacy and consent (font delivery), and Freeze & Live snapshots of the published site.'

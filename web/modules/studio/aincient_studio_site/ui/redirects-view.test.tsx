@@ -13,6 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { RedirectsView, pageOfToken, relativeTime, targetFields, type Redirect } from "./redirects-view";
+import { resetSiteTree } from "./room-links";
 
 const redirect = (id: number, over: Partial<Redirect> = {}): Redirect => ({
   id,
@@ -35,10 +36,11 @@ const jsonResponse = (status: number, json: unknown) =>
 
 beforeEach(() => {
   routes = {
-    "GET /redirects": () => ({ json: { items: [], total: 0 } }),
+    "GET /redirects/list": () => ({ json: { items: [], total: 0 } }),
     "GET /redirects/missing": () => ({ json: { items: [] } }),
   };
   calls = [];
+  resetSiteTree();
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -63,7 +65,7 @@ const list = () => screen.findByRole("list", { name: "Redirects" });
 
 describe("RedirectsView", () => {
   it("lists old addresses with their target and status, and offers Load more", async () => {
-    routes["GET /redirects"] = () => ({
+    routes["GET /redirects/list"] = () => ({
       json: {
         items: [
           redirect(1, { from: "/de/alt", to: "/de/neu", status: 302 }),
@@ -78,11 +80,12 @@ describe("RedirectsView", () => {
     expect(rows[0].textContent).toContain("/de/alt");
     expect(rows[0].textContent).toContain("/de/neu");
     expect(rows[0].textContent).toContain("Temporary (302)");
-    expect(rows[1].textContent).toContain("Web design (/services/web-design)");
+    expect(rows[1].querySelector(".ain-globals-redirects__totitle")?.textContent).toBe("Web design");
+    expect(rows[1].querySelector(".ain-globals-redirects__topath")?.textContent).toBe("/services/web-design");
     expect(rows[1].textContent).toContain("Permanent (301)");
     expect(screen.getByRole("button", { name: "Load more" })).toBeTruthy();
     // The first page was asked for with the page size.
-    const first = new URL(calls.find((c) => c.key === "GET /redirects")!.url, "http://x");
+    const first = new URL(calls.find((c) => c.key === "GET /redirects/list")!.url, "http://x");
     expect(Object.fromEntries(first.searchParams)).toEqual({ q: "", offset: "0", limit: "50" });
   });
 
@@ -146,12 +149,56 @@ describe("RedirectsView", () => {
     expect(row.textContent).toContain("3 days ago");
 
     fireEvent.click(within(row).getByRole("button", { name: "Send to a page" }));
-    fireEvent.change(within(row).getByPlaceholderText(/paste a token/), { target: { value: "entity:node:5" } });
+    // No site tree for this person (the manifest answers 404): the page search alone.
+    fireEvent.change(await within(row).findByPlaceholderText(/paste a token/), { target: { value: "entity:node:5" } });
     fireEvent.click(within(row).getByRole("button", { name: "Send here" }));
 
     await waitFor(() => expect(missing.querySelector('[data-path="/old-contact"]')).toBeNull());
     expect(calls.find((c) => c.key === "POST /redirects/missing")?.body).toEqual({ path: "/old-contact", page: 5 });
     expect(missing.querySelector('[data-path="/wp-login"]')).not.toBeNull();
+  });
+
+  it("picks the page for a missing address from the site tree, in order and indented", async () => {
+    routes["GET /redirects/missing"] = () => ({ json: { items: [{ path: "/team-2019", langcode: "en", count: 2, last_seen: Date.now() / 1000 }] } });
+    routes["GET /chrome/manifest"] = () => ({
+      json: {
+        structure: {
+          nested: true,
+          langcode: "en",
+          tree: [
+            { page: 3, title: "About", address: "/about", published: true, children: [{ page: 4, title: "Team", address: "/about/team", published: false, children: [] }] },
+            { page: 5, title: "Contact", address: "/contact", published: true, children: [] },
+          ],
+        },
+      },
+    });
+    routes["POST /redirects/missing"] = (body) => ({ json: redirect(13, { from: (body as { path: string }).path, page: 4 }) });
+    render(<RedirectsView />);
+    const missing = await screen.findByRole("list", { name: "Addresses visitors could not find" });
+    const row = (await within(missing).findByText("/team-2019")).closest("li") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Send to a page" }));
+
+    const select = (await within(row).findByLabelText("Page for /team-2019")) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual([
+      "Choose a page",
+      "About · /about",
+      "\u00a0\u00a0\u00a0Team · /about/team (draft)",
+      "Contact · /contact",
+      "Another page (search)…",
+    ]);
+    expect(within(row).queryByPlaceholderText(/paste a token/)).toBeNull();
+    expect((within(row).getByRole("button", { name: "Send here" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(select, { target: { value: "4" } });
+    fireEvent.click(within(row).getByRole("button", { name: "Send here" }));
+    await waitFor(() => expect(calls.find((c) => c.key === "POST /redirects/missing")?.body).toEqual({ path: "/team-2019", page: 4 }));
+
+    // "Another page" opens the search.
+    cleanup();
+    render(<RedirectsView />);
+    const again = (await screen.findByText("/team-2019")).closest("li") as HTMLElement;
+    fireEvent.click(within(again).getByRole("button", { name: "Send to a page" }));
+    fireEvent.change(await within(again).findByLabelText("Page for /team-2019"), { target: { value: "other" } });
+    expect(within(again).getByPlaceholderText(/paste a token/)).toBeTruthy();
   });
 
   it("reads the missing addresses again after an import, which clears the imported ones", async () => {

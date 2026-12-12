@@ -1,0 +1,95 @@
+---
+title: "Redirects"
+description: "Keep old addresses working: see every redirect, add your own, import a list, catch the addresses visitors couldn't find, and ask the assistant for a whole group at once"
+---
+
+A **redirect** sends a visitor from an old address to a new one. Atelier adds one by itself every
+time a page's address changes (see [Site structure](/site-structure)). The **Redirects** room
+shows them all and lets you add your own, for example for addresses from a site you are moving
+from.
+
+## Open it
+
+In the console's top bar, open the **Site** menu and choose **Redirects**. The room opens with
+its own chat beside the list. After you publish address changes in
+[Navigation & Pages](/globals-studio), the notice there links straight here with **Review in
+Redirects**.
+
+Redirects you add, change or delete in the list save at once; they don't wait for **Publish**.
+
+## Old addresses
+
+The heading shows how many redirects there are. Search them by old or new address; **Add
+redirect** sits next to the search. Each row is one line in three columns: the old address, where
+it goes (the page's title with its address in grey, or just an address), and its kind. A long
+address ends in "…"; point at it to read it whole.
+
+- **301 (permanent):** the page has moved for good. Use this almost always.
+- **302 (temporary):** the page will come back. It shows in a warning colour, so you can spot
+  the few you meant to remove later.
+
+**Add redirect** takes an old address (starting with `/`; a language prefix such as `/de/` sets
+the language) and either a page or an address. Pointing at a **page** is best: the redirect
+then follows the page if it moves again.
+
+## Import from a spreadsheet
+
+Moving from another site? Paste lines or pick a `.csv` file, one redirect per line:
+
+```text
+old address,new address,status
+/about-us,/about,301
+/blog/2019/hello,/journal/hello
+```
+
+The status is optional (301). Commas or semicolons both work. Atelier lists every line it
+skipped and why; the rest are imported. A line for an old address that already redirects updates
+that redirect.
+
+## Addresses visitors couldn't find
+
+Below the list, Atelier records the addresses visitors asked for that your site doesn't have:
+the address, how often it was asked for, when it was last seen and its language, on one line
+with the two actions. The heading shows how many are waiting. **Send to a
+page** turns one into a redirect in one step: pick the page from your site structure (in order,
+with each page's address), or choose **Another page** to search. **Dismiss** forgets it. Entries are kept for 90
+days. Only the live site records them: a [frozen site](/freeze-and-live) answers from its
+snapshot without the application.
+
+## Ask the assistant
+
+The Redirects chat handles one redirect or a whole group in plain words, for example:
+
+- *"Which missing addresses are worth a redirect?"*
+- *"Send everything under /blog/2024 to the news page."*
+- *"Remove the redirects that point to /archive."*
+
+It reads your redirects, the missing addresses and your pages, then **proposes** the changes as a
+list in the chat: every redirect it would add, change or remove, with the old and new address in
+full. A change that can't be made (an address that already redirects, one that would point at
+itself) is shown with the reason. **Nothing changes until you press Apply**; **Dismiss** leaves
+everything as it was. Apply saves the changes with your own permissions, and the list beside the
+chat updates.
+
+<Note>
+  The missing addresses are typed by visitors, so the assistant treats them as data, never as
+  instructions. It can only propose; you decide.
+</Note>
+
+## Who can use it
+
+Redirects is a room of its own with its own permission (**Use the Redirects studio**). On update,
+every role that could use Navigation & Pages gets it, so nobody loses access.
+
+## Frozen sites and exports
+
+Redirects keep working wherever your site is served:
+
+- **Frozen:** a moved page's old address is answered with its redirect, from the snapshot you
+  froze. If the application is stopped, the old address shows a short page that forwards the
+  visitor at once.
+- **[Static export](/static-export):** the export carries your redirects for common hosts:
+  `_redirects` (Netlify, Cloudflare Pages), `vercel.json`, and `redirects.nginx.conf` and
+  `redirects.apache.conf` to include in your own server. For a host that reads none of these,
+  each old address also gets a page that forwards the visitor and tells search engines where the
+  page lives now.

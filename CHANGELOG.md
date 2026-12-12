@@ -7,6 +7,37 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.38.0] — 2026-12-12
+
+**A site structure view you can work in, and Redirects in a room of its own.**
+- **Navigation & Pages → Structure** now uses the full width next to the chat. Each page is one
+  line with its title and address; select it to change its address, move it or add a page
+  under it, right there in the list (on a phone or tablet it opens as a sheet).
+- Moving pages is clearer. While you drag, a line and a label say where the page will land:
+  before or after a page on the same level, or inside it as a sub-page. With the keyboard,
+  **Alt** and the arrow keys move the focused page.
+- Fold branches away, and use **Find a page** to narrow a large site to the pages you need.
+- **Special pages** (front page, not-found and access-denied pages) is now a view of its own,
+  next to **Structure** and **Header and footer**.
+- **Redirects** is a new room in the **Site** menu, with its own chat. Ask for redirects in
+  plain words, one or a whole group at a time: the assistant lists every change it proposes,
+  and nothing is saved until you press **Apply**.
+- After you publish address changes, a **Review in Redirects** link takes you straight to the
+  redirects that were created. When you send an address visitors couldn't find to a page, you
+  pick it from your site structure.
+
+**Updates**
+- Drupal core 11.5.0.
+
+**Security**
+- The Coffee module 2.0.2 fixes a cross-site scripting issue (SA-CONTRIB-2026-357).
+- The Markdown library is updated to 2.10.12, which fixes three issues where crafted text could
+  make rendering very slow.
+
+To update, run `atelier app update`, or re-run the installer as described in the quickstart's
+**Upgrade** section. If your site is frozen, choose **Freeze now** after updating: visitors keep
+seeing the old snapshot until you do.
+
 ## [0.37.0] — 2026-12-11
 
 **A second logo for dark backgrounds.**

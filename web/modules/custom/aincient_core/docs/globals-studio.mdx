@@ -1,11 +1,10 @@
 ---
 title: "Navigation & Pages"
-description: "Arrange the header and footer, edit their menus, and choose the front page, 404 and 403 pages — nothing goes live until you publish"
+description: "Arrange your pages and their addresses, the header and footer and their menus, and the front page, 404 and 403 pages — nothing goes live until you publish"
 ---
 
-**Navigation & Pages** is where you shape what wraps every page: how the **header** and
-**footer** are arranged, the links in their menus, and which pages answer at the site root and
-when something goes wrong. Edit it directly in the rail, or describe what you want and let the
+**Navigation & Pages** is where you arrange your site: where each page sits and so its
+address, how the **header** and **footer** are arranged and the links in their menus, and which pages answer at the site root and when something goes wrong. Edit it directly in the rail, or describe what you want and let the
 assistant preview it. Nothing goes live until you click **Publish**.
 
 Formerly called **Globals**.
@@ -25,23 +24,27 @@ Formerly called **Globals**.
 ## Open it
 
 In the console's top bar, open the **Site** menu and choose **Navigation & Pages** (on a phone
-the crumb reads **Navigation**). You get a live preview of your header and footer around a
-placeholder page, a chat beside it, and an editor rail with three tabs.
+the crumb reads **Navigation**). You get a chat and an editor rail with three views. The
+**Structure** view uses the whole width for the tree and has no preview. **Header and footer**
+and **Special pages** show the live preview in the middle, with the editor beside it. The view
+tabs sit at the right edge of the editor, so they stay in place when you switch views.
 
-## The three tabs
+Redirects have their own room next to this one: **Site → [Redirects](/redirects)**.
+
+## The three views
 
 <CardGroup cols={3}>
-  <Card title="Header" icon="panel-top">
-    Logo position (left or centre), **logo size** (small, medium or large), whether the header
-    sticks on scroll, nav alignment, and the **header menu**.
+  <Card title="Structure" icon="list-tree" href="/site-structure">
+    Every page in one tree; where a page sits sets its address. Add pages and move them. Opens
+    first.
   </Card>
-  <Card title="Footer" icon="panel-bottom">
-    Footer layout (inline or stacked), **logo size**, whether the tagline shows, whether the
-    "Made with Atelier" credit shows, and the **footer menu**.
+  <Card title="Header and footer" icon="panel-top">
+    Header: logo position and **size**, sticky, nav alignment, **breadcrumbs on nested pages**,
+    and the **header menu**. Footer: layout, logo size, tagline, the "Made with Atelier" credit,
+    and the **footer menu**.
   </Card>
-  <Card title="Pages" icon="file-text">
-    Which page serves as the **front page**, the **not-found (404)** page and the
-    **access-denied (403)** page. See [Front page, 404 and 403](#front-page-404-and-403).
+  <Card title="Special pages" icon="house">
+    Which pages answer as the **front page**, the **404** and the **403** page.
   </Card>
 </CardGroup>
 
@@ -50,7 +53,8 @@ The site name, tagline, logo and favicon that the header and footer show are set
 
 ## Front page, 404 and 403
 
-On the **Pages** tab, point each slot at a page you've built:
+In the **Special pages** view, point each slot at a page you've built (or select a page in the
+**Structure** tree and choose its **Special page**):
 
 - **Front page** — the page shown at your site's root address.
 - **Not-found page (404)** — shown when a visitor opens an address that doesn't exist.
@@ -72,6 +76,7 @@ Describe what you want and the assistant previews it instantly — for example:
 - *"Centre the logo and stop the header sticking."*
 - *"Make the logo bigger."*
 - *"Make the footer stacked and hide its tagline."*
+- *"Put Web design and Branding under Services."* (see [Site structure](/site-structure))
 
 The assistant applies its change to the **same draft** the rail edits, so the live preview
 re-renders and the edited fields light up in the rail with an unsaved-change count. Keep
@@ -81,7 +86,7 @@ refining in chat or tweak the fields directly, then **Publish** when you're happ
 ## Menus are yours to edit
 
 The assistant arranges the header and footer, but it does **not** edit your menus. You manage
-header and footer links yourself in the menu editor on the **Header** and **Footer** tabs: add,
+header and footer links yourself in the menu editor in the **Header and footer** view: add,
 rename, re-point, reorder or remove a link. If you ask the assistant to change a link, it
 points you to the menu editor. More in [Menus](/menus).
 
@@ -113,5 +118,8 @@ their parent.
   </Card>
   <Card title="Pages" icon="file-text" href="/page-studio">
     Build the pages your menus link to.
+  </Card>
+  <Card title="Redirects" icon="corner-down-right" href="/redirects">
+    Where old addresses go; every address you move here lands there.
   </Card>
 </CardGroup>

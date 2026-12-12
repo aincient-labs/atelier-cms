@@ -2058,6 +2058,46 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
   .ain-studio__rail, .ain-viewport { transition: none; }
 }
 
+/* ===================================================================== studio
+   WIDE layout (room:E-01, DECISIONS 0560) — two panels: chat · the studio's view.
+
+   A studio view asks for it with useWideLayout(); the shell stamps
+   data-studio-layout="wide". The rail element becomes the canvas and takes the
+   preview's width; the preview steps aside and opens on demand
+   (data-studio-preview="open"). It opens IN THE MIDDLE, never on the right
+   (owner, 2026-12-11): chat · preview · view on desktop (the shell's DOM
+   order); below 1100px, with no room for three panels, it takes the view's
+   place until it is closed. There is no Edit sheet to summon, so the top-bar
+   Edit toggle goes. */
+.ain-shell--studio[data-studio-layout="wide"] .ain-topbar__edittoggle,
+.ain-shell--studio[data-studio-layout="wide"] .ain-studio__sheetclose { display: none; }
+.ain-shell--studio[data-studio-layout="wide"] .ain-preview { display: none; }
+.ain-shell--studio[data-studio-layout="wide"] .ain-studio__rail { flex: 1 1 0; }
+.ain-shell--studio[data-studio-layout="wide"][data-studio-preview="open"] .ain-preview {
+  display: flex; flex: 1 1 0; border-left: 1px solid var(--ain-color-border);
+}
+@media (max-width: 1099px) {
+  /* The view is the canvas beside the chat, not a slide-over. */
+  .ain-shell--studio[data-studio-layout="wide"] .ain-studio__rail {
+    position: static; transform: none; transition: none; box-shadow: none;
+    width: auto; max-width: none; flex: 1 1 0; z-index: auto;
+  }
+  /* No room for three panels: the open preview takes the view's place. */
+  .ain-shell--studio[data-studio-layout="wide"][data-studio-preview="open"] .ain-studio__rail { display: none; }
+}
+@media (max-width: 767px) {
+  /* Phone: a column — the view fills what the docked chat leaves above it, so
+     no row hides behind the composer whatever its height. */
+  .ain-shell--studio[data-studio-layout="wide"] .ain-workspace--split { display: flex; flex-direction: column; }
+  .ain-shell--studio[data-studio-layout="wide"] .ain-studio__rail {
+    order: 1; flex: 1 1 0; min-height: 0; height: auto; border: 0;
+  }
+  .ain-shell--studio[data-studio-layout="wide"] .ain-workspace__chat { order: 2; position: relative; }
+  .ain-shell--studio[data-studio-layout="wide"][data-studio-preview="open"] .ain-preview {
+    order: 1; flex: 1 1 0; min-height: 0; border-left: 0;
+  }
+}
+
 
 /* --- content browser: pick a page from the canvas (Content preview / Checks) --- */
 .ain-browser {

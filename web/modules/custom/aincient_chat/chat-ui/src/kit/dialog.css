@@ -28,3 +28,16 @@
 .ain-dialog .ain-confirm__actions { margin-top: 2px; }
 /* A title row with a close ✕ (Dialog closeButton) — the form dialogs. */
 .ain-dialog__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* The sheet variant (Dialog `sheet`): the rail sheet's shape — a right
+   slide-over on tablets, a bottom sheet on phones (room:D-04). */
+.ain-dialog--sheet {
+  position: fixed; top: 0; right: 0; bottom: 0; left: auto; margin: 0;
+  width: min(420px, 92vw); max-width: none; height: 100%; max-height: none;
+  border-radius: 0; border-width: 0 0 0 1px;
+}
+@media (max-width: 767px) {
+  .ain-dialog--sheet {
+    top: auto; left: 0; width: auto; height: auto; max-height: 82vh;
+    border-width: 1px 0 0;
+  }
+}

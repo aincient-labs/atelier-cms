@@ -1,0 +1,107 @@
+---
+title: "Site structure and page addresses"
+description: "Arrange every page in one tree; each page's address follows where it sits, and every move keeps the old address working"
+---
+
+Every page of your site sits in one tree, the **site structure**. Where a page sits sets its
+address: a page's address is its parents' parts plus its own. Put **Web design** under
+**Services** and it lives at `/services/web-design`. The tree is also the order of your
+`sitemap.xml`.
+
+The structure is separate from your menus. A page can sit deep in the structure and still be one
+click away in the header, and a header link can point anywhere.
+
+## Open the Structure view
+
+Open **Site → Navigation & Pages**. The **Structure** view opens first and uses the whole width.
+Each row is a page on one line: its title, a **Draft** marker if it isn't published yet, its
+special role if it has one, and its address in a column of its own. The part of the address that
+comes from the parent pages is grey and the page's own part is dark, so a deep address still
+shows its end. A long title or address ends in "…"; point at it to read it whole.
+
+A thin line runs down from each parent to its sub-pages. The arrow next to a parent folds its
+sub-pages away (the row then says how many it hides) and opens them again. **Find a page** keeps
+only the pages whose title or address matches, along with their parents.
+
+Select a row to open it in place (on a tablet or phone it opens as a sheet). An open row offers:
+
+- **Address:** type the page's own part (its segment) after the read-only part that comes from
+  its parents. Leave it empty and it follows the page title.
+- **Special page:** make it the front page, the not-found page or the access-denied page.
+- **Move:** up, down, under the previous page, or out one level. A page moves with everything
+  under it.
+- **Add page here:** creates an empty draft page right under it, ready to fill in from
+  **Content**.
+- **Add to header:** puts a link to the page in the header menu. Nothing else in the header
+  changes when you rearrange the structure.
+
+### Drag a page
+
+Drag a row by its handle. While you drag, a line and a label show where the page will land:
+
+- **Before "Services", same level** or **After "Services", same level**: on the top or bottom
+  edge of a row, the page goes next to it.
+- **Inside "Services", as a sub-page**: on the middle of a row, the row is framed and the page
+  becomes its last sub-page.
+- **Inside "Services", as its first sub-page**: on the bottom edge of an unfolded parent, the
+  page goes in at the top of its sub-pages.
+
+The line starts at the level the page will sit on. A page can't be dropped inside itself.
+
+### With the keyboard
+
+The arrow keys walk the rows. With a row focused, **Alt + ↑/↓** moves the page up or down,
+**Alt + →** puts it under the page above, and **Alt + ←** moves it out one level. Focus stays on
+the page you moved, and a screen reader hears where it went.
+
+The **Special pages** view next to it sets the front page, not-found and access-denied pages.
+
+## Publish shows every address that moves
+
+Nothing changes until you press **Publish**. If your changes move any address, Atelier first lists
+each one, for example `Web design: /web-design → /services/web-design`, and waits for you to
+confirm. Every old address then **redirects** (301) to the new one, so links people saved and
+search results keep working. The notice after publishing links to them: **Review in Redirects**
+opens the [Redirects](/redirects) room.
+
+Some segments are kept for Atelier itself and can't start an address, such as `atelier` and
+`user`. Further down the tree they are fine.
+
+## Sites from before 0.35.0
+
+On a site that existed before Atelier 0.35.0, nothing moves on update: every page keeps its
+address, the header is untouched, and the structure starts from your header menu (pages in a
+header sub-menu sit under their parent). Pages keep flat addresses until you choose to nest them:
+the Structure view shows **Update addresses…**, which lists every address that would change.
+Press **Update addresses** to apply it; each old address redirects to its new one. You do this
+once.
+
+## Breadcrumbs
+
+A nested page can show a breadcrumb trail above its content, for example
+`Home › Services › Web design`. Top-level pages show none. Turn it on or off in **Header and
+footer → Show breadcrumbs on nested pages**. It is on for new sites and off on sites updated from
+before 0.35.0.
+
+## Languages
+
+Each language has its own segments: `/services/web-design` in English can be
+`/de/leistungen/webdesign` in German. The structure itself (which page sits where) is the same
+for every language.
+
+## Ask the assistant
+
+The Navigation & Pages assistant can place pages too: *"Put Web design and Branding under
+Services"*, *"move Team to the top level after About"*. It stages the moves in the same draft;
+Publish still lists every address that changes, and you decide.
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Redirects" icon="corner-down-right" href="/redirects">
+    Old addresses, spreadsheet import, and the addresses visitors couldn't find.
+  </Card>
+  <Card title="Navigation & Pages" icon="panel-top" href="/globals-studio">
+    The room the Structure view lives in.
+  </Card>
+</CardGroup>

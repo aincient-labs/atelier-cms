@@ -19,5 +19,6 @@ content:
     weight: 5
     region: content
 hidden:
+  created: true
   langcode: true
   user_picture: true
