@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\aincient_studio_site\Unit;
 
 use Drupal\Tests\UnitTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Yaml\Yaml;
 
 /**
@@ -24,12 +25,24 @@ use Symfony\Component\Yaml\Yaml;
  */
 final class SiteConfigMirrorTest extends UnitTestCase {
 
-  private const FLOW = 'flowdrop_workflow.flowdrop_workflow.aincient_chrome_agent.yml';
+  /** The module's two agents: Navigation & Pages and Redirects (0560). */
+  private const FLOWS = [
+    'aincient_chrome_agent' => 'flowdrop_workflow.flowdrop_workflow.aincient_chrome_agent.yml',
+    'aincient_redirects_agent' => 'flowdrop_workflow.flowdrop_workflow.aincient_redirects_agent.yml',
+  ];
 
-  public function testInstallCopyMatchesTheSyncExport(): void {
+  /**
+   * @return array<string, array{string}>
+   */
+  public static function flows(): array {
+    return array_map(static fn (string $file): array => [$file], self::FLOWS);
+  }
+
+  #[DataProvider('flows')]
+  public function testInstallCopyMatchesTheSyncExport(string $flow): void {
     $module = dirname(__DIR__, 3);
-    $install = Yaml::parseFile($module . '/config/install/' . self::FLOW);
-    $sync = Yaml::parseFile(dirname($module, 4) . '/config/sync/' . self::FLOW);
+    $install = Yaml::parseFile($module . '/config/install/' . $flow);
+    $sync = Yaml::parseFile(dirname($module, 4) . '/config/sync/' . $flow);
     $this->assertIsArray($install);
     $this->assertIsArray($sync);
 
@@ -37,7 +50,7 @@ final class SiteConfigMirrorTest extends UnitTestCase {
     $this->assertArrayNotHasKey('_core', $install, 'The install copy carries no site hash.');
     unset($sync['uuid'], $sync['_core']);
 
-    $this->assertSame($sync, $install, 'config/install and config/sync disagree on aincient_chrome_agent — copy the fresh export over the module (drop uuid + _core).');
+    $this->assertSame($sync, $install, "config/install and config/sync disagree on $flow — copy the fresh export over the module (drop uuid + _core).");
   }
 
 }

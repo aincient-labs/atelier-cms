@@ -40,6 +40,7 @@ export function Dialog({
   initialFocus,
   returnFocus,
   asChild = false,
+  sheet = false,
   className,
 }: {
   open: boolean;
@@ -55,6 +56,11 @@ export function Dialog({
   initialFocus?: RefObject<HTMLElement | null>;
   returnFocus?: RefObject<HTMLElement | null>;
   asChild?: boolean;
+  /**
+   * Show the card as a SHEET, the shape the studio rail takes below 1100px: a
+   * right slide-over on tablets, a bottom sheet on phones (room:D-04).
+   */
+  sheet?: boolean;
   className?: string;
 }) {
   const container = usePortalContainer();
@@ -86,7 +92,7 @@ export function Dialog({
         <D.Overlay className="ain-confirm__overlay">
           <D.Content
             asChild={asChild || onSubmit != null}
-            className={asChild ? undefined : cx("ain-confirm ain-dialog", className)}
+            className={asChild ? undefined : cx("ain-confirm ain-dialog", sheet && "ain-dialog--sheet", className)}
             onOpenAutoFocus={(e) => {
               // Runs before Radix moves focus in: what has focus now opened us.
               opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;

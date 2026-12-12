@@ -46,7 +46,7 @@ type NavTierRef = { id: string; items: NavItemRef[] };
  * The static IA. Tier order = display order; emphasis (Tier 1 peers vs the
  * de-emphasized Tier 2 config band) is a CSS concern keyed off `tier.id`.
  */
-const NAV_MODEL: NavTierRef[] = [
+export const NAV_MODEL: NavTierRef[] = [
   // Tier 1 — the daily work surfaces. Two honest peers, two different jobs.
   {
     id: "primary",
@@ -68,7 +68,7 @@ const NAV_MODEL: NavTierRef[] = [
         id: "site_information",
         name: "Site",
         Icon: WrenchIcon,
-        children: ["design_system", "globals", "settings", "components"],
+        children: ["design_system", "globals", "redirects", "settings", "components"],
       },
     ],
   },

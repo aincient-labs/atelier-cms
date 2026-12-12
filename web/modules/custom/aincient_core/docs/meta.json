@@ -18,6 +18,8 @@
     "globals-studio",
     "site-settings",
     "menus",
+    "site-structure",
+    "redirects",
     "---Building pages---",
     "page-studio",
     "components",

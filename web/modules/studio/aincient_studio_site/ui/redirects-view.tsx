@@ -17,9 +17,11 @@ import {
   IconButton,
 } from "@console/kit";
 import { apiUrl } from "@console/sdk";
+import { subscribeRedirectsChanged } from "./redirects-events";
+import { loadSiteTree, type TreePage } from "./room-links";
 
 /**
- * The Redirects view of Navigation & Pages (DECISIONS 0556, D-09): old
+ * The Redirects room (DECISIONS 0556 D-09, 0560 room:D-03): old
  * addresses and where they go, a spreadsheet import, and the addresses
  * visitors asked for that the site could not find.
  *
@@ -33,11 +35,13 @@ import { apiUrl } from "@console/sdk";
  * `page: <id>`, so the redirect follows the page when it moves.
  */
 
-const LIST_URL = apiUrl("/redirects");
+// GET has its own path: GET /atelier/redirects is the Redirects room itself.
+const LIST_URL = apiUrl(`/redirects/list`);
+export const ADD_URL = apiUrl("/redirects");
 // A template literal: in double quotes, the studio fence would read this path as an import statement.
 const IMPORT_URL = apiUrl(`/redirects/import`);
 const MISSING_URL = apiUrl("/redirects/missing");
-const itemUrl = (id: number) => apiUrl(`/redirects/${id}`);
+export const itemUrl = (id: number) => apiUrl(`/redirects/${id}`);
 
 const PAGE_SIZE = 50;
 
@@ -56,7 +60,7 @@ export type MissingAddress = { path: string; langcode: string; count: number; la
 
 type ImportResult = { created: number; updated: number; skipped: { line: number; text: string; reason: string }[] };
 
-async function call<T>(url: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+export async function call<T>(url: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const { json: body, ...rest } = init ?? {};
   const res = await fetch(url, {
     credentials: "same-origin",
@@ -115,16 +119,24 @@ export function RedirectsView() {
   // addresses after any redirect is saved (saving one clears its log row).
   const [version, setVersion] = useState(0);
   const [missingVersion, setMissingVersion] = useState(0);
+  // The two lists' sizes, shown beside their titles.
+  const [oldCount, setOldCount] = useState<number | null>(null);
+  const [missingCount, setMissingCount] = useState<number | null>(null);
   const changed = useCallback(() => setVersion((v) => v + 1), []);
   const redirectSaved = useCallback(() => setMissingVersion((v) => v + 1), []);
   const imported = useCallback(() => {
     changed();
     redirectSaved();
   }, [changed, redirectSaved]);
+  // A draft the chat proposed was applied (room:D-05): re-read both lists.
+  useEffect(() => subscribeRedirectsChanged(imported), [imported]);
   return (
     <div className="ain-globals-redirects">
-      <StudioGroup title="Old addresses" note="Visitors who ask for an old address are sent to the new one. Changes here are saved at once.">
-        <OldAddresses version={version} onSaved={redirectSaved} />
+      <StudioGroup
+        title={<GroupTitle text="Old addresses" count={oldCount} />}
+        note="Visitors who ask for an old address are sent to the new one. Changes here are saved at once."
+      >
+        <OldAddresses version={version} onSaved={redirectSaved} onCount={setOldCount} />
       </StudioGroup>
       <StudioGroup
         title="Import from a spreadsheet"
@@ -135,18 +147,36 @@ export function RedirectsView() {
         <ImportRedirects onImported={imported} />
       </StudioGroup>
       <StudioGroup
-        title="Addresses visitors could not find"
+        title={<GroupTitle text="Addresses visitors could not find" count={missingCount} />}
         note="Kept for 90 days. Only the live site records these; a frozen site answers from its snapshot."
       >
-        <MissingAddresses version={missingVersion} onMapped={changed} />
+        <MissingAddresses version={missingVersion} onMapped={changed} onCount={setMissingCount} />
       </StudioGroup>
     </div>
   );
 }
 
+/** A group title with its list's size beside it, once known. */
+function GroupTitle({ text, count }: { text: string; count: number | null }) {
+  return (
+    <>
+      {text}
+      {count !== null && <span className="ain-globals-redirects__count">{count}</span>}
+    </>
+  );
+}
+
 /* --- Old addresses ------------------------------------------------------- */
 
-function OldAddresses({ version, onSaved }: { version: number; onSaved: () => void }) {
+function OldAddresses({
+  version,
+  onSaved,
+  onCount,
+}: {
+  version: number;
+  onSaved: () => void;
+  onCount: (n: number) => void;
+}) {
   const [q, setQ] = useState("");
   const [items, setItems] = useState<Redirect[] | null>(null);
   const [total, setTotal] = useState(0);
@@ -155,6 +185,10 @@ function OldAddresses({ version, onSaved }: { version: number; onSaved: () => vo
   const [adding, setAdding] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<Redirect | null>(null);
   const seq = useRef(0);
+  // The size beside the title: every redirect, not just the search's matches.
+  useEffect(() => {
+    if (!q) onCount(total);
+  }, [q, total, onCount]);
 
   const page = useCallback(async (query: string, offset: number) => {
     const params = new URLSearchParams({ q: query, offset: String(offset), limit: String(PAGE_SIZE) });
@@ -213,31 +247,34 @@ function OldAddresses({ version, onSaved }: { version: number; onSaved: () => vo
 
   return (
     <div className="ain-globals-redirects__section">
-      <input
-        className="ain-field__input"
-        type="search"
-        value={q}
-        placeholder="Search old or new addresses"
-        aria-label="Search redirects"
-        onChange={(e) => setQ(e.target.value)}
-      />
+      <div className="ain-globals-redirects__toolbar">
+        <input
+          className="ain-field__input ain-globals-redirects__search"
+          type="search"
+          value={q}
+          placeholder="Search old or new addresses"
+          aria-label="Search redirects"
+          onChange={(e) => setQ(e.target.value)}
+        />
+        {!adding && (
+          <Button size="sm" onClick={() => setAdding(true)}>
+            <PlusIcon /> Add redirect
+          </Button>
+        )}
+      </div>
 
-      {adding ? (
+      {adding && (
         <RedirectForm
           submitLabel="Add redirect"
           onCancel={() => setAdding(false)}
           onSubmit={async (body) => {
-            const created = await call<Redirect>(LIST_URL, { method: "POST", json: body });
+            const created = await call<Redirect>(ADD_URL, { method: "POST", json: body });
             setItems((list) => [created, ...(list ?? []).filter((x) => x.id !== created.id)]);
             setTotal((t) => t + 1);
             setAdding(false);
             onSaved();
           }}
         />
-      ) : (
-        <button type="button" className="ain-btn ain-globals-menu__add" onClick={() => setAdding(true)}>
-          <PlusIcon /> Add redirect
-        </button>
       )}
 
       {error && <Notice tone="error">{error}</Notice>}
@@ -247,6 +284,12 @@ function OldAddresses({ version, onSaved }: { version: number; onSaved: () => vo
           <p className="ain-globals-menu__empty">{q ? "No redirects match." : "No redirects yet."}</p>
         ) : (
           <ul className="ain-globals-redirects__list" aria-label="Redirects">
+            <li className="ain-globals-redirects__head" aria-hidden>
+              <span>Old address</span>
+              <span />
+              <span>Goes to</span>
+              <span>Type</span>
+            </li>
             {items.map((r) => (
               <RedirectRow key={r.id} redirect={r} onSaved={replace} onDelete={() => setConfirmDelete(r)} />
             ))}
@@ -313,21 +356,34 @@ function RedirectRow({
     );
   }
   return (
-    <li className="ain-globals-redirects__row">
-      <div className="ain-globals-redirects__body">
-        <p className="ain-globals-redirects__pair">
-          <code>{r.from}</code> <ArrowRightIcon />
-          <span className="ain-sr-only">to</span>{" "}
-          {r.page ? (
-            <>
-              {r.page_title ?? `Page ${r.page}`} (<code>{r.to}</code>)
-            </>
-          ) : (
-            <code>{r.to}</code>
-          )}
-        </p>
-        <p className="ain-globals-redirects__meta">{statusLabel(r.status)}</p>
-      </div>
+    <li className="ain-globals-redirects__row ain-globals-redirects__redirect">
+      <code className="ain-globals-redirects__from" title={r.from}>
+        {r.from}
+      </code>
+      <span className="ain-globals-redirects__arrow">
+        <ArrowRightIcon />
+        <span className="ain-sr-only">to</span>
+      </span>
+      <span className="ain-globals-redirects__to">
+        {r.page ? (
+          <>
+            <span className="ain-globals-redirects__totitle" title={r.page_title ?? undefined}>
+              {r.page_title ?? `Page ${r.page}`}
+            </span>{" "}
+            <code className="ain-globals-redirects__topath" title={r.to}>
+              {r.to}
+            </code>
+          </>
+        ) : (
+          <code className="ain-globals-redirects__totitle" title={r.to}>
+            {r.to}
+          </code>
+        )}
+      </span>
+      <span className="ain-globals-redirects__type" data-status={r.status} title={statusLabel(r.status)}>
+        <span aria-hidden>{r.status === 302 ? "302" : "301"}</span>
+        <span className="ain-sr-only">{statusLabel(r.status)}</span>
+      </span>
       <div className="ain-globals-menu__rowbtns">
         <IconButton label={`Edit the redirect from ${r.from}`} className="ain-globals-redirects__action" onClick={() => setEditing(true)}>
           <PenIcon />
@@ -502,7 +558,15 @@ function ImportRedirects({ onImported }: { onImported: () => void }) {
 
 /* --- Addresses visitors could not find ------------------------------------- */
 
-function MissingAddresses({ version, onMapped }: { version: number; onMapped: () => void }) {
+function MissingAddresses({
+  version,
+  onMapped,
+  onCount,
+}: {
+  version: number;
+  onMapped: () => void;
+  onCount: (n: number) => void;
+}) {
   const [items, setItems] = useState<MissingAddress[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -515,6 +579,10 @@ function MissingAddresses({ version, onMapped }: { version: number; onMapped: ()
       live = false;
     };
   }, [version]);
+
+  useEffect(() => {
+    if (items !== null) onCount(items.length);
+  }, [items, onCount]);
 
   const drop = (path: string, langcode: string) =>
     setItems((list) => (list ?? []).filter((m) => !(m.path === path && m.langcode === langcode)));
@@ -539,7 +607,7 @@ function MissingAddresses({ version, onMapped }: { version: number; onMapped: ()
 
 function MissingRow({ item: m, onDone, onMapped }: { item: MissingAddress; onDone: () => void; onMapped: () => void }) {
   const [mapping, setMapping] = useState(false);
-  const [target, setTarget] = useState("");
+  const [page, setPage] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -556,28 +624,34 @@ function MissingRow({ item: m, onDone, onMapped }: { item: MissingAddress; onDon
     }
   };
 
-  const page = pageOfToken(target);
   return (
-    <li className="ain-globals-redirects__row" data-path={m.path}>
+    <li className="ain-globals-redirects__row ain-globals-redirects__missing" data-path={m.path}>
       <div className="ain-globals-redirects__body">
-        <p className="ain-globals-redirects__pair">
-          <code>{m.path}</code>
-        </p>
-        <MetaLine
-          parts={[
-            m.langcode ? `Language: ${m.langcode}` : null,
-            `Asked ${m.count === 1 ? "once" : `${m.count} times`}`,
-            `last seen ${relativeTime(m.last_seen)}`,
-          ]}
-        />
+        <div className="ain-globals-redirects__missingline">
+          <code className="ain-globals-redirects__from" title={m.path}>
+            {m.path}
+          </code>
+          <MetaLine
+            parts={[
+              `Asked ${m.count === 1 ? "once" : `${m.count} times`}`,
+              `last seen ${relativeTime(m.last_seen)}`,
+              m.langcode ? `Language: ${m.langcode}` : null,
+            ]}
+          />
+          {!mapping && (
+            <div className="ain-globals-redirects__missingactions">
+              <Button variant="quiet" size="sm" onClick={() => setMapping(true)} disabled={busy}>
+                Send to a page
+              </Button>
+              <Button variant="quiet" size="sm" onClick={() => void send({ dismiss: true })} disabled={busy}>
+                Dismiss
+              </Button>
+            </div>
+          )}
+        </div>
         {mapping && (
           <div className="ain-globals-redirects__form">
-            <ReferenceField
-              label={`Page for ${m.path}`}
-              value={target}
-              onChange={(v) => setTarget(typeof v === "string" ? v : "")}
-              types={["node"]}
-            />
+            <TreePagePicker label={`Page for ${m.path}`} onChange={setPage} />
             <div className="ain-globals-structure__addactions">
               <Button size="sm" onClick={() => setMapping(false)} disabled={busy}>
                 Cancel
@@ -589,16 +663,6 @@ function MissingRow({ item: m, onDone, onMapped }: { item: MissingAddress; onDon
           </div>
         )}
         {error && <Notice tone="error">{error}</Notice>}
-        {!mapping && (
-          <div className="ain-globals-structure__actions">
-            <Button variant="quiet" size="sm" onClick={() => setMapping(true)} disabled={busy}>
-              Send to a page
-            </Button>
-            <Button variant="quiet" size="sm" onClick={() => void send({ dismiss: true })} disabled={busy}>
-              Dismiss
-            </Button>
-          </div>
-        )}
       </div>
     </li>
   );
@@ -615,5 +679,73 @@ function MetaLine({ parts }: { parts: (ReactNode | null)[] }) {
         </span>
       ))}
     </p>
+  );
+}
+
+/* --- A page from the site tree (m5-18) ----------------------------------- */
+
+const OTHER = "other";
+
+/**
+ * Pick a page the way the site is arranged: the Navigation & Pages tree, in
+ * order and indented, each with its address. "Another page" (or a person who
+ * cannot read the tree) falls back to the page search.
+ */
+function TreePagePicker({ label, onChange }: { label: string; onChange: (page: number | null) => void }) {
+  const id = useId();
+  const [tree, setTree] = useState<TreePage[] | null | undefined>(undefined);
+  const [value, setValue] = useState("");
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    let live = true;
+    void loadSiteTree().then((t) => live && setTree(t));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  if (tree === undefined) return <LoadingState label="Loading pages" />;
+  const searching = !tree?.length || value === OTHER;
+  return (
+    <>
+      {!!tree?.length && (
+        <div className="ain-field">
+          <label className="ain-field__label" htmlFor={id}>
+            {label}
+          </label>
+          <select
+            id={id}
+            className="ain-field__input"
+            value={value}
+            onChange={(e) => {
+              setValue(e.target.value);
+              onChange(e.target.value && e.target.value !== OTHER ? Number(e.target.value) : pageOfToken(search));
+            }}
+          >
+            <option value="">Choose a page</option>
+            {tree.map((p) => (
+              <option key={p.page} value={String(p.page)}>
+                {"\u00a0\u00a0\u00a0".repeat(p.depth)}
+                {p.title} · {p.address}
+                {p.published ? "" : " (draft)"}
+              </option>
+            ))}
+            <option value={OTHER}>Another page (search)…</option>
+          </select>
+        </div>
+      )}
+      {searching && (
+        <ReferenceField
+          label={tree?.length ? "Search pages" : label}
+          value={search}
+          onChange={(v) => {
+            const next = typeof v === "string" ? v : "";
+            setSearch(next);
+            onChange(pageOfToken(next));
+          }}
+          types={["node"]}
+        />
+      )}
+    </>
   );
 }

@@ -28,6 +28,16 @@ Want to check your version against an advisory yourself? Every release lists wha
   Subscribe before you need it: [`/security/feed.xml`](https://aincient-labs.com/security/feed.xml) carries security releases only, so every entry means *act*.
 </Tip>
 
+## When security fixes ship
+
+Security fixes ship as **patch releases** of the latest release: only the fixes, no new features and no database schema changes. Only the latest release gets them, so updating is how you receive a fix.
+
+- **Weekly window:** Wednesday 16:00 UTC to the end of Thursday (UTC). Most fixes come from Drupal's security advisories on Wednesdays and the PHP and PostgreSQL releases on Thursdays.
+- **Any day:** a fix for an issue that is actively exploited, or rated Highly critical, ships as soon as it is ready.
+- **How a release is made:** every release is built, tested and signed on GitHub, in public, and published only after a maintainer approves it there. One exception keeps fixes moving: a patch that only updates packages to their upstream security releases ships by itself after 24 hours without an answer, if the automatic checks pass.
+
+To report a problem you found, see [the security policy](https://github.com/aincient-labs/atelier-cms/security/policy).
+
 ## Contain
 
 ### 1. Find out if you're affected

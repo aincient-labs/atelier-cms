@@ -116,6 +116,33 @@ final class Redirects {
     if ($redirect === NULL) {
       throw new \InvalidArgumentException('That redirect no longer exists.');
     }
+    ['path' => $path, 'query' => $query, 'langcode' => $langcode, 'target' => $target, 'status' => $status] = $this->check($data, $id);
+    $redirect->setSource($path, $query);
+    $redirect->set('redirect_redirect', ['uri' => $target]);
+    $redirect->setLanguage($langcode);
+    $redirect->setStatusCode($status);
+    $redirect->save();
+    $this->resolveMissing($this->prefix($langcode) . '/' . $path);
+    return $this->item($redirect);
+  }
+
+  /**
+   * Every rule save() applies, without writing (the Redirects agent's
+   * proposals are checked by exactly these, DECISIONS 0560 room:D-05).
+   *
+   * @param array{from?: string, to?: string, page?: int|null, status?: int} $data
+   * @param int|null $id
+   *   The redirect being edited; NULL for a new one.
+   *
+   * @return array{path: string, query: array<string, mixed>, langcode: string, target: string, status: int}
+   *
+   * @throws \InvalidArgumentException with a message the owner can act on.
+   */
+  public function check(array $data, ?int $id = NULL): array {
+    $storage = $this->entityTypeManager->getStorage('redirect');
+    if ($id !== NULL && $storage->load($id) === NULL) {
+      throw new \InvalidArgumentException('That redirect no longer exists.');
+    }
     [$path, $query, $langcode] = $this->parseFrom((string) ($data['from'] ?? ''));
     $target = $this->target((string) ($data['to'] ?? ''), isset($data['page']) ? (int) $data['page'] : NULL, $langcode);
     $status = (int) ($data['status'] ?? 301);
@@ -133,13 +160,22 @@ final class Redirects {
     if ($duplicate && !$query) {
       throw new \InvalidArgumentException(sprintf('/%s already redirects. Edit that redirect instead.', $path));
     }
-    $redirect->setSource($path, $query);
-    $redirect->set('redirect_redirect', ['uri' => $target]);
-    $redirect->setLanguage($langcode);
-    $redirect->setStatusCode($status);
-    $redirect->save();
-    $this->resolveMissing($this->prefix($langcode) . '/' . $path);
-    return $this->item($redirect);
+    return ['path' => $path, 'query' => $query, 'langcode' => $langcode, 'target' => $target, 'status' => $status];
+  }
+
+  /**
+   * A page's title, or NULL when it is gone.
+   */
+  public function pageTitle(int $page): ?string {
+    return $this->entityTypeManager->getStorage('node')->load($page)?->label();
+  }
+
+  /**
+   * One redirect as item() gives it, or NULL when it is gone.
+   */
+  public function get(int $id): ?array {
+    $redirect = $this->entityTypeManager->getStorage('redirect')->load($id);
+    return $redirect !== NULL ? $this->item($redirect) : NULL;
   }
 
   public function delete(int $id): bool {

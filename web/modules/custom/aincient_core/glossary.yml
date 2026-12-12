@@ -118,6 +118,15 @@ terms:
     retired: ['Navigation & Pages studio', 'Globals', 'Globals studio']
     contexts: [console, docs, prompts]
 
+  redirects:
+    name: 'Redirects'
+    kind: room
+    means: 'Old addresses and where they go, the addresses visitors could not find, and a spreadsheet import. Its chat proposes; you apply.'
+    studio: [redirects]
+    agent: [aincient_redirects_agent]
+    docs: /docs/redirects
+    contexts: [console, docs, prompts]
+
   settings:
     name: 'Settings'
     kind: room

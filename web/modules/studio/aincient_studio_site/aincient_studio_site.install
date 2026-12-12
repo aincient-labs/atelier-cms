@@ -1,0 +1,35 @@
+<?php
+
+/**
+ * @file
+ * Update hooks for the Site studios.
+ */
+
+declare(strict_types=1);
+
+use Drupal\user\Entity\Role;
+
+/**
+ * Redirects became a room of its own (DECISIONS 0560, room:D-03): grant its permission.
+ *
+ * Every role that could use Navigation & Pages — which held the Redirects
+ * view until 0.38.0 — may now use the Redirects room. The redirects
+ * themselves are rows in core's store and are not touched. The old view was a
+ * tab, never part of a URL, so no stored link pointed at it.
+ */
+function aincient_studio_site_update_10001(): string {
+  // The permission is derived from the manifest: make sure the new studio id
+  // is discovered before a role is saved with it.
+  \Drupal::service('plugin.manager.aincient.studios')->clearCachedDefinitions();
+  $granted = [];
+  foreach (Role::loadMultiple() as $role) {
+    if ($role->isAdmin() || !$role->hasPermission('use aincient studio globals') || $role->hasPermission('use aincient studio redirects')) {
+      continue;
+    }
+    $role->grantPermission('use aincient studio redirects')->save();
+    $granted[] = $role->label();
+  }
+  return $granted === []
+    ? (string) t('No role needed the Redirects room permission.')
+    : (string) t('Redirects room permission granted to: @roles.', ['@roles' => implode(', ', $granted)]);
+}
