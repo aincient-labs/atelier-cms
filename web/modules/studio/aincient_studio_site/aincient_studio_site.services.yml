@@ -7,16 +7,20 @@ services:
   # `aincient_pages` because the chrome must render with this studio off.
   aincient_studio_site.chrome_preview_applier:
     class: Drupal\aincient_studio_site\ChromePreviewApplier
-    arguments: ['@?aincient_pages.site_structure', '@?language_manager']
+    arguments: ['@?aincient_pages.site_structure', '@?language_manager', '@?aincient_pages.page_ref']
 
   # Manager Instances M4: the console's side of the engine's file protocol —
   # reads the outbox's pairings.json, writes the inbox's revoke.request. Paths
   # from settings.php (atelier_engine_outbox / atelier_engine_inbox).
   # The Redirects agent's proposals, checked by the store's rules without
   # writing (DECISIONS 0560, room:D-05).
+  # The Navigation agent's menu + special-page proposals (0563 m6).
+  aincient_studio_site.navigation_proposer:
+    class: Drupal\aincient_studio_site\Navigation\NavigationProposer
+    arguments: ['@aincient_pages.page_ref', '@entity_type.manager']
   aincient_studio_site.redirects_proposer:
     class: Drupal\aincient_studio_site\Redirects\RedirectsProposer
-    arguments: ['@aincient_pages.redirects']
+    arguments: ['@aincient_pages.redirects', '@aincient_pages.page_ref']
 
   # `drush aincient:redirects-eval` (real model calls; not in phpunit).
   aincient_studio_site.redirects_eval_runner:

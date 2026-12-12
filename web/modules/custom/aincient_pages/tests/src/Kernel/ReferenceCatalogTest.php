@@ -14,6 +14,7 @@ use Drupal\KernelTests\KernelTestBase;
 use Drupal\media\Entity\Media;
 use Drupal\media\Entity\MediaType;
 use Drupal\node\Entity\NodeType;
+use Drupal\Tests\user\Traits\UserCreationTrait;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
@@ -27,9 +28,10 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 final class ReferenceCatalogTest extends KernelTestBase {
 
   use EditorialWorkflowTestTrait;
+  use UserCreationTrait;
 
   protected static $modules = [
-    'system', 'user', 'field', 'text', 'file', 'image', 'media', 'node', 'workflows', 'content_moderation', 'aincient_core', 'atelier', 'aincient_pages',
+    'system', 'user', 'field', 'text', 'file', 'image', 'media', 'node', 'path_alias', 'workflows', 'content_moderation', 'aincient_core', 'atelier', 'aincient_pages',
   ];
 
   private int $mediaId;
@@ -46,6 +48,7 @@ final class ReferenceCatalogTest extends KernelTestBase {
     $this->installEntitySchema('node');
     $this->installEntitySchema('aincient_brand_revision');
     $this->installEntitySchema('content_moderation_state');
+    $this->installEntitySchema('path_alias');
     $this->installSchema('file', ['file_usage']);
     $this->installSchema('node', ['node_access']);
     $this->installConfig(['system', 'field', 'media']);
@@ -254,6 +257,53 @@ final class ReferenceCatalogTest extends KernelTestBase {
     $this->assertNull($this->catalog()->describe('not a token'));
     $this->assertNull($this->catalog()->describe('block:999999'));
     $this->assertNull($this->catalog()->describe(''));
+  }
+
+  /**
+   * The agent's find tool: drafts listed as targets, addresses searchable,
+   * images with alt + size, 10 per type with the rest counted (0563, m1–m2).
+   */
+  public function testFindReferenceLines(): void {
+    $this->setUpCurrentUser([], ['administer aincient pages', 'bypass node access', 'access content', 'view media']);
+    $storage = \Drupal::entityTypeManager()->getStorage('node');
+    $draft = $storage->create(['type' => 'article', 'title' => 'Launch notes', 'status' => 0]);
+    $draft->save();
+    \Drupal::entityTypeManager()->getStorage('path_alias')->create([
+      'path' => '/node/' . $draft->id(),
+      'alias' => '/news/launch',
+      'langcode' => 'en',
+    ])->save();
+    for ($i = 1; $i <= 11; $i++) {
+      $storage->create(['type' => 'article', 'title' => 'Filler ' . $i, 'status' => 1])->save();
+    }
+
+    $all = $this->findReference([]);
+    $this->assertStringContainsString('Pages — put entity:node:<id>', $all);
+    $this->assertStringContainsString('… and 3 more', $all, '13 pages: 10 listed, 3 counted.');
+    $this->assertStringContainsString(sprintf('- media:%d · "Falcon" · alt "A peregrine falcon" · 1×1', $this->mediaId), $all);
+    $this->assertStringContainsString('block:' . $this->blockId, $all);
+    $this->assertStringNotContainsString('entity:user:', $all, 'People only when asked for.');
+
+    $byAddress = $this->findReference(['query' => '/news', 'types' => 'page']);
+    $this->assertStringContainsString(sprintf('- entity:node:%d · "Launch notes" · /news/launch · draft (hidden from visitors until published)', $draft->id()), $byAddress);
+    $this->assertStringNotContainsString('Filler', $byAddress);
+    $this->assertStringNotContainsString('Images', $byAddress, 'types narrows the search.');
+
+    $this->assertStringContainsString('"Falcon"', $this->findReference(['query' => 'peregrine', 'types' => 'image']), 'Images are found by alt text.');
+    $this->assertStringContainsString('entity:user:' . $this->userId, $this->findReference(['types' => 'people']));
+    $this->assertStringStartsWith('Unknown types', $this->findReference(['types' => 'widgets']));
+  }
+
+  /**
+   * @param array<string, string> $context
+   */
+  private function findReference(array $context): string {
+    $tool = $this->container->get('plugin.manager.aincient.capabilities')->createInstance('aincient_pages:find_reference');
+    foreach ($context as $key => $value) {
+      $tool->setContextValue($key, $value);
+    }
+    $tool->execute();
+    return $tool->getReadableOutput();
   }
 
 }

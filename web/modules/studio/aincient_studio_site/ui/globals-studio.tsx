@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { PanelBar, ReferenceField, Tabs, StudioActionsPortal, DraftActions, XIcon, useStudioUI, IconButton, Notice, StudioStatus, LoadingState, useRailInert, useWideLayout } from "@console/kit";
+import { PanelBar, ReferenceField, Tabs, StudioActionsPortal, DraftActions, XIcon, useStudioUI, IconButton, Notice, StudioStatus, LoadingState, useRailInert, useWideLayout, invalidatePageIndex } from "@console/kit";
 import {
   HandsOnMarker,
   apiUrl,
@@ -317,6 +317,8 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`);
+      // The structure may have moved, added or renamed pages: page pickers re-read.
+      invalidatePageIndex();
       const seed = seedChromeDraft(data);
       const working = cloneChromeDraft(seed);
       if (data && "structure" in data) setSiteStructure(data.structure ?? null);

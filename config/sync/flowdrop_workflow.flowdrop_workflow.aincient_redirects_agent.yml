@@ -4,7 +4,7 @@ status: true
 dependencies:
   config:
     - flowdrop_node_type.flowdrop_node_type.aincient_agent_engine
-    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_find_pages
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_find_reference
     - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_propose_redirects
     - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_read_missing_addresses
     - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_read_redirects
@@ -145,8 +145,9 @@ nodes:
             whether an old address already redirects.
           - **read_missing_addresses** — the addresses visitors asked for that were not found, most
             asked first.
-          - **find_pages** — this site's pages by title or address, with the page id. Use it when
-            the owner names a target page in words; never ask them for an id.
+          - **find_reference** — this site's pages by title or address ("query"), each as
+            entity:node:<id> with its address and status. Use it when the owner names a target page
+            in words; never ask them for an id.
           - **propose_redirects** — your ONLY change tool. It writes NOTHING: it puts a draft card in
             the chat listing every change, and the owner applies it with the card's Apply button.
             Never say you "added", "saved" or "changed" a redirect; say it is ready to review and
@@ -154,7 +155,7 @@ nodes:
 
           propose_redirects takes changes_json, an array of changes:
             {"action":"add","from":"/old","to":"/new"}         to an address or full URL
-            {"action":"add","from":"/old","page":12}           to a page by id: follows the page
+            {"action":"add","from":"/old","page":"entity:node:12"}  to a page: follows the page
             {"action":"edit","id":5,"to":"/other"}             send only what changes
             {"action":"delete","id":5}
           status is 301 (moved for good, the default) or 302 (for now). At most 50 changes per call;
@@ -294,16 +295,16 @@ nodes:
       width: 280
       height: 100
   -
-    id: aincient_flows_aincient_capability_find_pages.1
+    id: aincient_flows_aincient_capability_find_reference.1
     position:
       x: 420
       'y': 560
     data:
-      label: 'Capability: Find pages'
+      label: 'Capability: Find reference'
       config:
         nodeType: tool
       metadata:
-        node_type_id: aincient_flows_aincient_capability_find_pages
+        node_type_id: aincient_flows_aincient_capability_find_reference
       extensions:
         ui:
           hideUnconnectedHandles: false
@@ -424,8 +425,8 @@ edges:
       color: var(--fd-edge-tool)
     class: flowdrop--edge--tool
   -
-    id: aincient_flows_aincient_capability_find_pages.1-aincient_flows_aincient_capability_find_pages.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
-    source: aincient_flows_aincient_capability_find_pages.1
+    id: aincient_flows_aincient_capability_find_reference.1-aincient_flows_aincient_capability_find_reference.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_find_reference.1
     target: aincient_agent_engine.1
     data:
       targetNodeType: universalNode
@@ -433,7 +434,7 @@ edges:
       metadata:
         edgeType: tool
         sourcePortDataType: tool
-    sourceHandle: aincient_flows_aincient_capability_find_pages.1-output-tool
+    sourceHandle: aincient_flows_aincient_capability_find_reference.1-output-tool
     targetHandle: aincient_agent_engine.1-input-tool
     style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
     markerEnd:

@@ -53,7 +53,7 @@ final class MediaRepository {
   /**
    * Recent image media, newest first, optionally filtered by a name substring.
    *
-   * @return array<int, array{id:string, token:string, name:string, thumb:string, alt:string}>
+   * @return array<int, array{id:string, token:string, name:string, thumb:string, alt:string, width:int, height:int}>
    */
   public function search(?string $query = NULL, int $limit = 60): array {
     $storage = $this->entityTypeManager->getStorage('media');
@@ -64,7 +64,10 @@ final class MediaRepository {
       ->range(0, $limit);
     $query = $query !== NULL ? trim($query) : '';
     if ($query !== '') {
-      $q->condition('name', '%' . $query . '%', 'LIKE');
+      // Name or alt text: people search by what the picture shows.
+      $q->condition($q->orConditionGroup()
+        ->condition('name', $query, 'CONTAINS')
+        ->condition($this->sourceFieldName() . '.alt', $query, 'CONTAINS'));
     }
     return $this->shape($q->execute());
   }
@@ -72,7 +75,7 @@ final class MediaRepository {
   /**
    * Resolve a single `media:<id>` token (or bare id) to a row, or NULL.
    *
-   * @return array{id:string, token:string, name:string, thumb:string, alt:string}|null
+   * @return array{id:string, token:string, name:string, thumb:string, alt:string, width:int, height:int}|null
    */
   public function resolveToken(string $token): ?array {
     $ref = $this->embed->parse($token);
@@ -110,7 +113,7 @@ final class MediaRepository {
    * library enforces everywhere else. Returns the new row, or throws on a bad
    * upload (caught + reported by the controller).
    *
-   * @return array{id:string, token:string, name:string, thumb:string, alt:string}
+   * @return array{id:string, token:string, name:string, thumb:string, alt:string, width:int, height:int}
    */
   public function createFromUpload(UploadedFile $upload, ?string $alt = NULL): array {
     $file = $this->saveUploadedImage($upload);
@@ -152,7 +155,7 @@ final class MediaRepository {
    *   MADE title and a MADE alt can differ — Law 11). Falls back to $alt, then the
    *   filename, when NULL/blank.
    *
-   * @return array{id:string, token:string, name:string, thumb:string, alt:string}
+   * @return array{id:string, token:string, name:string, thumb:string, alt:string, width:int, height:int}
    */
   public function createFromBytes(string $binary, string $filename, ?string $alt = NULL, ?string $name = NULL): array {
     if ($binary === '') {
@@ -435,7 +438,7 @@ final class MediaRepository {
    *
    * @param array<int|string> $ids
    *
-   * @return array<int, array{id:string, token:string, name:string, thumb:string, alt:string}>
+   * @return array<int, array{id:string, token:string, name:string, thumb:string, alt:string, width:int, height:int}>
    */
   private function shape(array $ids): array {
     $rows = [];
@@ -452,6 +455,8 @@ final class MediaRepository {
         'name' => (string) $media->label(),
         'thumb' => $thumb,
         'alt' => $this->embed->alt($token) ?? '',
+        'width' => (int) ($media->get($this->sourceFieldName())->width ?? 0),
+        'height' => (int) ($media->get($this->sourceFieldName())->height ?? 0),
       ];
     }
     return $rows;

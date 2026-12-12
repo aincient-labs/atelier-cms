@@ -12,18 +12,30 @@ DRUSH="${DRUSH:-/opt/drupal/vendor/bin/drush} --root=${DRUPAL_ROOT}"
 
 fail() { printf '[health] FAIL: %s\n' "$*" >&2; exit 1; }
 
+# Every drush answer is read into a variable before it is searched. Never pipe
+# drush into `grep -q` here: under pipefail, grep stopping at the first match
+# can kill drush with SIGPIPE and fail the pipeline, so a healthy site failed
+# ("module not enabled") and a site with pending updates could pass.
+has() { grep -q "$@" <<<"$answer"; }
+
+# 0. Not while the entrypoint serves the maintenance page: the database belongs
+#    to another version (entrypoint.sh). Never set during converge's own gate.
+[ -e "${AINCIENT_MAINTENANCE_FLAG:-/run/atelier/maintenance}" ] \
+  && fail "maintenance page: this version's code does not match the database (see the converge log)"
+
 # 1. Drupal bootstraps.
-$DRUSH status --field=bootstrap 2>/dev/null | grep -qi 'Successful' \
-  || fail "Drupal does not bootstrap"
+answer="$($DRUSH status --field=bootstrap 2>/dev/null || true)"
+has -i 'Successful' || fail "Drupal does not bootstrap"
 
 # 2. The AIncient modules are enabled.
+answer="$($DRUSH pm:list --status=enabled --field=name 2>/dev/null || true)"
 for m in aincient_core aincient_chat aincient_assistant_ui aincient_pages; do
-  $DRUSH pm:list --status=enabled --field=name 2>/dev/null | grep -qx "$m" \
-    || fail "module not enabled: $m"
+  has -x "$m" || fail "module not enabled: $m"
 done
 
 # 3. No database updates are left pending (i.e. converge finished the job).
-if $DRUSH updatedb:status --format=string 2>/dev/null | grep -q .; then
+answer="$($DRUSH updatedb:status --format=string 2>/dev/null || true)"
+if has .; then
   fail "pending database updates remain after converge"
 fi
 
@@ -140,11 +152,12 @@ fi
 #
 #    Probe by printing a token and grepping it: exit() codes from `drush php:eval`
 #    are not reliable.
-if ! $DRUSH php:eval '
+answer="$($DRUSH php:eval '
   $r = \Drupal::service("aincient_core.model_role_resolver");
   $b = $r->binding($r->defaultRole());
   print !empty($b["provider_id"]) && !empty($b["model_id"]) ? "AI_OK" : "";
-' 2>/dev/null | grep -q AI_OK; then
+' 2>/dev/null || true)"
+if ! has AI_OK; then
   printf '[health] WARN: no AI provider connected yet — chat will not work until you connect a provider in the console (first-run onboarding wizard)\n' >&2
 fi
 

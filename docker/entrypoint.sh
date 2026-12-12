@@ -25,11 +25,47 @@ fix_state_ownership() {
 # and its health check see a writable tree from the start.
 fix_state_ownership
 
-# Converge state to the code in this image. If it fails (and rolls back), the
-# previous database is intact; we still start the server so the operator can
-# inspect the running (pre-upgrade) site rather than getting a dead container.
+# converge.sh's outcome (container-local, written on every path that knows it)
+# and the flag that makes Apache serve the maintenance page instead of Drupal
+# (Dockerfile vhost, healthcheck.sh). Both are decided afresh on every start.
+RESULT_FILE="${AINCIENT_LOCAL_RESULT:-/run/atelier/converge.result}"
+MAINTENANCE_FLAG="${AINCIENT_MAINTENANCE_FLAG:-/run/atelier/maintenance}"
+SAME_VERSION="$(dirname "$RESULT_FILE")/same-version"   # converge.sh note_same_version
+rm -f "$RESULT_FILE" "$MAINTENANCE_FLAG" "$SAME_VERSION"
+
+# True when the database belongs to another version than this image's code, or
+# is half-restored: rolled back to the pre-upgrade snapshot, a restore that did
+# not finish, or a refusal that left an older site's data untouched. Serving
+# Drupal there runs new code on an old schema and lets people write through it
+# (DECISIONS 0562). Any other failure (a database that never answered, a fresh
+# install that failed) keeps the old behaviour: we cannot tell, so we don't guess.
+#
+# A rollback to data this same version converged (a restart whose full converge
+# failed, e.g. with fast restarts off) is this version's own data: served.
+data_belongs_elsewhere() {
+  case "$(cat "$RESULT_FILE" 2>/dev/null)" in
+    rolledback) [ ! -e "$SAME_VERSION" ] ;;
+    restoring|too-old|missing-code|unbootable) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Converge state to the code in this image. The server starts either way: on
+# the maintenance page when the data is not this version's, otherwise on the
+# site as converge left it, for inspection.
 if "${HERE}/converge.sh"; then
   echo "[entrypoint] converge succeeded"
+elif data_belongs_elsewhere; then
+  mkdir -p "$(dirname "$MAINTENANCE_FLAG")"
+  : > "$MAINTENANCE_FLAG"
+  {
+    echo "[entrypoint] converge FAILED ($(cat "$RESULT_FILE")) — serving the maintenance page"
+    echo "[entrypoint]   Your content and settings are as the previous version left them."
+    echo "[entrypoint]   This version's code does not match them, so the site is not served."
+    echo "[entrypoint]   Start the version the site ran before, e.g.:"
+    echo "[entrypoint]       AINCIENT_IMAGE=<the previous image> docker compose up -d"
+    echo "[entrypoint]   Atelier Manager does this by itself after a failed update."
+  } >&2
 else
   echo "[entrypoint] converge FAILED — starting server on the rolled-back state for inspection" >&2
 fi

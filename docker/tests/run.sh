@@ -5,4 +5,4 @@
 #
 set -euo pipefail
 DOCKER_DIR="$(cd "$(dirname "$0")/.." && pwd)"   # the docker/ directory
-exec docker run --rm -v "$DOCKER_DIR:/code" -w /code bats/bats:latest tests/converge.bats tests/healthcheck.bats
+exec docker run --rm -v "$DOCKER_DIR:/code" -w /code bats/bats:latest tests/converge.bats tests/healthcheck.bats tests/entrypoint.bats

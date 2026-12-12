@@ -1,6 +1,7 @@
 import { GlobalsStudio } from "./globals-studio";
 import { GlobalsPreview } from "./globals-preview";
 import { ChromePreviewToolUI } from "./chrome-preview-tool";
+import { NavigationDraftToolUI } from "./navigation-draft-tool";
 import "./styles.css";
 
 /**
@@ -34,4 +35,4 @@ export const Studio = GlobalsStudio;
 /** The centre canvas: the live chrome preview. */
 export const Preview = GlobalsPreview;
 /** The chat widgets this studio's agent renders (`chrome_preview`). */
-export const ToolUIs = [ChromePreviewToolUI];
+export const ToolUIs = [ChromePreviewToolUI, NavigationDraftToolUI];

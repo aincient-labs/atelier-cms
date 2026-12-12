@@ -64,4 +64,5 @@ export * from "./panel-bar";
 export * from "./field-revert";
 export * from "./reference-field";
 export * from "./link-field";
+export * from "./page-index";
 export * from "./data-table";

@@ -29,7 +29,7 @@ import { focusStudioField, ensureStudio, consoleNav } from "@console/sdk";
 
 export type LogoHandoffPayload = {
   /** Which brand image the operator wanted to place. */
-  asset?: "logo" | "favicon";
+  asset?: "logo" | "logo_dark" | "favicon";
   __historical?: boolean;
 };
 
@@ -37,9 +37,10 @@ export type LogoHandoffPayload = {
 const IDENTITY_STUDIO = "design_system" as const;
 
 export function LogoHandoff(payload: LogoHandoffPayload) {
-  const asset = payload.asset === "favicon" ? "favicon" : "logo";
-  const fieldKey = asset === "favicon" ? "identity.favicon" : "identity.logo";
-  const label = asset === "favicon" ? "Favicon" : "Logo";
+  const asset = payload.asset === "favicon" || payload.asset === "logo_dark" ? payload.asset : "logo";
+  const fieldKey = `identity.${asset}`;
+  const label = { logo: "Logo", logo_dark: "Logo for dark backgrounds", favicon: "Favicon" }[asset];
+  const noun = { logo: "logo", logo_dark: "logo for dark backgrounds", favicon: "favicon" }[asset];
 
   const open = () => {
     // In-place hop that keeps this conversation (the studio-side change is the
@@ -60,7 +61,7 @@ export function LogoHandoff(payload: LogoHandoffPayload) {
           <ImageIcon />
         </span>
         <div className="ain-design-system-logohandoff__heading">
-          <span className="ain-design-system-logohandoff__title">Set your {asset} in Identity</span>
+          <span className="ain-design-system-logohandoff__title">Set your {noun} in Identity</span>
           <span className="ain-design-system-logohandoff__sub">
             Images can&rsquo;t be placed from chat — open the {label} field and drop the file in.
           </span>

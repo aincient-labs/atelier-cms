@@ -7,6 +7,29 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.39.0] — 2026-12-12
+
+**Pick images, pages and links faster, and let the assistant draft your navigation.**
+- Every image, page and block field is now one compact row with a thumbnail. Click it to
+  choose: images open in a large grid, pages and blocks in a small list. Its **⋯** menu
+  replaces, edits or removes the choice.
+- Links have one **Link to…** box. Type part of a page's title or address and choose it, or
+  type an address such as `/about`, `#faq` or `https://…`; the box says which one it is.
+- Draft pages can now be picked as link targets and special pages, marked **Draft**, with a
+  note that visitors won't see the link until the page is published.
+- In **Navigation & Pages**, ask the assistant to add, rename or remove menu links, or to set
+  the front, not-found and access-denied pages. It shows the changes on a card; nothing changes
+  until you **Apply** them and **Publish**.
+- The assistant finds the image or page you describe more reliably, and links to pages however
+  you name them (title, address or link).
+- Choosing an image, such as the site logo, no longer takes minutes to show the library.
+- If an update can't finish, the site now shows a short "Back soon" page instead of running the
+  new version on data it didn't update. Atelier Manager, or the console's one-click update, puts
+  the previous version back; the one-click update now does so reliably on Docker's containerd
+  image store too.
+
+To update, run `atelier app update`.
+
 ## [0.38.1] — 2026-12-12
 
 **Updates no longer fail on a site whose front page isn't published yet.**

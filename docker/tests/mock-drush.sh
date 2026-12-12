@@ -23,6 +23,7 @@
 #                         (e.g. cache_file_parsing → the bin's table is absent)
 #   MOCK_STALE_COLLATION  databases whose collation version changed (space-separated
 #                         names; unset = none) — what refresh_collation_versions reads
+#   MOCK_RESTORE_FAIL=1   sql:cli fails (the snapshot restore itself dies)
 #   MOCK_PM_INSTALL_FAIL  the one module machine name whose pm:install fails
 #                         (a bad pack; everything else enables fine)
 #
@@ -126,6 +127,6 @@ case "$*" in
   "config:import"*)                 exit "${MOCK_CIM_FAIL:-0}" ;;
   "cache:rebuild"*)                 exit 0 ;;
   "sql:drop"*)                      exit 0 ;;
-  "sql:cli"*)                       cat >/dev/null 2>&1 || true ; exit 0 ;;
+  "sql:cli"*)                       cat >/dev/null 2>&1 || true ; [ "${MOCK_RESTORE_FAIL:-0}" = 1 ] && exit 1; exit 0 ;;
   *)                                exit 0 ;;
 esac

@@ -287,18 +287,26 @@ console "Upgrade" / chat command   →  writes /shared/upgrade.request
 updater sidecar sees the flag      →  records the running image digest
                                    →  docker compose up -d --pull always app
 app restarts on the new image      →  entrypoint runs converge.sh
-converge reports its outcome       →  writes /shared/converge.result (ok|rolledback)
+converge reports its outcome       →  writes /shared/converge.result (ok|rolledback|…)
 updater reads the result           →  ok: status=done
-                                   →  rolledback: RE-PIN app to the previous digest,
-                                                  status=failed
+                                   →  restoring: status=failed, no re-pin (the
+                                                  restore did not finish)
+                                   →  anything else: RE-PIN app to the previous
+                                                  image (kept as atelier-keep/
+                                                  <project>:previous; pulled by
+                                                  digest if gone), status=failed
 ```
 
 The sidecar can't trust container-start alone: the app entrypoint starts the
-webserver **even when converge rolls back** (so the operator can inspect the
-rolled-back site). So the updater reads `converge.result` to tell a healthy
-upgrade from a rolled-back one, and on rollback it re-pins the app to the image
-digest it was running before the pull — DB *and* code return to the last-known
-good state, not just the DB.
+webserver even when converge fails. After a rollback (or a refusal, or an
+unfinished restore) it serves only a static **maintenance page** (HTTP 503, no
+PHP; frozen snapshot and static files still served), because the database is
+the previous version's, not this image's (DECISIONS 0562). The outcome is also
+written to `/run/atelier/converge.result` inside the container, which is how the
+entrypoint decides without `/shared`. So the updater reads `converge.result` to
+tell a healthy upgrade from a rolled-back one, and on rollback it re-pins the
+app to the image it was running before the pull — DB *and* code return to the
+last-known good state, not just the DB.
 
 On-brand: the trigger can be a console action — *"update AIncient to the latest
 version"* — with `updatedb` progress and the health result streamed back as chat.

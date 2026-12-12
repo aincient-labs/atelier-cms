@@ -78,7 +78,7 @@ boot() {
   "${COMPOSE[@]}" up -d --force-recreate app >/dev/null 2>&1
   for i in $(seq 1 100); do
     result="$("${COMPOSE[@]}" exec -T app sh -c 'cat /shared/converge.result 2>/dev/null' 2>/dev/null | tr -d '[:space:]')"
-    [ -n "$result" ] && break
+    case "$result" in ''|restoring) ;; *) break ;; esac
     sleep 3
   done
   echo "   converge.result = ${result:-<none>}" >&2

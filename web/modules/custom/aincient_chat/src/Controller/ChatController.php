@@ -467,20 +467,40 @@ final class ChatController extends ControllerBase {
       }
     }
 
+    // Menus and special pages, each link with its target, so propose_navigation
+    // can name links by their text and pages by token (0563 m6).
+    $pageRef = \Drupal::hasService('aincient_pages.page_ref') ? \Drupal::service('aincient_pages.page_ref') : NULL;
+    $target = static function (string $url) use ($pageRef): string {
+      $nid = $pageRef !== NULL && preg_match('/^(entity:node[:\/]\d+|\/\S*)$/', $url) ? $pageRef->nid($url) : NULL;
+      return $nid !== NULL ? $pageRef->describe($nid) : $url;
+    };
     $menus = $chromeContext['menus'] ?? NULL;
     if (is_array($menus)) {
-      foreach (['main', 'footer'] as $menu) {
-        $links = is_array($menus[$menu] ?? NULL) ? $menus[$menu] : [];
-        $titles = [];
-        foreach ($links as $link) {
-          $title = is_array($link) ? trim((string) ($link['title'] ?? '')) : '';
-          if ($title !== '') {
-            $titles[] = $title;
+      $walkLinks = static function (array $links, int $depth) use (&$walkLinks, &$lines, $target): void {
+        foreach (array_slice($links, 0, 60) as $link) {
+          $title = is_array($link) ? trim(str_replace(["\n", '"'], [' ', "'"], (string) ($link['title'] ?? ''))) : '';
+          if ($title === '') {
+            continue;
+          }
+          $url = trim((string) ($link['url'] ?? ''));
+          $lines[] = str_repeat('  ', $depth + 1) . '- "' . $title . '"' . ($url !== '' ? ' → ' . $target($url) : '')
+            . (($link['enabled'] ?? TRUE) === FALSE ? ' (hidden)' : '');
+          if ($depth < 2 && is_array($link['children'] ?? NULL)) {
+            $walkLinks($link['children'], $depth + 1);
           }
         }
-        if ($titles !== []) {
-          $lines[] = '- menu.' . $menu . ' (read-only) = ' . implode(', ', $titles);
-        }
+      };
+      foreach (['main' => 'header', 'footer' => 'footer'] as $menu => $label) {
+        $links = is_array($menus[$menu] ?? NULL) ? $menus[$menu] : [];
+        $lines[] = '- menu.' . $menu . ' (' . $label . ')' . ($links === [] ? ': empty' : ':');
+        $walkLinks($links, 0);
+      }
+    }
+    $site = $chromeContext['identity']['site'] ?? NULL;
+    if (is_array($site)) {
+      foreach (['front' => 'front page', 'page_404' => 'not-found page', 'page_403' => 'access-denied page'] as $key => $label) {
+        $value = trim((string) ($site[$key] ?? ''));
+        $lines[] = '- special.' . $key . ' (' . $label . ') = ' . ($value === '' ? '(not set)' : $target($value));
       }
     }
 
@@ -499,11 +519,11 @@ final class ChatController extends ControllerBase {
       };
       $walk($tree, 0);
       $nodes = \Drupal::entityTypeManager()->getStorage('node')->loadMultiple(array_column($flat, 0));
-      $lines[] = '- structure (page id, title, typed segment; indent = child of the line above):';
+      $lines[] = '- structure (page, title, typed segment; indent = child of the line above):';
       foreach ($flat as [$page, $depth, $segments]) {
         $title = isset($nodes[$page]) ? (string) $nodes[$page]->label() : '(missing page)';
         $typed = array_filter(array_map('strval', $segments), static fn(string $v): bool => $v !== '');
-        $lines[] = str_repeat('  ', $depth + 1) . '- page ' . $page . ' "' . str_replace(["\n", '"'], [' ', "'"], $title) . '"'
+        $lines[] = str_repeat('  ', $depth + 1) . '- entity:node:' . $page . ' "' . str_replace(["\n", '"'], [' ', "'"], $title) . '"'
           . ($typed ? ' segment=' . implode(',', array_map(static fn($l, $v) => $l . ':' . $v, array_keys($typed), $typed)) : '');
       }
     }
@@ -568,7 +588,7 @@ final class ChatController extends ControllerBase {
 
   /**
    * Flatten a {@see \Drupal\aincient_pages\SiteChrome::nav()} tree into readable
-   * `- Label → /url` lines, indented by nesting depth.
+   * `- Label → /url (entity:node:N)` lines, indented by nesting depth.
    *
    * @param array<mixed> $links
    *   The nested [{label, url, below}] link tree.
@@ -589,7 +609,13 @@ final class ChatController extends ControllerBase {
         continue;
       }
       $url = trim((string) ($link['url'] ?? ''));
-      $out[] = str_repeat('  ', $depth + 1) . '- ' . $label . ($url !== '' ? ' → ' . $url : '');
+      // A page link also carries its token, the form a link prop stores (0563 m5).
+      $page = '';
+      if (str_starts_with($url, '/') && \Drupal::hasService('aincient_pages.page_ref')) {
+        $nid = \Drupal::service('aincient_pages.page_ref')->nid(parse_url($url, PHP_URL_PATH) ?: $url);
+        $page = $nid !== NULL ? ' (entity:node:' . $nid . ')' : '';
+      }
+      $out[] = str_repeat('  ', $depth + 1) . '- ' . $label . ($url !== '' ? ' → ' . $url . $page : '');
       $below = is_array($link['below'] ?? NULL) ? $link['below'] : [];
       if ($below !== []) {
         $out = array_merge($out, $this->renderNavLinks($below, $depth + 1));

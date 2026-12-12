@@ -13,7 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { RedirectsView, pageOfToken, relativeTime, targetFields, type Redirect } from "./redirects-view";
-import { resetSiteTree } from "./room-links";
+import { clearPageIndex } from "@console/kit";
 
 const redirect = (id: number, over: Partial<Redirect> = {}): Redirect => ({
   id,
@@ -40,7 +40,7 @@ beforeEach(() => {
     "GET /redirects/missing": () => ({ json: { items: [] } }),
   };
   calls = [];
-  resetSiteTree();
+  clearPageIndex();
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -98,7 +98,7 @@ describe("RedirectsView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add redirect" }));
     const form = screen.getByRole("form", { name: "Add redirect" });
     fireEvent.change(within(form).getByLabelText("Old address"), { target: { value: " /old-offer " } });
-    fireEvent.change(within(form).getByRole("textbox", { name: "New address or page (URL)" }), { target: { value: "/offers" } });
+    fireEvent.change(within(form).getByRole("combobox", { name: "New address or page: link to" }), { target: { value: "/offers" } });
     fireEvent.change(within(form).getByLabelText("Status"), { target: { value: "302" } });
     fireEvent.click(within(form).getByRole("button", { name: "Add redirect" }));
 
@@ -149,8 +149,11 @@ describe("RedirectsView", () => {
     expect(row.textContent).toContain("3 days ago");
 
     fireEvent.click(within(row).getByRole("button", { name: "Send to a page" }));
-    // No site tree for this person (the manifest answers 404): the page search alone.
-    fireEvent.change(await within(row).findByPlaceholderText(/paste a token/), { target: { value: "entity:node:5" } });
+    // No page index for this person (it answers 404): the picker falls back to
+    // the search, where a pasted token is offered as-is.
+    fireEvent.click(within(row).getByRole("button", { name: /Page for \/old-contact: Choose a page/ }));
+    fireEvent.change(await screen.findByLabelText("Search"), { target: { value: "entity:node:5" } });
+    fireEvent.click(await screen.findByRole("button", { name: /Use entity:node:5/ }));
     fireEvent.click(within(row).getByRole("button", { name: "Send here" }));
 
     await waitFor(() => expect(missing.querySelector('[data-path="/old-contact"]')).toBeNull());
@@ -158,47 +161,31 @@ describe("RedirectsView", () => {
     expect(missing.querySelector('[data-path="/wp-login"]')).not.toBeNull();
   });
 
-  it("picks the page for a missing address from the site tree, in order and indented", async () => {
+  it("picks the page for a missing address from the page index, in structure order", async () => {
     routes["GET /redirects/missing"] = () => ({ json: { items: [{ path: "/team-2019", langcode: "en", count: 2, last_seen: Date.now() / 1000 }] } });
-    routes["GET /chrome/manifest"] = () => ({
+    routes["GET /reference/pages"] = () => ({
       json: {
-        structure: {
-          nested: true,
-          langcode: "en",
-          tree: [
-            { page: 3, title: "About", address: "/about", published: true, children: [{ page: 4, title: "Team", address: "/about/team", published: false, children: [] }] },
-            { page: 5, title: "Contact", address: "/contact", published: true, children: [] },
-          ],
-        },
+        pages: [
+          { page: 3, token: "entity:node:3", title: "About", address: "/about", published: true, parents: [] },
+          { page: 4, token: "entity:node:4", title: "Team", address: "/about/team", published: false, parents: ["About"] },
+          { page: 5, token: "entity:node:5", title: "Contact", address: "/contact", published: true, parents: [] },
+        ],
       },
     });
+    routes["GET /reference/resolve"] = () => ({ json: { item: null } });
     routes["POST /redirects/missing"] = (body) => ({ json: redirect(13, { from: (body as { path: string }).path, page: 4 }) });
     render(<RedirectsView />);
     const missing = await screen.findByRole("list", { name: "Addresses visitors could not find" });
     const row = (await within(missing).findByText("/team-2019")).closest("li") as HTMLElement;
     fireEvent.click(within(row).getByRole("button", { name: "Send to a page" }));
-
-    const select = (await within(row).findByLabelText("Page for /team-2019")) as HTMLSelectElement;
-    expect([...select.options].map((o) => o.textContent)).toEqual([
-      "Choose a page",
-      "About · /about",
-      "\u00a0\u00a0\u00a0Team · /about/team (draft)",
-      "Contact · /contact",
-      "Another page (search)…",
-    ]);
-    expect(within(row).queryByPlaceholderText(/paste a token/)).toBeNull();
     expect((within(row).getByRole("button", { name: "Send here" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(select, { target: { value: "4" } });
+
+    fireEvent.click(within(row).getByRole("button", { name: /Page for \/team-2019: Choose a page/ }));
+    await screen.findByText("Contact");
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["About/about", "TeamDraft/about/team", "Contact/contact"]);
+    fireEvent.click(screen.getByRole("option", { name: /Team/ }));
     fireEvent.click(within(row).getByRole("button", { name: "Send here" }));
     await waitFor(() => expect(calls.find((c) => c.key === "POST /redirects/missing")?.body).toEqual({ path: "/team-2019", page: 4 }));
-
-    // "Another page" opens the search.
-    cleanup();
-    render(<RedirectsView />);
-    const again = (await screen.findByText("/team-2019")).closest("li") as HTMLElement;
-    fireEvent.click(within(again).getByRole("button", { name: "Send to a page" }));
-    fireEvent.change(await within(again).findByLabelText("Page for /team-2019"), { target: { value: "other" } });
-    expect(within(again).getByPlaceholderText(/paste a token/)).toBeTruthy();
   });
 
   it("reads the missing addresses again after an import, which clears the imported ones", async () => {

@@ -297,8 +297,9 @@ nodes:
           {% endif %}
           {% if site_nav is defined and site_nav %}
           SITE NAVIGATION — the header/footer links that already exist. When a page needs
-          a CTA or a cross-link, link to one of these REAL urls rather than inventing a
-          path or asking the user; and don't recreate a page the nav already points to:
+          a CTA or a cross-link, link to one of these REAL pages (use the entity:node:N token
+          when one is shown) rather than inventing a path or asking the user; and don't
+          recreate a page the nav already points to:
           {{ site_nav }}
           {% endif %}
           Call ONE tool at a time. When a tool result contains a `__widget__` field, reply

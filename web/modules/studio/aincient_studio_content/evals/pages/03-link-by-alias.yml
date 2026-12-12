@@ -1,0 +1,13 @@
+# The person gives the address, not the page: the typed alias must land as
+# the page's token (PageRef + normalizeLinks, 0563 m5), so it follows renames.
+name: link-by-alias
+ask: 'Make the second button go to /eval-reach-us.'
+seed:
+  pages:
+    - { title: 'Eval contact', alias: /eval-reach-us }
+section:
+  component: hero
+  props: { heading: 'Talk to us', cta_label: 'Start', secondary_label: 'Get in touch' }
+expect:
+  props:
+    secondary_url: '{page:Eval contact}'

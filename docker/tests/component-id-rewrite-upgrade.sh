@@ -44,7 +44,8 @@ await_converge() {
   local r=''
   for _ in $(seq 1 120); do
     r=$("${COMPOSE[@]}" exec -T app sh -c 'cat /shared/converge.result 2>/dev/null' || true)
-    [ -n "$r" ] && break
+    # `restoring` passes (converge is restoring its snapshot); wait for what follows.
+    case "$r" in ''|restoring) ;; *) break ;; esac
     sleep 5
   done
   printf '%s' "${r:-}"

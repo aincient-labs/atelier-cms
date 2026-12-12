@@ -6,6 +6,7 @@ namespace Drupal\Tests\aincient_studio_site\Kernel;
 
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\node\Entity\Node;
+use Drupal\path_alias\Entity\PathAlias;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
@@ -63,6 +64,40 @@ final class StructurePlacementPreviewTest extends KernelTestBase {
     $this->assertSame('', (string) $link->get('parent')->value);
 
     $this->assertArrayHasKey('error', $applier->apply(['structure_json' => '{"page":1}']));
+  }
+
+  /**
+   * A page in any spelling is the same page (0563 m5).
+   */
+  public function testPlacementsTakeAnyPageSpelling(): void {
+    $this->installEntitySchema('user');
+    $this->installEntitySchema('node');
+    $this->installEntitySchema('path_alias');
+    $this->installEntitySchema('redirect');
+    $this->installEntitySchema('menu_link_content');
+    $this->installSchema('node', ['node_access']);
+    $this->installConfig(['system', 'pathauto']);
+    $this->config('redirect.settings')->setData(['auto_redirect' => TRUE, 'default_status_code' => 301])->save();
+    $ids = [];
+    foreach (['Services', 'Web design', 'Team'] as $title) {
+      $node = Node::create(['type' => 'aincient_page', 'title' => $title, 'status' => 1]);
+      $node->save();
+      $ids[$title] = (int) $node->id();
+    }
+    PathAlias::create(['path' => '/node/' . $ids['Services'], 'alias' => '/our-services', 'langcode' => 'en'])->save();
+    $applier = $this->container->get('aincient_studio_site.chrome_preview_applier');
+
+    $envelope = $applier->apply(['structure_json' => json_encode([
+      ['page' => 'entity:node:' . $ids['Web design'], 'parent' => '/our-services'],
+      ['page' => '/node/' . $ids['Team'], 'parent' => '0', 'after' => 'entity:node/' . $ids['Services']],
+      ['page' => '/no-such-page', 'parent' => 0],
+    ])]);
+
+    $this->assertSame([
+      ['page' => $ids['Web design'], 'parent' => $ids['Services']],
+      ['page' => $ids['Team'], 'parent' => 0, 'after' => $ids['Services']],
+    ], $envelope['payload']['structure']['placements']);
+    $this->assertCount(1, $envelope['payload']['rejected']);
   }
 
 }

@@ -1,0 +1,16 @@
+# The study's first ask (0563): an image named by what it shows, not by id.
+# Both file names are meaningless; only the alt text tells the red kayak on ice
+# from the near miss (a kayak, wrong colour and season). The subject must not
+# exist in the site's own library, or a real image is a fair answer.
+name: image-by-description
+ask: 'Use the photo of the red kayak on the frozen lake in the hero.'
+seed:
+  media:
+    - { name: 'Eval IMG_2041', alt: 'A red kayak resting on a frozen lake under snow' }
+    - { name: 'Eval IMG_2042', alt: 'A yellow kayak on a summer river' }
+section:
+  component: hero
+  props: { heading: 'Winter paddling', cta_label: 'Book a tour' }
+expect:
+  props:
+    image: '{media:Eval IMG_2041}'

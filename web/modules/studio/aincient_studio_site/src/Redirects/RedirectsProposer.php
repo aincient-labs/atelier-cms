@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_studio_site\Redirects;
 
+use Drupal\aincient_pages\PageRef;
 use Drupal\aincient_pages\Redirects;
 
 /**
@@ -22,7 +23,10 @@ final class RedirectsProposer {
   /** At most this many changes per proposal (a card a person can read). */
   public const MAX = 50;
 
-  public function __construct(private readonly Redirects $redirects) {}
+  public function __construct(
+    private readonly Redirects $redirects,
+    private readonly ?PageRef $pageRef = NULL,
+  ) {}
 
   /**
    * @return array{__widget__: string, payload: array<string, mixed>, summary: string}|array{error: string}
@@ -63,7 +67,12 @@ final class RedirectsProposer {
     $action = (string) ($change['action'] ?? '');
     $id = isset($change['id']) && is_numeric($change['id']) ? (int) $change['id'] : NULL;
     $status = isset($change['status']) && is_numeric($change['status']) ? (int) $change['status'] : NULL;
-    $page = isset($change['page']) && is_numeric($change['page']) && (int) $change['page'] > 0 ? (int) $change['page'] : NULL;
+    // A page target in any spelling: id, `entity:node:<id>` (find_reference),
+    // `/node/<id>` or its address (0563 m5).
+    $pageRaw = $change['page'] ?? NULL;
+    $page = is_int($pageRaw) || is_string($pageRaw)
+      ? ($this->pageRef?->nid($pageRaw) ?? PageRef::parse($pageRaw))
+      : NULL;
     $to = isset($change['to']) && is_string($change['to']) ? trim($change['to']) : NULL;
     $from = isset($change['from']) && is_string($change['from']) ? trim($change['from']) : NULL;
 

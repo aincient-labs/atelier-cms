@@ -14,6 +14,7 @@ import {
   PlusIcon,
   RAIL_SHEET_QUERY,
   useMediaQuery,
+  invalidatePageIndex,
 } from "@console/kit";
 import {
   apiUrl,
@@ -753,6 +754,7 @@ function AddPageForm({
     setError(null);
     try {
       const res = await post<AddedPage>(ADD_URL, { title: t, parent });
+      invalidatePageIndex();
       onAdded(res, t);
     } catch (err) {
       setError(`Couldn’t add the page: ${err instanceof Error ? err.message : err}`);

@@ -80,9 +80,36 @@ recovery_hint() {
 # otherwise (e.g. the slim curl topology). Anything that is not `ok` makes the
 # updater sidecar re-pin the previous image, which is the correct response to
 # every refusal here.
+#
+# Always also written to a container-local file, which the entrypoint reads to
+# decide whether this image may serve the site (Manager sites mount no /shared).
+LOCAL_RESULT="${AINCIENT_LOCAL_RESULT:-/run/atelier/converge.result}"
+#
+# Each write is a rename, so a reader (the updater polls the shared file) never
+# sees a created-but-empty file. `restoring` is a passing state: readers wait
+# for what follows it, unless converge is over (entrypoint.sh, updater.sh).
 write_result() {
+  mkdir -p "$(dirname "$LOCAL_RESULT")" 2>/dev/null || true
+  write_atomically "$LOCAL_RESULT" "$1"
   [ -d "$SHARED_DIR" ] || return 0
-  printf '%s' "$1" > "${SHARED_DIR}/converge.result" 2>/dev/null || true
+  write_atomically "${SHARED_DIR}/converge.result" "$1"
+}
+write_atomically() {
+  printf '%s' "$2" > "$1.tmp" 2>/dev/null && mv -f "$1.tmp" "$1" 2>/dev/null || true
+}
+
+# Noted (container-locally, beside the result) when the database was last
+# converged by this very version: a failed full converge then rolls back to data
+# that is this version's own, and entrypoint.sh serves it rather than the
+# maintenance page. Only a release stamp counts; `dev` and unstamped builds
+# cannot tell, so they never note it.
+note_same_version() {
+  local site stamp="${ATELIER_VERSION:-}"
+  case "$stamp" in ''|dev) return 0 ;; esac
+  site="$(recorded_version)"
+  [ "$site" = "$stamp" ] || return 0
+  mkdir -p "$(dirname "$LOCAL_RESULT")" 2>/dev/null || true
+  : > "$(dirname "$LOCAL_RESULT")/same-version" 2>/dev/null || true
 }
 
 # --- Helpers ----------------------------------------------------------------
@@ -97,7 +124,11 @@ db_ready() { $DRUSH sql:query 'SELECT 1;' >/dev/null 2>&1; }
 # A populated database whose code is missing answers false here. Never branch to
 # anything destructive on this predicate — use database_state().
 site_installed() {
-  $DRUSH status --field=bootstrap 2>/dev/null | grep -qi 'Successful'
+  # Read whole, then searched: `drush … | grep -q` under pipefail can fail on a
+  # SIGPIPE when grep stops early, and this answer picks the branch.
+  local answer
+  answer="$($DRUSH status --field=bootstrap 2>/dev/null || true)"
+  grep -qi 'Successful' <<<"$answer"
 }
 
 # --- Is there data here? ------------------------------------------------------
@@ -582,6 +613,7 @@ upgrade() {
   # image missing code the state depends on — is asked by main() before the branch
   # is even chosen, because a site in that condition cannot reach this function.
   check_upgrade_floor
+  note_same_version
   take_snapshot
 
   # From here, any failure rolls the database back to the snapshot AND records
@@ -589,7 +621,9 @@ upgrade() {
   # (which now includes a front-door render, see healthcheck.sh) runs under this
   # trap too, so an upgrade that leaves the site serving a 404 rolls back and
   # reports failure instead of being declared healthy.
-  trap 'log "upgrade failed — the converged site is not healthy"; restore_snapshot; write_result rolledback; recovery_hint; die "rolled back to pre-upgrade snapshot"' ERR
+  # `restoring` goes down first: a restore that dies leaves it, so nothing reads a
+  # half-restored database as either version's (entrypoint.sh, updater.sh).
+  trap 'log "upgrade failed — the converged site is not healthy"; write_result restoring; restore_snapshot; write_result rolledback; recovery_hint; die "rolled back to pre-upgrade snapshot"' ERR
 
   # Drop the caches that pin extension FILE PATHS before anything bootstraps.
   #

@@ -217,6 +217,19 @@ aincient_pages.reference_search:
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie', 'basic_auth']
 
+# Every page once, in structure order, drafts included: the index every page
+# picker filters in the browser (0563 m7).
+aincient_pages.reference_pages:
+  path: '/atelier/reference/pages'
+  defaults:
+    _controller: '\Drupal\aincient_pages\Controller\ReferenceController::pages'
+  methods: [GET]
+  requirements:
+    _permission: 'use aincient studio content'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie', 'basic_auth']
+
 # Resolve one stored token to a descriptor for the in-field preview (?token=…).
 aincient_pages.reference_resolve:
   path: '/atelier/reference/resolve'

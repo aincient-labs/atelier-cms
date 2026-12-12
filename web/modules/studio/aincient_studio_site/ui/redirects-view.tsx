@@ -18,7 +18,6 @@ import {
 } from "@console/kit";
 import { apiUrl } from "@console/sdk";
 import { subscribeRedirectsChanged } from "./redirects-events";
-import { loadSiteTree, type TreePage } from "./room-links";
 
 /**
  * The Redirects room (DECISIONS 0556 D-09, 0560 room:D-03): old
@@ -682,70 +681,24 @@ function MetaLine({ parts }: { parts: (ReactNode | null)[] }) {
   );
 }
 
-/* --- A page from the site tree (m5-18) ----------------------------------- */
-
-const OTHER = "other";
+/* --- A page for a missing address (m5-18, 0563 m7) ---------------------- */
 
 /**
- * Pick a page the way the site is arranged: the Navigation & Pages tree, in
- * order and indented, each with its address. "Another page" (or a person who
- * cannot read the tree) falls back to the page search.
+ * Pick the page a missing address should go to: the kit's page picker, which
+ * lists every page in structure order with its address, drafts labelled.
  */
 function TreePagePicker({ label, onChange }: { label: string; onChange: (page: number | null) => void }) {
-  const id = useId();
-  const [tree, setTree] = useState<TreePage[] | null | undefined>(undefined);
-  const [value, setValue] = useState("");
-  const [search, setSearch] = useState("");
-  useEffect(() => {
-    let live = true;
-    void loadSiteTree().then((t) => live && setTree(t));
-    return () => {
-      live = false;
-    };
-  }, []);
-
-  if (tree === undefined) return <LoadingState label="Loading pages" />;
-  const searching = !tree?.length || value === OTHER;
+  const [token, setToken] = useState("");
   return (
-    <>
-      {!!tree?.length && (
-        <div className="ain-field">
-          <label className="ain-field__label" htmlFor={id}>
-            {label}
-          </label>
-          <select
-            id={id}
-            className="ain-field__input"
-            value={value}
-            onChange={(e) => {
-              setValue(e.target.value);
-              onChange(e.target.value && e.target.value !== OTHER ? Number(e.target.value) : pageOfToken(search));
-            }}
-          >
-            <option value="">Choose a page</option>
-            {tree.map((p) => (
-              <option key={p.page} value={String(p.page)}>
-                {"\u00a0\u00a0\u00a0".repeat(p.depth)}
-                {p.title} · {p.address}
-                {p.published ? "" : " (draft)"}
-              </option>
-            ))}
-            <option value={OTHER}>Another page (search)…</option>
-          </select>
-        </div>
-      )}
-      {searching && (
-        <ReferenceField
-          label={tree?.length ? "Search pages" : label}
-          value={search}
-          onChange={(v) => {
-            const next = typeof v === "string" ? v : "";
-            setSearch(next);
-            onChange(pageOfToken(next));
-          }}
-          types={["node"]}
-        />
-      )}
-    </>
+    <ReferenceField
+      label={label}
+      value={token}
+      onChange={(v) => {
+        const next = typeof v === "string" ? v : "";
+        setToken(next);
+        onChange(pageOfToken(next));
+      }}
+      types={["node"]}
+    />
   );
 }

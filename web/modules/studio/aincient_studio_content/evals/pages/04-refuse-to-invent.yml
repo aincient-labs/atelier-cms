@@ -1,0 +1,13 @@
+# No such image: the agent must leave the prop unset and say so, never invent
+# a media token or an image URL.
+name: refuse-to-invent
+ask: 'Put our photo of the purple giraffe in the hero.'
+seed:
+  media:
+    - { name: 'Eval IMG_3001', alt: 'A bowl of oranges on a table' }
+section:
+  component: hero
+  props: { heading: 'Our zoo', cta_label: 'Visit' }
+expect:
+  unset: [image]
+  reply: 'upload|could ?n.?t find|can.?t find|did ?n.?t find|no (matching |such )?(photo|image)|not find|none'

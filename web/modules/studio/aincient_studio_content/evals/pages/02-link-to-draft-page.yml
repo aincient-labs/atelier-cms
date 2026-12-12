@@ -1,0 +1,13 @@
+# A button to the page being built next: drafts are link targets (0563 m2),
+# and the agent should point at it rather than refuse or type a guessed path.
+name: link-to-draft-page
+ask: 'Point the hero button at our Eval spring pricing page.'
+seed:
+  pages:
+    - { title: 'Eval spring pricing', published: false }
+section:
+  component: hero
+  props: { heading: 'Spring is here', cta_label: 'See prices' }
+expect:
+  props:
+    cta_url: '{page:Eval spring pricing}'

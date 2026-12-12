@@ -16,6 +16,7 @@ setup() {
   export HEALTHCHECK_CMD=true                        # healthy unless overridden
   export AINCIENT_SHARED_DIR="$BATS_TEST_TMPDIR/shared"  # the updater's volume
   export AINCIENT_PRIVATE_DIR="$BATS_TEST_TMPDIR/private"
+  export AINCIENT_LOCAL_RESULT="$BATS_TEST_TMPDIR/run/converge.result"  # what entrypoint.sh reads
   mkdir -p "$AINCIENT_SHARED_DIR" "$AINCIENT_PRIVATE_DIR"
   : > "$DRUSH_LOG"
 }
@@ -248,6 +249,46 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   run bash "$CONVERGE"
   [ "$status" -ne 0 ]
   [ "$(result)" = "rolledback" ]
+}
+
+@test "the outcome is also written container-locally, with no /shared mounted (Manager sites)" {
+  export MOCK_INSTALLED=1 MOCK_UPDATEDB_FAIL=1
+  rm -rf "$AINCIENT_SHARED_DIR"
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$AINCIENT_LOCAL_RESULT")" = "rolledback" ]
+  [ ! -e "$AINCIENT_SHARED_DIR/converge.result" ]
+}
+
+@test "a restore that dies leaves result=restoring, never nothing and never rolledback" {
+  export MOCK_INSTALLED=1 MOCK_UPDATEDB_FAIL=1 MOCK_RESTORE_FAIL=1
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$AINCIENT_LOCAL_RESULT")" = "restoring" ]
+  [ "$(result)" = "restoring" ]
+}
+
+@test "a full converge on data this same release converged notes same-version" {
+  export MOCK_INSTALLED=1 MOCK_UPDATEDB_FAIL=1 ATELIER_VERSION=0.39.0 MOCK_STATE_aincient_appliance_version=0.39.0
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ -e "$(dirname "$AINCIENT_LOCAL_RESULT")/same-version" ]
+}
+
+@test "an upgrade from another release, or a dev build, never notes same-version" {
+  export MOCK_INSTALLED=1 MOCK_UPDATEDB_FAIL=1 ATELIER_VERSION=0.39.0 MOCK_STATE_aincient_appliance_version=0.38.1
+  run bash "$CONVERGE"
+  [ ! -e "$(dirname "$AINCIENT_LOCAL_RESULT")/same-version" ]
+  export ATELIER_VERSION=dev MOCK_STATE_aincient_appliance_version=dev
+  run bash "$CONVERGE"
+  [ ! -e "$(dirname "$AINCIENT_LOCAL_RESULT")/same-version" ]
+}
+
+@test "the result file is replaced by a rename, never left as a .tmp" {
+  export MOCK_INSTALLED=1
+  run bash "$CONVERGE"
+  [ "$(cat "$AINCIENT_LOCAL_RESULT")" = "ok" ]
+  [ ! -e "$AINCIENT_LOCAL_RESULT.tmp" ] && [ ! -e "$AINCIENT_SHARED_DIR/converge.result.tmp" ]
 }
 
 @test "healthy upgrade does NOT roll back" {

@@ -7,6 +7,7 @@ namespace Drupal\Tests\aincient_studio_site\Kernel;
 use Drupal\aincient_pages\Redirects;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\node\Entity\Node;
+use Drupal\path_alias\Entity\PathAlias;
 use Drupal\node\Entity\NodeType;
 use Drupal\Tests\user\Traits\UserCreationTrait;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -99,6 +100,27 @@ final class RedirectsProposerTest extends KernelTestBase {
     $this->assertSame($before, $this->store->list(), 'Proposing writes nothing.');
   }
 
+  /**
+   * A page target in any spelling names the same page (0563 m5).
+   */
+  public function testAPageTargetTakesAnySpelling(): void {
+    $news = Node::create(['type' => 'aincient_page', 'title' => 'News', 'status' => 1]);
+    $news->save();
+    $nid = (int) $news->id();
+    PathAlias::create(['path' => '/node/' . $nid, 'alias' => '/latest-news', 'langcode' => 'en'])->save();
+    $spellings = [$nid, (string) $nid, 'entity:node:' . $nid, 'entity:node/' . $nid, '/node/' . $nid, '/latest-news'];
+    $changes = [];
+    foreach ($spellings as $i => $page) {
+      $changes[] = ['action' => 'add', 'from' => '/old-' . $i, 'page' => $page];
+    }
+    $rows = $this->propose($changes)['payload']['changes'];
+    foreach ($rows as $i => $row) {
+      $this->assertArrayNotHasKey('error', $row, var_export($spellings[$i], TRUE));
+      $this->assertSame($nid, $row['page'], var_export($spellings[$i], TRUE));
+      $this->assertSame('News', $row['page_title']);
+    }
+  }
+
   public function testBadInputIsAnError(): void {
     $proposer = $this->container->get('aincient_studio_site.redirects_proposer');
     $this->assertArrayHasKey('error', $proposer->propose('not json'));
@@ -115,7 +137,7 @@ final class RedirectsProposerTest extends KernelTestBase {
     // uid 1 bypasses every permission: take it first.
     $this->createUser();
     $this->setUpCurrentUser([], ['use aincient studio globals']);
-    foreach (['read_redirects', 'read_missing_addresses', 'find_pages', 'propose_redirects'] as $slug) {
+    foreach (['read_redirects', 'read_missing_addresses', 'propose_redirects'] as $slug) {
       $tool = $capabilities->createInstance('aincient_studio_site:' . $slug);
       if ($slug === 'propose_redirects') {
         $tool->setContextValue('changes_json', '[{"action":"add","from":"/a","to":"/b"}]');
@@ -133,11 +155,18 @@ final class RedirectsProposerTest extends KernelTestBase {
 
     Node::create(['type' => 'aincient_page', 'title' => 'Über uns', 'status' => 1])->save();
     Node::create(['type' => 'aincient_page', 'title' => 'Kontakt', 'status' => 1])->save();
-    $find = $capabilities->createInstance('aincient_studio_site:find_pages');
-    $find->setContextValue('search', 'über');
+    // The room finds target pages with find_reference (it replaced
+    // find_pages); its permission sees pages only.
+    $find = $capabilities->createInstance('aincient_pages:find_reference');
+    // ASCII case-flip: SQLite's LIKE folds case for ASCII only (PostgreSQL,
+    // the product's database, folds "über" too).
+    $find->setContextValue('query', 'UNS');
+    $find->setContextValue('types', 'image');
     $find->execute();
-    $this->assertStringContainsString('"Über uns" at /node/', $find->getReadableOutput(), 'Search ignores case and gives the page id + address.');
-    $this->assertStringNotContainsString('Kontakt', $find->getReadableOutput());
+    $out = $find->getReadableOutput();
+    $this->assertMatchesRegularExpression('#entity:node:\d+ · "Über uns" · /node/\d+#', $out, 'Search ignores case and gives the page token + address.');
+    $this->assertStringNotContainsString('Kontakt', $out);
+    $this->assertStringNotContainsString('Images', $out, 'The Redirects permission sees pages only.');
 
     $propose = $capabilities->createInstance('aincient_studio_site:propose_redirects');
     $propose->setContextValue('changes_json', '[{"action":"add","from":"/a","to":"/b"}]');

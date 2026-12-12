@@ -111,6 +111,33 @@ final class SiteStructureAddressTest extends KernelTestBase {
   }
 
   /**
+   * The page index every page picker reads (0563 m7): structure order with
+   * parents, drafts included, and a page outside the structure still listed.
+   */
+  public function testPageIndexFollowsTheStructure(): void {
+    $services = $this->page('Services');
+    $web = $this->page('Web design');
+    $this->structure->placeUnder($web, (int) $services->id());
+    $contact = $this->page('Contact');
+    $contact->setUnpublished()->save();
+    $loose = $this->page('Loose');
+    $this->structure->detach((int) $loose->id());
+
+    $controller = $this->container->get('class_resolver')
+      ->getInstanceFromDefinition(\Drupal\aincient_pages\Controller\ReferenceController::class);
+    $pages = json_decode((string) $controller->pages()->getContent(), TRUE)['pages'];
+    $byTitle = array_column($pages, NULL, 'title');
+
+    $this->assertSame(['Services', 'Web design', 'Contact', 'Loose'], array_column($pages, 'title'));
+    $this->assertSame(['Services'], $byTitle['Web design']['parents']);
+    $this->assertSame('entity:node:' . $web->id(), $byTitle['Web design']['token']);
+    $this->assertSame($this->alias($web), $byTitle['Web design']['address']);
+    $this->assertFalse($byTitle['Contact']['published']);
+    $this->assertTrue($byTitle['Services']['published']);
+    $this->assertSame([], $byTitle['Loose']['parents']);
+  }
+
+  /**
    * A new page lands at the top level of the structure (D-08).
    */
   public function testNewPageLandsAtTopLevel(): void {

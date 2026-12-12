@@ -13,10 +13,12 @@ use Drupal\node\NodeInterface;
 /**
  * The `entity:node:<id>` reference type — embeddable content (pages, articles).
  *
- * Absorbs the query that used to live in EmbedController::find (published nodes,
- * EXCEPT global blocks — those are placed via a `block` slot, not embedded) and
- * adds the descriptor's gloss (body summary), thumb (first referenced media image,
- * best-effort), status and edit link. The default view mode is implicit in the
+ * Absorbs the query that used to live in EmbedController::find (every node the
+ * user may view, EXCEPT global blocks — those are placed via a `block` slot, not
+ * embedded) and adds the descriptor's gloss (address + teaser description), thumb
+ * (first referenced media image, best-effort), status and edit link. Drafts are
+ * listed with status `unpublished`: a draft is a link target, hidden until it is
+ * published (DECISIONS 0563). The default view mode is implicit in the
  * bare token; the studio appends a `@viewmode` suffix when one is chosen.
  */
 final class NodeReferenceProvider implements ReferenceProviderInterface {
@@ -39,12 +41,18 @@ final class NodeReferenceProvider implements ReferenceProviderInterface {
     $storage = $this->entityTypeManager->getStorage('node');
     $q = $storage->getQuery()
       ->accessCheck(TRUE)
-      ->condition('status', 1)
       ->condition('type', self::BLOCK_BUNDLE, '<>')
       ->sort('changed', 'DESC')
       ->range(0, $limit);
-    if ($query !== NULL && trim($query) !== '') {
-      $q->condition('title', trim($query), 'CONTAINS');
+    $query = $query !== NULL ? trim($query) : '';
+    if ($query !== '') {
+      // Title, or the page's address ("/team" finds the page living there).
+      $match = $q->orConditionGroup()->condition('title', $query, 'CONTAINS');
+      $byAddress = $this->nidsByAddress($query);
+      if ($byAddress !== []) {
+        $match->condition('nid', $byAddress, 'IN');
+      }
+      $q->condition($match);
     }
     $out = [];
     foreach ($storage->loadMultiple($q->execute()) as $node) {
@@ -53,6 +61,31 @@ final class NodeReferenceProvider implements ReferenceProviderInterface {
       }
     }
     return $out;
+  }
+
+  /**
+   * Node ids whose address alias contains $text (at most 200).
+   *
+   * @return list<int>
+   */
+  private function nidsByAddress(string $text): array {
+    if (!$this->entityTypeManager->hasDefinition('path_alias')) {
+      return [];
+    }
+    $aliases = $this->entityTypeManager->getStorage('path_alias');
+    $ids = $aliases->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('alias', $text, 'CONTAINS')
+      ->condition('path', '/node/%', 'LIKE')
+      ->range(0, 200)
+      ->execute();
+    $nids = [];
+    foreach ($aliases->loadMultiple($ids) as $alias) {
+      if (preg_match('#^/node/(\d+)$#', (string) $alias->get('path')->value, $m)) {
+        $nids[] = (int) $m[1];
+      }
+    }
+    return array_values(array_unique($nids));
   }
 
   public function describe(int $id): ?array {
@@ -68,29 +101,36 @@ final class NodeReferenceProvider implements ReferenceProviderInterface {
     // its backend edit form — there is no studio equivalent to send it to.
     $editUrl = ConsoleDeepLink::editUrl($node)?->toString()
       ?? ($node->hasLinkTemplate('edit-form') ? $node->toUrl('edit-form')->toString() : NULL);
+    $address = $node->isNew() ? '' : rawurldecode($node->toUrl()->toString());
     return ReferenceDescriptor::create(
       token: 'entity:node:' . $node->id(),
       type: 'node',
       label: (string) $node->label(),
-      description: $this->summary($node),
+      description: implode(' — ', array_filter([$address, $this->summary($node)])),
       thumb: $this->thumb($node),
       published: $node->isPublished(),
       editUrl: $editUrl,
-      meta: ['bundle' => $node->bundle()],
+      meta: ['bundle' => $node->bundle(), 'address' => $address],
     );
   }
 
   /**
-   * A one-line gloss from the node body (summary or trimmed text), or ''.
+   * A one-line gloss: the teaser description, else the body summary, or ''.
+   *
+   * An Atelier page has no body (it is built from sections); its teaser
+   * description is the one sentence an editor wrote about it.
    */
   private function summary(NodeInterface $node): string {
-    if (!$node->hasField('body') || $node->get('body')->isEmpty()) {
-      return '';
+    $text = '';
+    if ($node->hasField('field_teaser_description') && !$node->get('field_teaser_description')->isEmpty()) {
+      $text = (string) $node->get('field_teaser_description')->value;
     }
-    $item = $node->get('body')->first();
-    $text = (string) ($item->summary ?? '');
-    if (trim($text) === '') {
-      $text = (string) ($item->value ?? '');
+    elseif ($node->hasField('body') && !$node->get('body')->isEmpty()) {
+      $item = $node->get('body')->first();
+      $text = (string) ($item->summary ?? '');
+      if (trim($text) === '') {
+        $text = (string) ($item->value ?? '');
+      }
     }
     $text = trim(strip_tags($text));
     return $text === '' ? '' : Unicode::truncate($text, 140, TRUE, TRUE);

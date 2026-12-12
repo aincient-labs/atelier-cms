@@ -57,6 +57,11 @@ final class CapabilityRosterTaintGuardTest extends UnitTestCase {
     'ProposeComponentConstraint',
     'ProposeDesignTokens',
     'ProposeMediaName',
+    // The Navigation agent's menu + special-page tool (DECISIONS 0563 m6):
+    // checks proposed links and special pages WITHOUT writing and emits a card;
+    // the owner's Apply only stages them in the room's draft, and the owner's
+    // Publish makes them live. Taint-safe.
+    'ProposeNavigation',
     // The Redirects agent's change tool (DECISIONS 0560, room:D-05): checks
     // proposed adds/edits/deletes against the store's rules WITHOUT writing and
     // emits a card; the owner's Apply saves them through the room's routes under
@@ -68,9 +73,6 @@ final class CapabilityRosterTaintGuardTest extends UnitTestCase {
     // enters the model through them (plans/docs-search.md D5). Taint-safe.
     'ReadDocsPage',
     'ReadMetaTags',
-    // Read-only: page id, title and address by search, for a redirect target
-    // (room:D-05). Access-checked. Taint-safe.
-    'FindPages',
     // Read-only: the missing-addresses log. Its paths are visitor-typed (outside
     // text), JSON-quoted, capped and labelled as data; the only tool they can
     // steer is ProposeRedirects, which writes nothing. Taint-safe.

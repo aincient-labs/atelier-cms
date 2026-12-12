@@ -280,6 +280,10 @@ services:
     arguments: ['@aincient_pages.redirects', '@language_manager']
     tags:
       - { name: event_subscriber }
+  # One page reference, whatever its spelling (0563 m5).
+  aincient_pages.page_ref:
+    class: Drupal\aincient_pages\PageRef
+    arguments: ['@entity_type.manager', '@?path_alias.manager', '@?path_alias.repository', '@language_manager']
   aincient_pages.site_structure:
     class: Drupal\aincient_pages\SiteStructure
     arguments: ['@entity_type.manager', '@state', '@?pathauto.generator', '@?pathauto.alias_cleaner', '@?pathauto.alias_uniquifier', '@?path_alias.repository']

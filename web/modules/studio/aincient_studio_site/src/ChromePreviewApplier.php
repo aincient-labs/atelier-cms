@@ -6,6 +6,7 @@ namespace Drupal\aincient_studio_site;
 
 use Drupal\aincient_pages\ChromeRepository;
 use Drupal\aincient_pages\SiteIdentity;
+use Drupal\aincient_pages\PageRef;
 use Drupal\aincient_pages\SiteStructure;
 use Drupal\Core\Language\LanguageManagerInterface;
 
@@ -39,6 +40,7 @@ final class ChromePreviewApplier {
   public function __construct(
     private readonly ?SiteStructure $structure = NULL,
     private readonly ?LanguageManagerInterface $languageManager = NULL,
+    private readonly ?PageRef $pageRef = NULL,
   ) {}
 
   /**
@@ -144,9 +146,10 @@ final class ChromePreviewApplier {
       $index = $this->structure->linkIndex();
       $langcode = $this->languageManager?->getDefaultLanguage()->getId() ?? 'en';
       foreach ($decoded as $i => $op) {
-        $page = is_array($op) ? (int) ($op['page'] ?? 0) : 0;
-        $parent = is_array($op) ? (int) ($op['parent'] ?? 0) : 0;
-        $after = is_array($op) && isset($op['after']) ? (int) $op['after'] : NULL;
+        // Any page spelling: id, `entity:node:<id>`, `/node/<id>`, address (0563 m5).
+        $page = is_array($op) ? $this->pageId($op['page'] ?? 0) : 0;
+        $parent = is_array($op) ? $this->pageId($op['parent'] ?? 0) : 0;
+        $after = is_array($op) && isset($op['after']) ? $this->pageId($op['after']) : NULL;
         if (!isset($index[$page])) {
           $rejected[] = 'structure.' . $i . ' (no page ' . $page . ')';
           continue;
@@ -256,6 +259,22 @@ final class ChromePreviewApplier {
       return in_array(strtolower(trim($value)), ['1', 'true', 'yes', 'on'], TRUE);
     }
     return (bool) $value;
+  }
+
+  /**
+   * A page reference in any spelling as a node id; 0 when it names nothing.
+   */
+  private function pageId(mixed $ref): int {
+    if (is_float($ref)) {
+      $ref = (int) $ref;
+    }
+    if (!is_int($ref) && !is_string($ref)) {
+      return 0;
+    }
+    if (is_string($ref) && trim($ref) === '0') {
+      return 0;
+    }
+    return $this->pageRef?->nid($ref) ?? PageRef::parse($ref) ?? 0;
   }
 
 }

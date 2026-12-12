@@ -43,12 +43,12 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
   id: 'aincient_brand:route_logo_image',
   function_name: 'aincient_route_logo_image',
   name: 'Route logo image to Identity',
-  description: 'Hand the operator off to the Identity room\'s Logo field when they ATTACHED an image this turn and want it used as the site LOGO, brand mark, wordmark, or FAVICON. Images cannot be placed from chat — you have no tool that sets a logo/favicon image, and the attachment\'s bytes are not kept — so call this INSTEAD of trying to apply it: it shows the user a card that explains this and opens Identity → Logo, where they drop the file into the picker. Pass asset="favicon" when they asked about the favicon / browser-tab icon, otherwise "logo". Use ONLY for an attached IMAGE meant as a logo/favicon; a design/token FILE goes to propose_design_tokens, and a described look with no image goes to the specialists.',
+  description: 'Hand the operator off to the Identity room\'s Logo field when they ATTACHED an image this turn and want it used as the site LOGO, brand mark, wordmark, or FAVICON. Images cannot be placed from chat — you have no tool that sets a logo/favicon image, and the attachment\'s bytes are not kept — so call this INSTEAD of trying to apply it: it shows the user a card that explains this and opens Identity → Logo, where they drop the file into the picker. Pass asset="favicon" when they asked about the favicon / browser-tab icon, asset="logo_dark" when it is the light/white version of the logo for dark backgrounds, otherwise "logo". Use ONLY for an attached IMAGE meant as a logo/favicon; a design/token FILE goes to propose_design_tokens, and a described look with no image goes to the specialists.',
   context_definitions: [
     'asset' => new ContextDefinition(
       data_type: 'string',
       label: new TranslatableMarkup('Asset'),
-      description: new TranslatableMarkup('Which brand image the operator wants to place: "logo" (the site logo / brand mark / wordmark) or "favicon" (the browser-tab icon). Defaults to "logo".'),
+      description: new TranslatableMarkup('Which brand image the operator wants to place: "logo" (the site logo / brand mark / wordmark), "logo_dark" (the light version of the logo for dark backgrounds) or "favicon" (the browser-tab icon). Defaults to "logo".'),
       required: FALSE,
     ),
   ],
@@ -83,13 +83,13 @@ final class RouteLogoImage extends CapabilityBase implements ExecutableCapabilit
       return;
     }
 
-    // Normalise to the two assets we can deep-link; anything else is a logo.
+    // Normalise to the three assets we can deep-link; anything else is a logo.
     $asset = strtolower(trim((string) ($this->getContextValue('asset') ?? '')));
-    $asset = $asset === 'favicon' ? 'favicon' : 'logo';
+    $asset = in_array($asset, ['favicon', 'logo_dark'], TRUE) ? $asset : 'logo';
 
-    $label = $asset === 'favicon' ? 'favicon' : 'logo';
+    $label = ['logo' => 'Logo', 'logo_dark' => 'Logo for dark backgrounds', 'favicon' => 'Favicon'][$asset];
     $summary = "I can't place an image from chat — open Identity → "
-      . ucfirst($label) . " and drop the file into the picker there.";
+      . $label . " and drop the file into the picker there.";
 
     $this->result = (string) json_encode([
       '__widget__' => 'logo_handoff',

@@ -1785,16 +1785,34 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
   content: ""; flex: 1; height: 1px; background: var(--ain-color-border);
 }
 
-/* URL｜Page target (.ain-linkfield) — shared by the menu rail and the page
-   studio's CTA props: the mode switch (reusing the Content studio's .ain-content-facet segmented
-   grammar) sits on the label line, over either a raw-url input or the page
-   ReferenceField (label-suppressed; this field already carries one). */
+/* "Link to…" (.ain-linkfield, 0563 m7) — shared by the menu rail and the page
+   studio's CTA props: one box that searches pages and takes a typed path,
+   anchor or address; the suggestions drop below it. A chosen page shows as the
+   compact reference row instead. */
 .ain-linkfield { display: flex; flex-direction: column; gap: 5px; }
 .ain-linkfield > .ain-field__label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.ain-linkfield__mode { align-self: flex-start; }
-.ain-linkfield__target { display: flex; flex-direction: column; gap: 5px; }
-.ain-linkfield__target .ain-field { margin: 0; }
-.ain-linkfield__target .ain-field__input { width: 100%; }
+.ain-linkfield .ain-field { margin: 0; }
+.ain-linkfield__box { position: relative; }
+.ain-linkfield__box .ain-field__input { width: 100%; }
+.ain-linkfield__list {
+  position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0;
+  max-height: 280px; overflow-y: auto; padding: 4px 0;
+  background: var(--ain-color-surface); border: 1px solid var(--ain-color-border);
+  border-radius: var(--ain-radius-md);
+  box-shadow: 0 18px 32px -18px color-mix(in oklch, var(--ain-color-shadow) 45%, transparent);
+}
+.ain-linkfield__option {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-items: center;
+  padding: 6px 10px; cursor: pointer; font-size: var(--ain-font-size-sm); color: var(--ain-color-text);
+}
+.ain-linkfield__option[data-active] { background: var(--ain-color-surface-raised); }
+.ain-linkfield__icon { grid-row: span 2; width: var(--ain-size-icon-md); height: var(--ain-size-icon-md); color: var(--ain-color-text-muted); }
+.ain-linkfield__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ain-linkfield__what {
+  font-size: var(--ain-font-size-xs); color: var(--ain-color-text-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ain-linkfield__hint { margin: 4px 0 0; font-size: var(--ain-font-size-xs); color: var(--ain-color-text-muted); }
 
 /* --- surface/on contrast badge (live WCAG verdict, under the pair preview) --- */
 .ain-studio__tokenwrap { position: relative; }
@@ -2208,68 +2226,69 @@ textarea.ain-field__input--mono { font-family: var(--ain-font-mono); line-height
 }
 .ain-panel__addblock { align-self: flex-start; }
 
-/* --- media field: an image prop (image / avatar / cover) — a thumbnail + the
-   picker over the site media library. Writes back a media:<id> token. --- */
-.ain-media__control { display: flex; align-items: flex-start; gap: 8px; }
-.ain-media__thumb {
-  flex: none; width: 48px; height: 48px; padding: 0; overflow: hidden; cursor: pointer;
-  display: flex; align-items: center; justify-content: center;
+/* --- reference row (0563 m7): one compact 48px row per reference — the
+   thumbnail, the name + a derived description, and a ⋯ menu (Replace / Edit /
+   Reference token / Remove). The row opens the picker: a dialog for images, a
+   pop-over for pages and everything else. --- */
+.ain-ref__row { display: flex; align-items: center; gap: 4px; min-height: 48px; }
+.ain-ref__main {
+  flex: 1; min-width: 0; min-height: 48px; box-sizing: border-box;
+  display: flex; align-items: center; gap: 10px;
+  padding: 4px 8px 4px 5px; text-align: left; cursor: pointer;
   border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md);
-  background: var(--ain-color-surface-raised); color: var(--ain-color-text-muted);
+  background: var(--ain-color-bg); color: var(--ain-color-text);
   transition: border-color .08s;
 }
-.ain-media__thumb:not(:disabled):hover { border-color: var(--ain-color-text); }
-.ain-media__thumb:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
-.ain-media__thumb:disabled { cursor: default; opacity: .6; }
+.ain-ref__main:not(:disabled):hover { border-color: var(--ain-color-border-strong); }
+.ain-ref__main:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
+.ain-ref__main:disabled { cursor: default; color: var(--ain-color-text-muted); }
+.ain-ref__main[data-empty] { border-style: dashed; color: var(--ain-color-text-muted); }
+.ain-ref__more { flex: none; }
+.ain-media__thumb {
+  flex: none; width: 36px; height: 36px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: var(--ain-radius-sm);
+  background: var(--ain-color-surface-raised); color: var(--ain-color-text-muted);
+}
 .ain-media__thumb img { width: 100%; height: 100%; object-fit: cover; }
 /* A logo is a mark, not a photo: whole, with air (ReferenceField thumb="mark"). A light
    logo sits on a dark tile ("mark-on-dark", 0559): the default theme's surface is dark;
    on the light theme the ink text colour is the dark one. */
-.ain-media__thumb--mark img { object-fit: contain; padding: 4px; }
-.ain-media__thumb--on-dark { background: var(--ain-color-surface); border-color: var(--ain-color-border-strong); }
+.ain-media__thumb--mark img { object-fit: contain; padding: 3px; }
+.ain-media__thumb--on-dark { background: var(--ain-color-surface); }
 #aincient-chat-root[data-ain-theme="light"] .ain-media__thumb--on-dark { background: var(--ain-color-text); }
-.ain-media__thumbicon { width: var(--ain-size-icon-lg); height: var(--ain-size-icon-lg); }
-.ain-media__meta { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
-.ain-media__name {
-  font-size: var(--ain-font-size-xs); color: var(--ain-color-text-muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.ain-media__btns { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-
-/* Unified reference field: the derived description, status line + manual-entry
-   token input shared by every reference type (media / node / block). */
+.ain-media__thumbicon { width: var(--ain-size-icon-md); height: var(--ain-size-icon-md); }
+.ain-ref__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ain-ref__name { display: flex; align-items: center; min-width: 0; font-size: var(--ain-font-size-sm); }
+.ain-ref__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ain-ref__desc {
   font-size: var(--ain-font-size-xs); color: var(--ain-color-text-muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .ain-ref__status {
-  margin-left: 6px; display: inline-flex; align-items: center; gap: 5px;
+  flex: none; margin-left: 6px; display: inline-flex; align-items: center; gap: 5px;
   font-size: var(--ain-font-size-xs); color: var(--ain-color-text);
 }
-/* A broken reference is an error: the brick square says so. */
+/* A draft or missing reference: the brick square says so. */
 .ain-ref__status::before { content: ""; flex: none; width: 8px; height: 8px; background: var(--ain-color-danger); }
-.ain-ref__token {
-  margin-top: 6px; width: 100%;
-  font-family: var(--ain-font-mono); font-size: var(--ain-font-size-xs);
-  color: var(--ain-color-text-muted);
+.ain-ref > .ain-notice { margin-top: 6px; }
+/* The token, where it shows at all (the Reference token dialog, "Use …"). */
+.ain-ref__token { width: 100%; font-family: var(--ain-font-mono); font-size: var(--ain-font-size-xs); }
+.ain-ref__tokentext { font-family: var(--ain-font-mono); font-size: var(--ain-font-size-xs); }
+/* The pickers' layers: a pop-over (pages, blocks) and a dialog (images). */
+.ain-ref__pop { width: 340px; padding: 8px; }
+.ain-ref__dialog { width: 640px; }
+.ain-ref__pop .ain-mediapick,
+.ain-ref__dialog .ain-mediapick { margin: 0; padding: 0; border: 0; }
+.ain-ref__pop .ain-pagepick { max-height: 300px; border-bottom: 0; background: none; }
+.ain-ref__dialog .ain-mediapick__grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; max-height: min(60vh, 520px); }
+.ain-pagepick__item--page { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; padding: 6px 8px; }
+.ain-pagepick__item--page > svg { grid-row: span 2; grid-column: 2; }
+.ain-pagepick__item--page .ain-pagepick__title { display: flex; align-items: center; min-width: 0; font-size: var(--ain-font-size-sm); }
+.ain-pagepick__address {
+  grid-column: 1; font-size: var(--ain-font-size-xs); color: var(--ain-color-text-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-/* A set token collapses to a copyable mono chip (Law 13) — borderless, the
-   well, square. Copy + Edit stay
-   hover-quiet (Plate 10), so the row reads as the token first. */
-.ain-ref__tokenrow { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
-.ain-ref__chip {
-  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  padding: 2px 8px; border-radius: 0;
-  font-family: var(--ain-font-mono); font-size: var(--ain-font-size-xs);
-  color: var(--ain-color-text-muted);
-  background: var(--ain-color-surface-raised);
-}
-.ain-ref__tokenrow .ain-ref__copy,
-.ain-ref__tokenrow .ain-ref__edittoken { flex: none; opacity: 0; transition: opacity .12s; }
-.ain-ref__tokenrow:hover .ain-ref__copy,
-.ain-ref__tokenrow:hover .ain-ref__edittoken,
-.ain-ref__tokenrow:focus-within .ain-ref__copy,
-.ain-ref__tokenrow:focus-within .ain-ref__edittoken { opacity: 1; }
 
 /* The picker panel: a search/upload bar over a thumbnail grid. It opens in
    the rail's flow, so it is ruled above and below, not boxed (R1, 0516). */
@@ -2281,6 +2300,8 @@ textarea.ain-field__input--mono { font-family: var(--ain-font-mono); line-height
 .ain-mediapick__empty { margin: 4px 0; font-size: var(--ain-font-size-xs); color: var(--ain-color-text-muted); text-align: center; }
 /* The kit LoadingState inside the picker: the picker already pads its body. */
 .ain-mediapick__loading { padding: 4px 0; }
+/* "Show more" under the grid / list: the next batch of 24 (0563 m3). */
+.ain-mediapick__more { display: block; margin: 8px auto 0; }
 .ain-mediapick__grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
   gap: 6px; max-height: 220px; overflow-y: auto;
@@ -2309,7 +2330,6 @@ textarea.ain-field__input--mono { font-family: var(--ain-font-mono); line-height
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .ain-embed__none { color: var(--ain-color-text-muted); }
-.ain-embed__vm { width: auto; min-width: 84px; padding-top: 4px; padding-bottom: 4px; }
 .ain-embed__bundle {
   margin-left: 6px; font-size: var(--ain-font-size-xs); color: var(--ain-color-text-muted);
 }

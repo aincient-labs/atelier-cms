@@ -32,7 +32,7 @@ globals:
     short_name: 'Navigation'
     icon: layout
   flows: [aincient_chrome_agent]
-  capabilities: [preview_chrome]
+  capabilities: [preview_chrome, propose_navigation]
 # `redirects` (DECISIONS 0560, room:D-03/D-05/D-06): the old addresses, the
 # missing-addresses log and the CSV import, moved out of Navigation & Pages
 # into a room of their own next to it (weight 21) so old and new addresses get
@@ -50,7 +50,7 @@ redirects:
     entry: ui/redirects.tsx
     icon: arrow-left-right
   flows: [aincient_redirects_agent]
-  capabilities: [read_redirects, read_missing_addresses, find_pages, propose_redirects]
+  capabilities: [read_redirects, read_missing_addresses, propose_redirects]
 settings:
   label: 'Settings'
   description: 'Site email, privacy and consent (font delivery), and Freeze & Live snapshots of the published site.'

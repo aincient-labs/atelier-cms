@@ -7,8 +7,10 @@ namespace Drupal\aincient_studio_content\Plugin\AiCapability;
 use Aincient\PageModel\Catalog\ComponentCatalogInterface;
 use Aincient\PageModel\Catalog\EffectiveCatalog;
 use Aincient\PageModel\ComponentId;
+use Drupal\aincient_pages\PageRef;
 use Drupal\aincient_pages\PageStore;
 use Aincient\PageModel\SchemaLinter;
+use Drupal\aincient_pages\Reference\ReferenceCatalog;
 use Drupal\aincient_core\Attribute\Capability;
 use Drupal\aincient_core\Capability\CapabilityBase;
 use Drupal\aincient_core\Capability\ExecutableCapabilityInterface;
@@ -115,6 +117,16 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
   protected PageStore $store;
 
   /**
+   * The reference catalog: do an op's media / page tokens point at anything?
+   */
+  protected ReferenceCatalog $references;
+
+  /**
+   * Reads a page reference in any spelling (0563 m5).
+   */
+  protected PageRef $pageRef;
+
+  /**
    * Per-request dry-run results, keyed by the turn's injected page state.
    *
    * The injected state is the draft as the turn STARTED, but a second
@@ -134,6 +146,8 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
     $instance->currentUser = $container->get('current_user');
     $instance->catalog = $container->get('aincient_pages.catalog');
     $instance->store = $container->get('aincient_pages.store');
+    $instance->references = $container->get('aincient_pages.reference_catalog');
+    $instance->pageRef = $container->get('aincient_pages.page_ref');
     return $instance;
   }
 
@@ -168,6 +182,11 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
       // PageStore::applyOps, and the linter below only sees an array props.
       if (is_array($op)) {
         $op = PageStore::normalizeOpShape($op);
+        // A page link in any spelling lands as its entity:node:<id> token, so it
+        // follows the page when its address changes (0563 m5).
+        if (is_array($op['props'] ?? NULL)) {
+          $op['props'] = SchemaLinter::normalizeLinks($op['props'], $this->pageToken(...));
+        }
       }
       $reason = $this->structuralError($op);
       if ($reason === NULL) {
@@ -191,6 +210,7 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
     // only lint add_section here (it carries component + props); update_section
     // targets a draft section this tool can't see, so PageStore clamps that.
     $warnings = [];
+    $notices = [];
     foreach ($valid as $op) {
       // add_section always names its component; update_section does so only when
       // it is CONVERTING the section — in both cases the props are lintable here.
@@ -200,6 +220,14 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
         // the draft section, so the "renders empty" nag is suppressed for it.
         $full = ($op['op'] ?? '') === 'add_section';
         $warnings = array_merge($warnings, SchemaLinter::lint($this->catalogHolding((string) $op['component']), (string) $op['component'], $op['props'], $full));
+      }
+      // Image and link props: a raw URL or a dangling token renders nothing, a
+      // draft target hides the link until published (0563 m4).
+      if (in_array($op['op'] ?? '', ['add_section', 'update_section'], TRUE) && is_array($op['props'] ?? NULL)) {
+        $name = (string) ($op['component'] ?? $op['id'] ?? 'section');
+        $refs = SchemaLinter::lintReferences($name, $op['props'], $this->describeOrSkip(...));
+        $warnings = array_merge($warnings, $refs['warnings']);
+        $notices = array_merge($notices, $refs['notices']);
       }
     }
 
@@ -222,8 +250,9 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
         'ops' => $valid,
         'rejected' => $rejected,
         'warnings' => $warnings,
+        'notices' => $notices,
       ],
-      'summary' => self::summary($status, $sent, $appliedCount, $refused, $warnings, $outcome['sections'] ?? NULL),
+      'summary' => self::summary($status, $sent, $appliedCount, $refused, $warnings, $outcome['sections'] ?? NULL, $notices),
       // The model-facing verdict: what landed, what was refused and why, and —
       // when the draft was visible — the page as it now stands.
       'status' => $status,
@@ -235,6 +264,27 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
         ? 'Tell the user which change was refused and why, and what the page looks like now (sections_now). Do not report a refused change as done.'
         : NULL,
     ], static fn($v): bool => $v !== NULL));
+  }
+
+  /**
+   * A link value as a page token, or NULL when it names no page.
+   */
+  private function pageToken(string $value): ?string {
+    $nid = $this->pageRef->nid($value);
+    return $nid !== NULL ? PageRef::token($nid) : NULL;
+  }
+
+  /**
+   * A token's descriptor for the reference lint; [] (no verdict) when the
+   * type cannot be looked up here, so an advisory check never breaks a preview.
+   */
+  private function describeOrSkip(string $token): ?array {
+    try {
+      return $this->references->describe($token);
+    }
+    catch (\Throwable) {
+      return [];
+    }
   }
 
   /**
@@ -265,8 +315,10 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
    * @param array<int, array{op: string, reason: string}> $refused
    * @param string[] $warnings
    * @param array<int, array{id: string, component: string, label?: string}>|null $sections
+   * @param string[] $notices
+   *   Valid but worth telling the user (a link to a draft page).
    */
-  public static function summary(string $status, int $sent, int $applied, array $refused, array $warnings, ?array $sections): string {
+  public static function summary(string $status, int $sent, int $applied, array $refused, array $warnings, ?array $sections, array $notices = []): string {
     $reasons = implode(' ', array_map(static fn(array $r): string => rtrim($r['op'] . ': ' . $r['reason'], '.') . '.', $refused));
     $summary = match ($status) {
       'refused' => ($sent === 1 ? 'REFUSED — the page edit was not applied' : sprintf('REFUSED — none of the %d page edits were applied', $sent)) . ', so the page did NOT change: ' . $reasons,
@@ -281,6 +333,9 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
     }
     if ($warnings !== []) {
       $summary .= ' ⚠ Fix and re-send: ' . implode(' ', $warnings);
+    }
+    if ($notices !== []) {
+      $summary .= ' Note: ' . implode(' ', $notices);
     }
     return $summary;
   }

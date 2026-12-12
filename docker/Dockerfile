@@ -185,6 +185,10 @@ WORKDIR /opt/drupal
 # Drupal. No symlink = Live. The DDEV nginx config mirrors this rule; keep both
 # in step. Live is "no symlink", never "symlink to the docroot" — a
 # file-exists rule aimed at the docroot would serve settings.php.
+# Maintenance (DECISIONS 0562): while entrypoint.sh holds /run/atelier/maintenance
+# (the database belongs to another version), every request that is not the frozen
+# snapshot or an existing non-PHP file in the docroot gets 503 + the static page
+# docker/maintenance.html; no PHP runs. Nothing in the DDEV nginx config mirrors it.
 RUN printf '%s\n' \
       '<VirtualHost *:80>' \
       '  DocumentRoot /opt/drupal/web' \
@@ -216,10 +220,24 @@ RUN printf '%s\n' \
       '  RewriteRule ^/(.+)$ /opt/drupal/private/frozen/current/$1 [L,E=ATELIER_FROZEN:1]' \
       '  Header set X-Atelier-Served frozen env=ATELIER_FROZEN' \
       '  Header set Cache-Control "public, max-age=300, stale-while-revalidate=86400" env=ATELIER_FROZEN' \
+      '  Alias /__atelier/maintenance.html /usr/local/share/atelier/maintenance.html' \
+      '  <Directory /usr/local/share/atelier>' \
+      '    AllowOverride None' \
+      '    Require all granted' \
+      '  </Directory>' \
+      '  ErrorDocument 503 /__atelier/maintenance.html' \
+      '  RewriteCond /run/atelier/maintenance -f' \
+      '  RewriteCond %{REQUEST_URI} !=/__atelier/maintenance.html' \
+      '  RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI} !-f [OR]' \
+      '  RewriteCond %{REQUEST_URI} \.ph(p[0-9]?|tml|ar)$ [NC]' \
+      '  RewriteRule ^ - [R=503,L]' \
+      '  Header always set Retry-After "120" "expr=-f '"'"'/run/atelier/maintenance'"'"' && %{REQUEST_STATUS} == 503"' \
+      '  Header always set Cache-Control "no-store" "expr=-f '"'"'/run/atelier/maintenance'"'"' && %{REQUEST_STATUS} == 503"' \
       '</VirtualHost>' \
       > /etc/apache2/sites-available/000-default.conf \
     && printf 'ServerName localhost\n' > /etc/apache2/conf-available/servername.conf \
-    && a2enconf servername
+    && a2enconf servername \
+    && apache2ctl -t
 
 # Apache 2.4 defaults Timeout to 60s, which would sever a long console/AI request
 # before PHP's 600s budget (and the 540s flow loop) elapses. Match the PHP budget.
@@ -277,6 +295,7 @@ RUN printf '%s\n' \
 # shouldn't re-digest them) but above the dependency tiers, since these three
 # scripts changed in only 3 of 49 deploys.
 COPY docker/converge.sh docker/healthcheck.sh docker/entrypoint.sh /usr/local/bin/
+COPY docker/maintenance.html /usr/local/share/atelier/maintenance.html
 RUN chmod +x /usr/local/bin/converge.sh /usr/local/bin/healthcheck.sh /usr/local/bin/entrypoint.sh
 
 # The upgrade floor — the oldest site version this image's converge will migrate.

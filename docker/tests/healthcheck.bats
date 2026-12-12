@@ -15,7 +15,16 @@ setup() {
   export DRUSH="$BATS_TEST_DIRNAME/mock-drush.sh"
   export DRUPAL_ROOT="/test"
   export MOCK_INSTALLED=1
+  export AINCIENT_MAINTENANCE_FLAG="$BATS_TEST_TMPDIR/maintenance"
   : > "$DRUSH_LOG"
+}
+
+@test "maintenance flag set → fails first, with the reason, before asking Drupal" {
+  : > "$AINCIENT_MAINTENANCE_FLAG"
+  run bash "$HEALTH"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"maintenance page"* ]]
+  [ ! -s "$DRUSH_LOG" ]
 }
 
 @test "healthy site → OK, no warning" {

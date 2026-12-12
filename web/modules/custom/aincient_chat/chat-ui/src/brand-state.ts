@@ -53,9 +53,19 @@ export function resetBrandOverrides(): void {
   emit();
 }
 
-/** Stage web fonts to publish alongside the override diff (null clears them). */
+/**
+ * Stage web fonts to publish alongside the override diff (null clears them).
+ *
+ * Silent when the list is unchanged: the studio calls this from an effect whose
+ * listener copies the overrides into new state, so notifying on every call was a
+ * render loop (thousands of commits a second, the logo picker starved — 0563 m0).
+ */
 export function setPendingFonts(fonts: string[] | null): void {
-  pendingFonts = fonts && fonts.length ? fonts : null;
+  const next = fonts && fonts.length ? [...fonts] : null;
+  const same =
+    next === null ? pendingFonts === null : pendingFonts !== null && next.length === pendingFonts.length && next.every((f, i) => f === pendingFonts![i]);
+  if (same) return;
+  pendingFonts = next;
   emit();
 }
 

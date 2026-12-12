@@ -28,9 +28,9 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
   id: 'aincient_studio_site:propose_redirects',
   function_name: 'aincient_propose_redirects',
   name: 'Propose redirects',
-  description: 'Propose redirect changes as a draft card the owner reviews and applies — nothing changes before they press Apply. changes_json is an array of changes: {"action":"add","from":"/old","to":"/new"} or {"action":"add","from":"/old","page":12} (page id: follows the page when it moves); {"action":"edit","id":5,"to":"/other"} (send only what changes); {"action":"delete","id":5}. status is 301 (moved for good, the default) or 302 (for now). At most 50 changes per call.',
+  description: 'Propose redirect changes as a draft card the owner reviews and applies — nothing changes before they press Apply. changes_json is an array of changes: {"action":"add","from":"/old","to":"/new"} or {"action":"add","from":"/old","page":"entity:node:12"} (a page from find_reference: follows the page when it moves); {"action":"edit","id":5,"to":"/other"} (send only what changes); {"action":"delete","id":5}. status is 301 (moved for good, the default) or 302 (for now). At most 50 changes per call.',
   context_definitions: [
-    'changes_json' => new ContextDefinition(data_type: 'string', label: new TranslatableMarkup('Changes'), description: new TranslatableMarkup('A JSON array of changes, e.g. [{"action":"add","from":"/blog/2024/launch","to":"/news"},{"action":"delete","id":7}]. Old addresses start with /; a target is an address, a full URL, or "page": <id>.'), required: TRUE),
+    'changes_json' => new ContextDefinition(data_type: 'string', label: new TranslatableMarkup('Changes'), description: new TranslatableMarkup('A JSON array of changes, e.g. [{"action":"add","from":"/blog/2024/launch","to":"/news"},{"action":"delete","id":7}]. Old addresses start with /; a target is an address, a full URL, or "page": "entity:node:<id>".'), required: TRUE),
   ],
 )]
 final class ProposeRedirects extends CapabilityBase implements ExecutableCapabilityInterface {

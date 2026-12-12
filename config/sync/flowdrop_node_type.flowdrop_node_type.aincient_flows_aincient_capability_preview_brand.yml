@@ -16,6 +16,10 @@ parameters:
     configurable: false
     connectable: true
     required: false
+  presets_json:
+    configurable: false
+    connectable: true
+    required: false
   reset:
     configurable: false
     connectable: true

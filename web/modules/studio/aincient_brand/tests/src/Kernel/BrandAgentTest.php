@@ -154,6 +154,10 @@ final class BrandAgentTest extends KernelTestBase {
     // Anything that isn't the favicon falls back to the logo.
     $other = json_decode($this->runCapability('aincient_brand:route_logo_image', ['asset' => 'banner']), TRUE);
     $this->assertSame('logo', $other['payload']['asset']);
+    // The light logo for dark backgrounds has its own field (0563 m6).
+    $dark = json_decode($this->runCapability('aincient_brand:route_logo_image', ['asset' => 'logo_dark']), TRUE);
+    $this->assertSame('logo_dark', $dark['payload']['asset']);
+    $this->assertStringContainsString('Logo for dark backgrounds', $dark['summary']);
   }
 
   public function testRouteLogoImageRefusesWithoutPermission(): void {

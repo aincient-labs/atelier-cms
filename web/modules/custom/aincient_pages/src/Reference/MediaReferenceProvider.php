@@ -53,6 +53,7 @@ final class MediaReferenceProvider implements ReferenceProviderInterface {
       thumb: $row['thumb'],
       published: $media?->isPublished(),
       editUrl: $editUrl,
+      meta: ($row['width'] ?? 0) > 0 ? ['width' => $row['width'], 'height' => $row['height']] : [],
     );
   }
 

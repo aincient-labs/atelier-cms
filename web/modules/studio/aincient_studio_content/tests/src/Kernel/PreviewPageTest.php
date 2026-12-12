@@ -7,6 +7,8 @@ namespace Drupal\Tests\aincient_studio_content\Kernel;
 use Drupal\aincient_core\Capability\CapabilityManager;
 use Drupal\aincient_studio_content\Plugin\AiCapability\PreviewPage;
 use Drupal\KernelTests\KernelTestBase;
+use Drupal\node\Entity\Node;
+use Drupal\node\Entity\NodeType;
 use Drupal\Tests\user\Traits\UserCreationTrait;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -104,6 +106,70 @@ final class PreviewPageTest extends KernelTestBase {
     $this->assertNotEmpty($envelope['payload']['warnings']);
     $this->assertStringContainsString('quotes', implode(' ', $envelope['payload']['warnings']));
     $this->assertStringContainsString('Fix and re-send', $envelope['summary']);
+  }
+
+  /**
+   * Image and link props: raw URLs, unusable link text and dangling tokens
+   * are warnings; a draft link target is a notice to pass on (0563 m4).
+   */
+  public function testLintsImageAndLinkReferences(): void {
+    $this->installEntitySchema('node');
+    NodeType::create(['type' => 'aincient_page', 'name' => 'Page'])->save();
+    $draft = Node::create(['type' => 'aincient_page', 'title' => 'Launch', 'status' => 0]);
+    $draft->save();
+    $live = Node::create(['type' => 'aincient_page', 'title' => 'Pricing', 'status' => 1]);
+    $live->save();
+
+    $out = json_decode($this->runPreview(json_encode([
+      ['op' => 'add_section', 'component' => 'hero', 'props' => [
+        'heading' => 'Hi',
+        'image' => 'https://example.com/team.jpg',
+        'cta_label' => 'Read',
+        'cta_url' => 'entity:node:' . $draft->id(),
+        'secondary_label' => 'Prices',
+        'secondary_url' => 'entity:node:' . $live->id(),
+      ]],
+      ['op' => 'add_section', 'component' => 'cta', 'props' => [
+        'heading' => 'Go',
+        'cta_label' => 'Go',
+        'cta_url' => 'the pricing page',
+        'secondary_label' => 'Gone',
+        'secondary_url' => 'entity:node:9999',
+      ]],
+    ])), TRUE);
+    $warnings = implode(' ', $out['payload']['warnings']);
+    $this->assertStringContainsString('"hero.image" is a raw image URL', $warnings);
+    $this->assertStringContainsString('"cta.cta_url" = "the pricing page" is not a link target', $warnings);
+    $this->assertStringContainsString('"cta.secondary_url" = entity:node:9999 points at no page', $warnings);
+    $this->assertStringNotContainsString('Pricing', $warnings, 'A published target is fine.');
+    $this->assertCount(1, $out['payload']['notices']);
+    $this->assertStringContainsString('links to the draft page "Launch"', $out['payload']['notices'][0]);
+    $this->assertStringContainsString('Note: ', $out['summary']);
+  }
+
+  /**
+   * A page link in any spelling ships as its token and is checked (0563 m5).
+   */
+  public function testPageLinksLandAsTokens(): void {
+    $this->installEntitySchema('node');
+    NodeType::create(['type' => 'aincient_page', 'name' => 'Page'])->save();
+    $draft = Node::create(['type' => 'aincient_page', 'title' => 'Launch', 'status' => 0]);
+    $draft->save();
+    $nid = (int) $draft->id();
+
+    $out = json_decode($this->runPreview(json_encode([
+      ['op' => 'add_section', 'component' => 'hero', 'props' => [
+        'heading' => 'Hi',
+        'cta_label' => 'Read',
+        'cta_url' => '/node/' . $nid,
+        'secondary_label' => 'Elsewhere',
+        'secondary_url' => '/pricing',
+      ]],
+    ])), TRUE);
+    $props = $out['payload']['ops'][0]['props'];
+    $this->assertSame('entity:node:' . $nid, $props['cta_url']);
+    $this->assertSame('/pricing', $props['secondary_url'], 'A path that is no page stays a path.');
+    $this->assertStringContainsString('links to the draft page "Launch"', $out['payload']['notices'][0] ?? '');
   }
 
   /**

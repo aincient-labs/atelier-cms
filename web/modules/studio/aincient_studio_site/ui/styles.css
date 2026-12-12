@@ -509,4 +509,5 @@ button.ain-globals-structure__fold:disabled { cursor: default; color: var(--ain-
 .ain-redirects-draft__muted { color: var(--ain-color-text-muted); font-size: var(--ain-font-size-xs); }
 .ain-redirects-draft__was { display: block; color: var(--ain-color-text-muted); font-size: var(--ain-font-size-xs); }
 .ain-redirects-draft__error { display: block; color: var(--ain-color-danger); font-size: var(--ain-font-size-xs); }
+.ain-redirects-draft__notice { display: block; margin-top: 2px; padding-left: 6px; border-left: 2px solid var(--ain-color-warning); color: var(--ain-color-text-muted); font-size: var(--ain-font-size-xs); }
 .ain-redirects-draft__actions { display: flex; justify-content: flex-end; gap: 8px; }

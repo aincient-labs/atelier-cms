@@ -6,7 +6,7 @@ dependencies:
     - aincient_flows
 id: aincient_flows_aincient_capability_route_logo_image
 label: 'Capability: Route logo image to Identity'
-description: 'Hand the operator off to the Identity studio''s Logo field when they ATTACHED an image this turn and want it used as the site LOGO, brand mark, wordmark, or FAVICON. Images cannot be placed from chat, so call this INSTEAD of trying to apply it: it shows a card that opens Identity → Logo, where they drop the file into the picker. Pass asset="favicon" for the browser-tab icon, otherwise "logo". It places nothing.'
+description: 'Hand the operator off to the Identity studio''s Logo field when they ATTACHED an image this turn and want it used as the site LOGO, brand mark, wordmark, or FAVICON. Images cannot be placed from chat, so call this INSTEAD of trying to apply it: it shows a card that opens Identity → Logo, where they drop the file into the picker. Pass asset="favicon" for the browser-tab icon, "logo_dark" for the light logo used on dark backgrounds, otherwise "logo". It places nothing.'
 category: tools
 icon: 'mdi:image-outline'
 plugin_version: 1.0.0

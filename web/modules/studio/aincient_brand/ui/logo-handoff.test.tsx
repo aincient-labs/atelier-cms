@@ -62,6 +62,13 @@ describe("LogoHandoff card", () => {
     expect(focusStudioField).toHaveBeenCalledWith("identity.favicon");
   });
 
+  it("routes a dark-background logo ask to that field (0563 m6)", () => {
+    renderCard({ asset: "logo_dark" });
+    expect(screen.getByText("Set your logo for dark backgrounds in Identity")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button"));
+    expect(focusStudioField).toHaveBeenCalledWith("identity.logo_dark");
+  });
+
   it("defaults a missing asset to the logo", () => {
     renderCard({});
     fireEvent.click(screen.getByRole("button"));

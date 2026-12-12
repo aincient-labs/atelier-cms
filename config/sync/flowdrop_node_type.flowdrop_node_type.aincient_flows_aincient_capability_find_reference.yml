@@ -6,12 +6,20 @@ dependencies:
     - aincient_flows
 id: aincient_flows_aincient_capability_find_reference
 label: 'Capability: Find reference'
-description: 'Find REAL existing content to reference in a page, returned as a text TOKEN you put straight into a prop. A `media:<id>` token goes in an image / avatar / cover prop; an `entity:node:<id>` token goes in an embed section''s `entity` (append @teaser/@full for a view mode); a `block:<id>` token goes in a block section''s `ref`. Pass "query" to filter and optional "types" (CSV of: media, node, block) to narrow. ALWAYS prefer a media token to a raw image URL. If nothing fits, tell the user to upload the image or author the block in the page studio — do not invent a token.'
+description: 'Find REAL existing content to reference in a page, returned as a text TOKEN: media:<id> for an image prop, entity:node:<id> for a link prop or an embed, block:<id> for a block ref. Pages come with address, status (drafts included) and parent; images with alt text and size. Pass "query" (title, address or alt text) and optional "types" (CSV of: page, image, block, user). 10 per type, the rest counted. Never invent a token.'
 category: processing
 icon: 'mdi:cog'
 plugin_version: 1.0.0
 enabled: true
-parameters: {  }
+parameters:
+  query:
+    configurable: false
+    connectable: true
+    required: false
+  types:
+    configurable: false
+    connectable: true
+    required: false
 outputs:
   ok:
     exposed: true

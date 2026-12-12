@@ -63,7 +63,7 @@ final class ReadRedirects extends CapabilityBase implements ExecutableCapability
     }
     $lines = [sprintf('%d redirect%s%s; showing %d–%d:', $page['total'], $page['total'] === 1 ? '' : 's', $search === '' ? '' : sprintf(' matching "%s"', $search), $offset + 1, $offset + count($page['items']))];
     foreach ($page['items'] as $item) {
-      $target = $item['page'] ? sprintf('page %d "%s" (%s)', $item['page'], $item['page_title'] ?? '?', $item['to']) : $item['to'];
+      $target = $item['page'] ? sprintf('entity:node:%d "%s" (%s)', $item['page'], $item['page_title'] ?? '?', $item['to']) : $item['to'];
       $lines[] = sprintf('- id %d: %s → %s [%d]', $item['id'], $item['from'], $target, $item['status']);
     }
     $this->result = implode("\n", $lines);

@@ -117,4 +117,77 @@ final class SchemaLinterTest extends UnitTestCase {
     $this->assertSame([], SchemaLinter::lint(self::catalog(), 'nope', ['foo' => 'bar']));
   }
 
+  /**
+   * Image + link reference lint, rows included (0563 m4).
+   */
+  public function testNormalizeLinks(): void {
+    $seen = [];
+    $toToken = static function (string $v) use (&$seen): ?string {
+      $seen[] = $v;
+      return match ($v) {
+        '/node/4', 'entity:node/4', '4', '/about' => 'entity:node:4',
+        '/broken' => 'not a token',
+        default => NULL,
+      };
+    };
+    $out = SchemaLinter::normalizeLinks([
+      'title' => '/about',
+      'cta_url' => '/about',
+      'secondary_url' => 'https://example.com/about',
+      'cards' => [
+        ['url' => '/node/4', 'image' => '/node/4'],
+        ['url' => 'entity:node/4'],
+        ['url' => '4'],
+        ['url' => 'entity:node:9'],
+        ['url' => '#faq'],
+        ['url' => 'mailto:hi@example.com'],
+        ['url' => '/pricing'],
+        ['url' => '/broken'],
+      ],
+    ], $toToken);
+    $this->assertSame('/about', $out['title'], 'Only link props are touched.');
+    $this->assertSame('entity:node:4', $out['cta_url']);
+    $this->assertSame('https://example.com/about', $out['secondary_url']);
+    $this->assertSame(['entity:node:4', '/node/4'], [$out['cards'][0]['url'], $out['cards'][0]['image']]);
+    $this->assertSame('entity:node:4', $out['cards'][1]['url']);
+    $this->assertSame('entity:node:4', $out['cards'][2]['url']);
+    $this->assertSame('entity:node:9', $out['cards'][3]['url']);
+    $this->assertSame(['#faq', 'mailto:hi@example.com', '/pricing', '/broken'], array_column(array_slice($out['cards'], 4), 'url'));
+    $this->assertNotContains('https://example.com/about', $seen, 'External URLs never reach the resolver.');
+    $this->assertNotContains('entity:node:9', $seen, 'A token is left as is.');
+  }
+
+  public function testLintReferences(): void {
+    $describe = static fn(string $token): ?array => match ($token) {
+      'media:1' => ['status' => 'published'],
+      'entity:node:2' => ['status' => 'unpublished', 'label' => 'Launch'],
+      'entity:node:3' => ['status' => 'published', 'label' => 'Pricing'],
+      default => NULL,
+    };
+    $out = SchemaLinter::lintReferences('cards_grid', [
+      'image' => 'media:1',
+      'cta_url' => '/pricing',
+      'secondary_url' => 'https://example.com',
+      'cards' => [
+        ['title' => 'A', 'image' => '/sites/default/files/a.jpg', 'cta_url' => 'entity:node:3'],
+        ['title' => 'B', 'image' => 'team photo', 'cta_url' => 'entity:node:2'],
+        ['title' => 'C', 'image' => 'media:77', 'cta_url' => 'contact us'],
+        ['title' => 'D', 'cta_url' => '#faq'],
+      ],
+    ], $describe);
+    $this->assertSame([
+      '"cards_grid.cards[0].image" is a raw image URL (/sites/default/files/a.jpg) — images must be media:<id> tokens. Find one with find_reference (types "image"), or ask the user to upload it.',
+      '"cards_grid.cards[1].image" = "team photo" is not a media:<id> token, so no image renders. Find one with find_reference (types "image").',
+      '"cards_grid.cards[2].image" = media:77 points at no image (deleted or never existed), so nothing renders. Find a real one with find_reference — do not invent ids.',
+      '"cards_grid.cards[2].cta_url" = "contact us" is not a link target — use an entity:node:<id> token (find_reference), a site path like /pricing, or a full https:// URL.',
+    ], $out['warnings']);
+    $this->assertSame([
+      '"cards_grid.cards[1].cta_url" links to the draft page "Launch" (entity:node:2): the link stays hidden from visitors until that page is published. Tell the user.',
+    ], $out['notices']);
+
+    // Without a resolver only the shape is checked.
+    $shapeOnly = SchemaLinter::lintReferences('hero', ['image' => 'media:77', 'cta_url' => 'entity:node:2']);
+    $this->assertSame(['warnings' => [], 'notices' => []], $shapeOnly);
+  }
+
 }

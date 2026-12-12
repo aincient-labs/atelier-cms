@@ -57,7 +57,7 @@ final class SiteStudioModuleTest extends KernelTestBase {
     $this->assertSame(20, $globals->weight());
     $this->assertSame('ui/index.tsx', $globals->uiEntry());
     $this->assertSame('use aincient studio globals', $globals->permission());
-    $this->assertSame(['aincient_studio_site:preview_chrome'], $globals->capabilities());
+    $this->assertSame(['aincient_studio_site:preview_chrome', 'aincient_studio_site:propose_navigation'], $globals->capabilities());
     $this->assertSame(['aincient_chrome_agent'], $globals->flows());
 
     $settings = $manager->get('settings');
