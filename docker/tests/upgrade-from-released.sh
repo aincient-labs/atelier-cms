@@ -77,6 +77,23 @@ case "$old_version" in
   *+edge.*) bad "baseline is an edge build ('$old_version') — point OLD_IMAGE at a released vX.Y.Z" ;;
 esac
 
+# A real site's owner can make a never-published page the front page (OSS
+# Kerala did; visitors get 403 at `/`). That is content, not a broken site, so
+# the upgrade must still go through (DECISIONS 0562): the health check warns
+# instead of rolling the upgrade back. Seeded through the same identity write
+# the console's Publish uses.
+echo "== owner state: a never-published page is the front page =="
+draft_front=$(drush php:eval '
+  $n = \Drupal\node\Entity\Node::create(["type" => "aincient_page", "title" => "Draft home", "status" => 0, "moderation_state" => "draft", "uid" => 1]);
+  $n->save();
+  \Drupal::service("aincient_pages.site_identity")->updateSite(["front" => "entity:node:" . $n->id()]);
+  print "DRAFTFRONT=" . $n->id();
+' 2>/dev/null | sed -n 's/.*DRAFTFRONT=\([0-9]\{1,\}\).*/\1/p' | tail -1)
+[ -n "$draft_front" ] || bad "could not seed a draft front page"
+code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${HTTP_PORT}/" 2>/dev/null || true)
+[ "$code" = "403" ] || bad "a draft front page should refuse visitors before the upgrade, got '$code'"
+ok "front page is draft node $draft_front (403 for visitors)"
+
 echo "== upgrade onto the CANDIDATE image ($NEW_IMAGE), same DB volume =="
 "${COMPOSE[@]}" exec -T app sh -c 'rm -f /shared/converge.result' >/dev/null 2>&1 || true
 AINCIENT_IMAGE="$NEW_IMAGE" "${COMPOSE[@]}" up -d --force-recreate app >/dev/null
@@ -88,6 +105,9 @@ if [ "$r" != "ok" ]; then
   bad "upgrade from $old_version did not converge (converge.result='${r:-<none>}')"
 fi
 ok "upgrade from the released baseline converged healthy"
+"${COMPOSE[@]}" logs app 2>/dev/null | grep -q "WARN: front page returns HTTP 403 because \"Draft home\"" \
+  || bad "the upgrade log does not name the draft front page"
+ok "the draft front page was a warning, not a rollback (0562)"
 
 # THE assertion: the site now matches the config/sync this image shipped. A
 # migration that half-ran, or a post_update that skipped a workflow it could not
@@ -151,8 +171,14 @@ if [ -n "${missing//[[:space:]]/}" ]; then
 fi
 ok "every route our modules declare resolves after the upgrade (no stale parsed-YAML cache)"
 
+# The owner publishes the draft front page: the front door must now open.
+drush php:eval '
+  $n = \Drupal\node\Entity\Node::load('"$draft_front"');
+  $n->set("moderation_state", "published");
+  $n->save();
+' >/dev/null 2>&1 || bad "could not publish the draft front page"
 code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${HTTP_PORT}/" 2>/dev/null || true)
-[ "$code" = "200" ] && ok "front door serves 200 after the upgrade" \
+[ "$code" = "200" ] && ok "front door serves 200 after the upgrade (front page published)" \
   || bad "front door returned '$code' after the upgrade"
 
 echo "== PASS: a released appliance upgrades to this build =="

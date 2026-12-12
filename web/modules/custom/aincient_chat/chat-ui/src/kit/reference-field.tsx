@@ -71,6 +71,7 @@ export function ReferenceField({
   compact = false,
   hideLabel = false,
   thumb = "photo",
+  whenUnpublished,
 }: {
   label: string;
   meaning?: string;
@@ -105,6 +106,9 @@ export function ReferenceField({
    *  puts the label and the URL｜Page switch on one line above it). `label` is
    *  still required, and still names the control for assistive tech. */
   hideLabel?: boolean;
+  /** Shown under the control while the chosen reference is unpublished, for a
+   *  slot where that has a consequence visitors see (the front page, 0562). */
+  whenUnpublished?: ReactNode;
 }) {
   const current = typeof value === "string" ? value.trim() : "";
   const parsed = parseToken(current);
@@ -259,6 +263,7 @@ export function ReferenceField({
           </div>
         </div>
       </div>
+      {preview?.status === "unpublished" && whenUnpublished}
       {/* Manual entry — typing/pasting a token behaves exactly like picking one.
           Once the token is valid it collapses into a copyable mono chip (Law 13:
           machine text wears the chip, never bare input text); "Edit token" swaps

@@ -26,6 +26,17 @@
 #   MOCK_PM_INSTALL_FAIL  the one module machine name whose pm:install fails
 #                         (a bad pack; everything else enables fine)
 #
+# For healthcheck.sh (tests/healthcheck.bats): the php:eval probes are matched by
+# the marker each one prints.
+#   MOCK_FRONT_STATUS     status of the anonymous render of `/` (default 200)
+#   MOCK_LOGIN_STATUS     status of the anonymous render of /user/login (default 200)
+#   MOCK_FRONT_CAUSE      what the front-page cause probe prints after FRONTCAUSE=
+#                         (`unpublished:<title>`, `gone`; unset = nothing found)
+#   MOCK_FRONT_CAUSE_FAIL=1  the cause probe itself fails (drush exits non-zero)
+#   MOCK_FRONT_PATH       system.site page.front (default /node/2)
+#   MOCK_PENDING_UPDATES  non-empty = updatedb:status lists pending updates
+#   MOCK_AI_BOUND=0       the default model role has no binding (WARN only)
+#
 # On sql:dump it writes a real .gz so restore_snapshot's `[ -f ]` + zcat work.
 #
 : "${DRUSH_LOG:?DRUSH_LOG required}"
@@ -92,7 +103,22 @@ case "$*" in
     [ -n "${!var:-}" ] && echo
     exit 0 ;;
   "state:set "*)                    exit 0 ;;
+  "updatedb:status"*)               printf '%s' "${MOCK_PENDING_UPDATES:-}" ; exit 0 ;;
   "updatedb"*)                      exit "${MOCK_UPDATEDB_FAIL:-0}" ;;
+  "pm:list"*)
+    printf '%s\n' aincient_core aincient_chat aincient_assistant_ui aincient_pages
+    exit 0 ;;
+  "cget system.site page.front"*)   echo "${MOCK_FRONT_PATH:-/node/2}" ; exit 0 ;;
+  "php:eval"*)
+    case "$*" in
+      *FRONTCAUSE=*)
+        [ "${MOCK_FRONT_CAUSE_FAIL:-0}" = "1" ] && exit 1
+        [ -n "${MOCK_FRONT_CAUSE:-}" ] && printf 'FRONTCAUSE=%s\n' "$MOCK_FRONT_CAUSE" ;;
+      *FRONTDOOR=*)  printf 'FRONTDOOR=%s\n' "${MOCK_FRONT_STATUS-200}" ;;
+      *DYNROUTE=*)   printf 'DYNROUTE=%s\n' "${MOCK_LOGIN_STATUS:-200}" ;;
+      *AI_OK*)       [ "${MOCK_AI_BOUND:-1}" = "1" ] && printf 'AI_OK' ;;
+    esac
+    exit 0 ;;
   "pm:install "*)
     # MOCK_PM_INSTALL_FAIL names the one module whose enable fails.
     case "$*" in *" ${MOCK_PM_INSTALL_FAIL:-__none__} "*|*" ${MOCK_PM_INSTALL_FAIL:-__none__} -y"*) exit 1 ;; esac

@@ -54,7 +54,42 @@ case "$front_status" in
 esac
 if [ "$front_status" -ge 400 ]; then
   front=$($DRUSH cget system.site page.front --format=string 2>/dev/null || echo '?')
-  fail "front page returns HTTP $front_status for an anonymous visitor (page.front = ${front}) — the site has no working front door"
+  # An owner can choose a front page that refuses visitors on purpose or by
+  # accident: a page never published (403), or one later deleted (404). That is
+  # the site's CONTENT, not a broken site, and it was so before any update, so
+  # failing on it rolled back healthy upgrades (OSS Kerala, 0.37.0 + 0.38.0;
+  # DECISIONS 0562). Only those two causes pass, with a warning; a published front
+  # page that refuses, a path that doesn't resolve, or a 5xx still fails. A fresh
+  # install is strict (AINCIENT_HEALTH_STRICT_FRONT=1, set by converge): its front
+  # page is ours, seeded, and must open.
+  #
+  # The cause is read from the front path itself, not by comparing with the
+  # state before an upgrade: converge runs in the NEW image, so a "before" render
+  # would be new code on the old schema (DECISIONS 0562).
+  cause=""
+  if [ "${AINCIENT_HEALTH_STRICT_FRONT:-0}" != "1" ] && { [ "$front_status" = "403" ] || [ "$front_status" = "404" ]; }; then
+    cause="$($DRUSH php:eval '
+      $front = (string) \Drupal::config("system.site")->get("page.front");
+      $path = \Drupal::service("path_alias.manager")->getPathByAlias($front);
+      if (preg_match("#^/node/(\d+)$#", $path, $m)) {
+        $node = \Drupal::entityTypeManager()->getStorage("node")->load($m[1]);
+        if ($node === NULL) {
+          print "FRONTCAUSE=gone";
+        }
+        elseif (!$node->isPublished()) {
+          print "FRONTCAUSE=unpublished:" . str_replace(["\n", "\r"], " ", $node->label());
+        }
+      }
+    ' 2>/dev/null | sed -n 's/.*FRONTCAUSE=\(.*\)$/\1/p' | tail -1)" || cause=""
+  fi
+  case "$front_status:$cause" in
+    403:unpublished:*)
+      printf '[health] WARN: front page returns HTTP 403 because "%s" (page.front = %s) is not published — a content setting, not a broken site; publish it or choose another front page\n' "${cause#unpublished:}" "$front" >&2 ;;
+    404:gone)
+      printf '[health] WARN: front page returns HTTP 404 because the page it points at (page.front = %s) no longer exists — a content setting, not a broken site; choose another front page\n' "$front" >&2 ;;
+    *)
+      fail "front page returns HTTP $front_status for an anonymous visitor (page.front = ${front}) — the site has no working front door" ;;
+  esac
 fi
 
 # 5. A DYNAMIC route renders. `/` is the one URL on the site that is always warm:

@@ -866,9 +866,11 @@ main() {
     # health check renders the front page, so an install that finished without a
     # working front door (e.g. the demo homepage seed failed and page.front was
     # never repointed off the empty /node) fails HERE rather than booting a site
-    # that greets its first visitor with a 404.
+    # that greets its first visitor with a 404. Strict: a fresh install's front
+    # page is ours, so the owner-content exemption (healthcheck.sh check 4,
+    # DECISIONS 0562) does not apply.
     log "running health check"
-    "$HEALTHCHECK_CMD" || { write_result install-failed; recovery_hint; die "post-install health check failed"; }
+    AINCIENT_HEALTH_STRICT_FRONT=1 "$HEALTHCHECK_CMD" || { write_result install-failed; recovery_hint; die "post-install health check failed"; }
   fi
   # Packs on every start: a drop-in that failed to enable last time is retried,
   # and pm:install on an enabled module is a no-op.

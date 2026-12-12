@@ -549,6 +549,12 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
                         onChange={(v) => setRouting("front", typeof v === "string" ? v : "")}
                         types={["node"]}
                         adornment={<HandsOnMarker reachKey="site.front" />}
+                        whenUnpublished={
+                          <Notice tone="warning">
+                            This page isn’t published, so visitors to your site’s address get the
+                            access-denied page until you publish it.
+                          </Notice>
+                        }
                       />
                     </div>
                     <div id={fieldAnchorId("site.page_404")}>

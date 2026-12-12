@@ -398,9 +398,10 @@ export function KitGallery() {
           </div>
         </Specimen>
 
-        <Specimen name="Notice" note="A one-line outcome under the control that caused it. Success is announced politely, an error at once.">
+        <Specimen name="Notice" note="A one-line outcome under the control that caused it. Success and a warning are announced politely, an error at once.">
           <div className="ain-kitgallery__col">
             <Notice tone="success">Snapshot frozen — 12 pages.</Notice>
+            <Notice tone="warning">This page isn’t published, so visitors get the access-denied page.</Notice>
             <Notice tone="error">The snapshot could not be written.</Notice>
           </div>
         </Specimen>

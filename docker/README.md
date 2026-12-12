@@ -52,7 +52,11 @@ idempotent:
   image swap makes stale (extension paths, and the parsed-YAML bin — see below) →
   `drush updatedb` (runs this image's `hook_update_N` / `hook_post_update`) →
   `drush config:import` (re-asserts this image's `config/sync`) → `cache:rebuild` →
-  **health check** → **roll back to the snapshot** if anything fails.
+  **health check** → **roll back to the snapshot** if anything fails. The health
+  check (`healthcheck.sh`, also the image's Docker `HEALTHCHECK`) fails only for what
+  the upgrade can have broken: a front page that refuses visitors because the owner
+  never published it (403) or deleted it (404) is a `[health] WARN:`, not a failure;
+  a fresh install is strict (`AINCIENT_HEALTH_STRICT_FRONT=1`). DECISIONS 0562.
 - **Existing database, already converged by this very build** (a restart, a host
   reboot, a resting site woken by the Atelier engine) → **restart**: only the
   missing-code check, packs and (when the environment names some) credential seeds

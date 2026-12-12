@@ -806,3 +806,21 @@ fp_of() { { cat "$AINCIENT_FINGERPRINT_FILE"; printf 'import-config=%s\n' "${AIN
   [ "$status" -eq 0 ]
   grep -q "aincient:seed-credentials" "$DRUSH_LOG"
 }
+
+@test "fresh install runs the health gate strict (0562); an upgrade does not" {
+  probe="$BATS_TEST_TMPDIR/health-probe.sh"
+  printf '#!/usr/bin/env bash\necho "strict=${AINCIENT_HEALTH_STRICT_FRONT:-0}" >> "%s/health.env"\n' "$BATS_TEST_TMPDIR" > "$probe"
+  chmod +x "$probe"
+  export HEALTHCHECK_CMD="$probe"
+
+  export MOCK_INSTALLED=0
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  grep -qx "strict=1" "$BATS_TEST_TMPDIR/health.env"
+
+  : > "$BATS_TEST_TMPDIR/health.env"
+  export MOCK_INSTALLED=1
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  grep -qx "strict=0" "$BATS_TEST_TMPDIR/health.env"
+}

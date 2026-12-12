@@ -7,6 +7,21 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.38.1] — 2026-12-12
+
+**Updates no longer fail on a site whose front page isn't published yet.**
+- An update stopped and put the site's data back when the page chosen as the front page had
+  never been published, even though the update itself had worked. A front page that is still a
+  draft, or that was deleted, now gets a note in the update log instead. The site updates, and
+  the front page behaves as it did before.
+- **Navigation & Pages → Special pages** now warns when the front page you pick isn't
+  published: until you publish it, visitors to your site's address get the access-denied page.
+  You can still choose it.
+- Fixes a text-format setting that always showed as changed after updating to Drupal 11.5.
+
+To update, run `atelier app update`. If an earlier update to 0.37.0 or 0.38.0 stopped on your
+site's front page, this update goes through.
+
 ## [0.38.0] — 2026-12-12
 
 **A site structure view you can work in, and Redirects in a room of its own.**
