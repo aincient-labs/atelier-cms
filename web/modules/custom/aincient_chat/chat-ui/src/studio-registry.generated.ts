@@ -15,7 +15,7 @@
 // (`studio-fence.test.ts`).
 
 import type { StudioDef } from "./studio-module";
-import { BlocksIcon, ChatBubbleIcon, DocumentIcon, LayoutIcon, LibraryIcon, PaletteIcon, ShieldCheckIcon, WrenchIcon } from "./kit/icons";
+import { ArrowLeftRightIcon, BlocksIcon, ChatBubbleIcon, DocumentIcon, LayoutIcon, LibraryIcon, PaletteIcon, ShieldCheckIcon, WrenchIcon } from "./kit/icons";
 
 export const GENERATED_STUDIOS: Record<string, StudioDef> = {
   checks: { name: "Checks", Icon: ShieldCheckIcon, load: () => import("@studio/aincient_audit/ui/index.tsx") },
@@ -25,5 +25,6 @@ export const GENERATED_STUDIOS: Record<string, StudioDef> = {
   globals: { name: "Navigation & Pages", shortName: "Navigation", Icon: LayoutIcon, load: () => import("@studio/aincient_studio_site/ui/index.tsx") },
   library: { name: "Library", Icon: ChatBubbleIcon },
   media: { name: "Library", Icon: LibraryIcon, load: () => import("@studio/aincient_studio_media/ui/index.tsx") },
+  redirects: { name: "Redirects", Icon: ArrowLeftRightIcon, load: () => import("@studio/aincient_studio_site/ui/redirects.tsx") },
   settings: { name: "Settings", Icon: WrenchIcon, load: () => import("@studio/aincient_studio_site/ui/settings.tsx") },
 };

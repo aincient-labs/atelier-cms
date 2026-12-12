@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { PanelBar, ReferenceField, Tabs, StudioActionsPortal, DraftActions, XIcon, useStudioUI, IconButton, Notice, StudioStatus, LoadingState, useRailInert } from "@console/kit";
+import type { ReactNode } from "react";
+import { PanelBar, ReferenceField, Tabs, StudioActionsPortal, DraftActions, XIcon, useStudioUI, IconButton, Notice, StudioStatus, LoadingState, useRailInert, useWideLayout } from "@console/kit";
 import {
   HandsOnMarker,
   apiUrl,
@@ -25,16 +26,17 @@ import {
   type StructureMove,
 } from "@console/sdk";
 import { MenuEditor } from "./menu-editor";
-import { RedirectsView } from "./redirects-view";
-import { StructureMovesDialog, StructureView, previewStructure, type AddedPage } from "./structure-view";
+import { RedirectsLink } from "./room-links";
+import { StructureMovesDialog, StructureView, previewStructure, type AddedPage, type PageRole } from "./structure-view";
 import { appendPage, sameStructure, seedStructure } from "./structure-tree";
 
 /**
  * The Navigation & Pages studio (machine id `globals`; DECISIONS 0372).
  *
- * Three views (C-10): Structure (every page in one tree — addresses, order,
- * Add page — plus the front/404/403 "Special pages"), Header and footer, and
- * Redirects.
+ * Three views: Structure (every page in one tree — addresses, order, Add
+ * page), Header and footer, and Special pages (front/404/403; owner,
+ * 2026-12-11; a page's role can also be set on its opened row).
+ * Redirects left for a room of their own in 0.38.0 (DECISIONS 0560, room:D-03).
  *
  * What's left of the old Globals studio after the identity half moved to Identity
  * (design_system) and email/privacy to Settings: the two chrome MENUS (main +
@@ -63,7 +65,7 @@ const NAV_LAYOUT_KEYS: Record<"header" | "footer", string[]> = {
 /** The page-routing slots this surface owns (front/404/403 — NOT `mail`). */
 const ROUTING_KEYS = ["front", "page_404", "page_403"] as const;
 
-type Tab = "structure" | "chrome" | "redirects";
+type Tab = "structure" | "chrome" | "special";
 
 /** The number of changed fields vs the saved baseline (drives the dirty badge).
  *  Scoped to THIS surface: arrangement knobs, menus, and the routing slots. */
@@ -137,14 +139,22 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
   const [baseline, setBaseline] = useState<ChromeDraft | null>(null);
   const [draft, setDraft] = useState<ChromeDraft | null>(null);
   // Structure opens first; a deep link to a menu lands on Header and footer.
-  const [tab, setTab] = useState<Tab>(() => (requestedFieldAnchor()?.startsWith("menus.") ? "chrome" : "structure"));
+  const [tab, setTab] = useState<Tab>(() => {
+    const field = requestedFieldAnchor() ?? "";
+    return field.startsWith("menus.") ? "chrome" : field.startsWith("site.") ? "special" : "structure";
+  });
+  // The tree gets the wide layout — chat plus the tree at full width, and no
+  // preview (owner, 2026-12-11: it confused more than it showed); Header and
+  // footer and Special pages keep the preview + rail.
+  const wide = tab === "structure";
+  useWideLayout(wide);
   // The manifest's decorated structure (titles, addresses) for display; the
   // draft holds only the tree Publish sends.
   const [siteStructure, setSiteStructure] = useState<SiteStructure | null>(null);
   // The addresses a structure publish would move, while the confirmation is open.
   const [confirmMoves, setConfirmMoves] = useState<StructureMove[] | null>(null);
   const [publishing, setPublishing] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<ReactNode>(null);
   const [error, setError] = useState<string | null>(null);
   const lastPushed = useRef<ChromeDraft | null>(null);
 
@@ -259,6 +269,21 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
     update(next);
   };
 
+  // A row's Special page (room:D-02): the page takes `role`, and gives up any
+  // other role it held; null takes every role off it.
+  const setPageRole = (page: number, role: PageRole | null) => {
+    if (!draft) return;
+    const token = `entity:node:${page}`;
+    const next = cloneChromeDraft(draft);
+    const site = { ...next.identity.site };
+    for (const key of ROUTING_KEYS) {
+      if (key === role) site[key] = token;
+      else if (site[key] === token) site[key] = "";
+    }
+    next.identity.site = site;
+    update(next);
+  };
+
   const save = useCallback(async () => {
     if (!draft) return;
     setPublishing(true);
@@ -300,9 +325,14 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
       pushChrome(working);
       const moved = Array.isArray(data?.moved) ? data.moved.length : 0;
       setNotice(
-        moved > 0
-          ? `Published to the live site. ${moved === 1 ? "One address moved" : `${moved} addresses moved`}; the old ${moved === 1 ? "address redirects" : "addresses redirect"} to the new.`
-          : "Published to the live site.",
+        moved > 0 ? (
+          <>
+            Published to the live site. {moved === 1 ? "One address moved" : `${moved} addresses moved`}; the old{" "}
+            {moved === 1 ? "address redirects" : "addresses redirect"} to the new. <RedirectsLink />
+          </>
+        ) : (
+          "Published to the live site."
+        ),
       );
       reloadChromePreview();
       offerWrapup(runtime.activeThread().remoteId);
@@ -432,48 +462,13 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
                       tree={draft.structure?.tree ?? []}
                       draftChanged={structureDirty}
                       headerLinks={draft.menus.main}
+                      roles={draft.identity.site}
                       onChange={setStructureTree}
                       onAddToHeader={addToHeader}
+                      onRole={setPageRole}
                       onPageAdded={pageAdded}
                       onStructureReplaced={structureReplaced}
                     />
-                    <div className="ain-studio__subgroup">
-                      <h4 className="ain-studio__subtitle">Special pages</h4>
-                      <p className="ain-studio__groupnote">
-                        Which page answers each special URL. Anything left empty falls back
-                        to the shipped default — set only what you want to own.
-                      </p>
-                      <div id={fieldAnchorId("site.front")}>
-                        <ReferenceField
-                          label="Front page"
-                          meaning="The page shown at your site’s root URL. Empty = the default front page."
-                          value={draft.identity.site.front}
-                          onChange={(v) => setRouting("front", typeof v === "string" ? v : "")}
-                          types={["node"]}
-                          adornment={<HandsOnMarker reachKey="site.front" />}
-                        />
-                      </div>
-                      <div id={fieldAnchorId("site.page_404")}>
-                        <ReferenceField
-                          label="Not-found page (404)"
-                          meaning="Shown when a visitor hits a URL that doesn’t exist."
-                          value={draft.identity.site.page_404}
-                          onChange={(v) => setRouting("page_404", typeof v === "string" ? v : "")}
-                          types={["node"]}
-                          adornment={<HandsOnMarker reachKey="site.page_404" />}
-                        />
-                      </div>
-                      <div id={fieldAnchorId("site.page_403")}>
-                        <ReferenceField
-                          label="Access-denied page (403)"
-                          meaning="Shown when a visitor isn’t allowed to see a page."
-                          value={draft.identity.site.page_403}
-                          onChange={(v) => setRouting("page_403", typeof v === "string" ? v : "")}
-                          types={["node"]}
-                          adornment={<HandsOnMarker reachKey="site.page_403" />}
-                        />
-                      </div>
-                    </div>
                   </div>
                 ),
               },
@@ -538,11 +533,44 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
                 ),
               },
               {
-                value: "redirects",
-                label: "Redirects",
+                value: "special",
+                label: "Special pages",
                 content: (
                   <div className="ain-globals__panel">
-                    <RedirectsView />
+                    <p className="ain-studio__groupnote">
+                      Which page answers each special URL. Anything left empty falls back
+                      to the shipped default — set only what you want to own.
+                    </p>
+                    <div id={fieldAnchorId("site.front")}>
+                      <ReferenceField
+                        label="Front page"
+                        meaning="The page shown at your site’s root URL. Empty = the default front page."
+                        value={draft.identity.site.front}
+                        onChange={(v) => setRouting("front", typeof v === "string" ? v : "")}
+                        types={["node"]}
+                        adornment={<HandsOnMarker reachKey="site.front" />}
+                      />
+                    </div>
+                    <div id={fieldAnchorId("site.page_404")}>
+                      <ReferenceField
+                        label="Not-found page (404)"
+                        meaning="Shown when a visitor hits a URL that doesn’t exist."
+                        value={draft.identity.site.page_404}
+                        onChange={(v) => setRouting("page_404", typeof v === "string" ? v : "")}
+                        types={["node"]}
+                        adornment={<HandsOnMarker reachKey="site.page_404" />}
+                      />
+                    </div>
+                    <div id={fieldAnchorId("site.page_403")}>
+                      <ReferenceField
+                        label="Access-denied page (403)"
+                        meaning="Shown when a visitor isn’t allowed to see a page."
+                        value={draft.identity.site.page_403}
+                        onChange={(v) => setRouting("page_403", typeof v === "string" ? v : "")}
+                        types={["node"]}
+                        adornment={<HandsOnMarker reachKey="site.page_403" />}
+                      />
+                    </div>
                   </div>
                 ),
               },

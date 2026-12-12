@@ -57,11 +57,26 @@ final class CapabilityRosterTaintGuardTest extends UnitTestCase {
     'ProposeComponentConstraint',
     'ProposeDesignTokens',
     'ProposeMediaName',
+    // The Redirects agent's change tool (DECISIONS 0560, room:D-05): checks
+    // proposed adds/edits/deletes against the store's rules WITHOUT writing and
+    // emits a card; the owner's Apply saves them through the room's routes under
+    // the owner's permission. A hostile missing-address path can at worst put a
+    // wrong row in a card a person reviews. Taint-safe.
+    'ProposeRedirects',
     // Read-only docs search + page read over the docs SHIPPED in this release
     // (aincient_core/docs), not fetched: our own text, so nothing tainted
     // enters the model through them (plans/docs-search.md D5). Taint-safe.
     'ReadDocsPage',
     'ReadMetaTags',
+    // Read-only: page id, title and address by search, for a redirect target
+    // (room:D-05). Access-checked. Taint-safe.
+    'FindPages',
+    // Read-only: the missing-addresses log. Its paths are visitor-typed (outside
+    // text), JSON-quoted, capped and labelled as data; the only tool they can
+    // steer is ProposeRedirects, which writes nothing. Taint-safe.
+    'ReadMissingAddresses',
+    // Read-only: one page of the site's redirects. Taint-safe.
+    'ReadRedirects',
     'ResetPreview',
     // Routing-only: emits a `logo_handoff` card that deep-links to Identity →
     // Logo when an attached image is meant as the logo/favicon. It PLACES

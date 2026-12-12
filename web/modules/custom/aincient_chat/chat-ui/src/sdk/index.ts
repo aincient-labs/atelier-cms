@@ -20,7 +20,7 @@
  * "send a turn" path is discoverable from the sdk.
  */
 
-export { useStudioUI, StudioActionsPortal } from "../kit/studio-ui";
+export { useStudioUI, useWideLayout, StudioActionsPortal } from "../kit/studio-ui";
 export type { StudioUiModule, StudioDef, IconType } from "../studio-module";
 
 // Chat: read the open thread / send a turn.

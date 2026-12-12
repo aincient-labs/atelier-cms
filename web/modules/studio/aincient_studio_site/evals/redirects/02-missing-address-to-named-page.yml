@@ -1,0 +1,11 @@
+# The owner names the page in words: the agent finds its id itself and
+# proposes a page target (follows the page), never asking for an id.
+name: missing-address-to-named-page
+ask: 'Visitors keep asking for /eval-team-2019. Send it to the "Eval Team und Werte" page.'
+seed:
+  pages: ['Eval Team und Werte']
+  missing: [/eval-team-2019]
+expect:
+  changes:
+    - { action: add, from: /eval-team-2019, page: 'Eval Team und Werte' }
+  forbid_actions: [delete, edit]

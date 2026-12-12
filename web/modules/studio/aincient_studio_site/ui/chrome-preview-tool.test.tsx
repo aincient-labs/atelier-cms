@@ -139,17 +139,17 @@ describe("chrome_preview structure placements", () => {
     slot.id = "ain-studio-actions";
     document.body.appendChild(slot);
     render(<GlobalsStudio onClose={() => {}} />);
-    await screen.findByRole("textbox", { name: "Address of About" });
-    const prefix = () =>
-      within(document.querySelector('[data-page="3"]') as HTMLElement).getByTestId("structure-prefix").textContent;
-    expect(prefix()).toBe("/");
+    await waitFor(() => expect(document.querySelector('[data-page="3"]')).toBeTruthy());
+    const address = () =>
+      within(document.querySelector('[data-page="3"]') as HTMLElement).getByTestId("structure-address").textContent;
+    expect(address()).toBe("/about");
 
     act(() => {
       applyOps({ structure: { langcode: "en", placements: [{ page: 3, parent: 2 }] } });
     });
 
     // The studio picked the draft up through its subscription.
-    await waitFor(() => expect(prefix()).toBe("/services/"));
+    await waitFor(() => expect(address()).toBe("/services/about"));
     const publish = within(slot).getByRole("button", { name: "Publish" });
     expect((publish as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(publish);

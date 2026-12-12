@@ -438,16 +438,18 @@ aincient_pages.structure_add_page:
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie', 'basic_auth']
 
-# ── Redirects (Navigation & Pages → Redirects; DECISIONS 0556, D-09) ────────
+# ── Redirects (the Redirects room; DECISIONS 0556 D-09, 0560 room:D-03) ─────
 # Old addresses and where they go, plus the missing-addresses log (m3-2).
-# Saved at once: a redirect is a deliberate one-row live write.
+# Saved at once: a redirect is a deliberate one-row live write. Gated by the
+# Redirects room's own permission (it left Navigation & Pages in 0.38.0). The
+# list is GET /atelier/redirects/list: GET /atelier/redirects is the room.
 aincient_pages.redirects:
-  path: '/atelier/redirects'
+  path: '/atelier/redirects/list'
   defaults:
     _controller: '\Drupal\aincient_pages\Controller\RedirectsController::list'
   methods: [GET]
   requirements:
-    _permission: 'use aincient studio globals'
+    _permission: 'use aincient studio redirects'
   options:
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie', 'basic_auth']
@@ -459,7 +461,7 @@ aincient_pages.redirects_add:
     _controller: '\Drupal\aincient_pages\Controller\RedirectsController::add'
   methods: [POST]
   requirements:
-    _permission: 'use aincient studio globals'
+    _permission: 'use aincient studio redirects'
   options:
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie', 'basic_auth']
@@ -471,7 +473,7 @@ aincient_pages.redirects_import:
     _controller: '\Drupal\aincient_pages\Controller\RedirectsController::import'
   methods: [POST]
   requirements:
-    _permission: 'use aincient studio globals'
+    _permission: 'use aincient studio redirects'
   options:
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie', 'basic_auth']
@@ -483,7 +485,7 @@ aincient_pages.redirects_missing:
     _controller: '\Drupal\aincient_pages\Controller\RedirectsController::missing'
   methods: [GET]
   requirements:
-    _permission: 'use aincient studio globals'
+    _permission: 'use aincient studio redirects'
   options:
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie', 'basic_auth']
@@ -495,7 +497,7 @@ aincient_pages.redirects_missing_resolve:
     _controller: '\Drupal\aincient_pages\Controller\RedirectsController::resolveMissing'
   methods: [POST]
   requirements:
-    _permission: 'use aincient studio globals'
+    _permission: 'use aincient studio redirects'
   options:
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie', 'basic_auth']
@@ -507,7 +509,7 @@ aincient_pages.redirects_update:
     _controller: '\Drupal\aincient_pages\Controller\RedirectsController::update'
   methods: [POST]
   requirements:
-    _permission: 'use aincient studio globals'
+    _permission: 'use aincient studio redirects'
     id: '\d+'
   options:
     _disable_route_normalizer: 'TRUE'
@@ -520,7 +522,7 @@ aincient_pages.redirects_delete:
     _controller: '\Drupal\aincient_pages\Controller\RedirectsController::delete'
   methods: [DELETE]
   requirements:
-    _permission: 'use aincient studio globals'
+    _permission: 'use aincient studio redirects'
     id: '\d+'
   options:
     _disable_route_normalizer: 'TRUE'

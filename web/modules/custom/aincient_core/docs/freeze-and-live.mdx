@@ -54,7 +54,9 @@ Inside the appliance these are `drush aincient:freeze`, `aincient:snapshots`, `a
 
 - **Backups include snapshots.** `atelier data backup` bundles them, and a restore brings back both the snapshots and which one was being served.
 - **Disk.** Each snapshot holds a full copy of the site's pages, stylesheets and resized images. Housekeeping keeps the ten most recent snapshots plus everything you marked as kept.
-- **A page missing from the snapshot** shows the snapshot's own "not found" page. While a snapshot is served, ordinary page views never reach the live application — which is also why the public site stays up while Atelier updates itself. Freezing is not a security lockdown: sign-in, the console, form submissions and signed-in requests still reach the application. For that, see [Security incident response](/incident-response).
+- **A page missing from the snapshot** shows the snapshot's own "not found" page. A moved page's
+  old address is the exception: it redirects to the new one, as on the live site (see
+  [Redirects](/redirects)). While a snapshot is served, ordinary page views never reach the live application — which is also why the public site stays up while Atelier updates itself. Freezing is not a security lockdown: sign-in, the console, form submissions and signed-in requests still reach the application. For that, see [Security incident response](/incident-response).
 - **Site search** returns no results to visitors while frozen: a search is answered from the snapshot, which holds no results. Forms still work — a form submission reaches the live application.
 - **Behind a CDN.** Frozen pages are sent with `Cache-Control: public, max-age=300` and an `X-Atelier-Served: frozen` header; logged-in responses stay private. After switching snapshots, allow up to five minutes for cached pages to refresh, or purge your CDN.
 

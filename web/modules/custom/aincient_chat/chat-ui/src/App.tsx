@@ -2223,9 +2223,14 @@ export function App() {
   // sheet never lingers across a switch.
   const [editOpen, setEditOpen] = useState(false);
   const [convoOpen, setConvoOpen] = useState(false);
+  // The wide layout (room:E-01): a studio view asks for chat + itself at full
+  // width (useWideLayout); the preview then opens on demand.
+  const [wide, setWide] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   useEffect(() => {
     setEditOpen(false);
     setConvoOpen(false);
+    setPreviewOpen(false);
   }, [paneStudio]);
   const studioUI = useMemo(
     () => ({
@@ -2234,8 +2239,12 @@ export function App() {
       toggleEdit: () => { setEditOpen((v) => !v); setConvoOpen(false); },
       toggleConvo: () => { setConvoOpen((v) => !v); setEditOpen(false); },
       closeSheets: () => { setEditOpen(false); setConvoOpen(false); },
+      wide,
+      setWide,
+      previewOpen,
+      setPreviewOpen,
     }),
-    [editOpen, convoOpen],
+    [editOpen, convoOpen, wide, previewOpen],
   );
   // The studio editor's close (X) drops back to chat: enter the default studio
   // room. The machine switches to a fresh conversation there, derives the studio,
@@ -2290,6 +2299,8 @@ export function App() {
         className={`ain-shell${sidebarOpen ? "" : " ain-shell--collapsed"}${paneStudio ? " ain-shell--studio" : ""}`}
         data-studio-edit={paneStudio && editOpen ? "open" : undefined}
         data-studio-convo={paneStudio && convoOpen ? "open" : undefined}
+        data-studio-layout={paneStudio && wide ? "wide" : undefined}
+        data-studio-preview={paneStudio && wide && previewOpen ? "open" : undefined}
         // Test anchors (tests/e2e). The shell is the single place that knows
         // BOTH which studio is active and which room it resolved to, so the e2e
         // suite reads routing off these two attributes rather than re-deriving

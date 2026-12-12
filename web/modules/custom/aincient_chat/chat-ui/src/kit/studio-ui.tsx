@@ -35,6 +35,20 @@ export type StudioUI = {
   toggleConvo: () => void;
   /** Force both sheets closed (sheet ✕, scrim tap, leaving the studio). */
   closeSheets: () => void;
+  /**
+   * The WIDE layout (room:E-01, DECISIONS 0560): the active studio asked for
+   * two panels — the chat and its own view at full width — instead of chat ·
+   * preview · rail. The rail element becomes the canvas (never a sheet), the
+   * preview steps aside and opens on demand ({@link previewOpen}). A studio asks
+   * with {@link useWideLayout}; the shell stamps `data-studio-layout="wide"`.
+   */
+  wide?: boolean;
+  /** Ask for (or drop) the wide layout — use {@link useWideLayout}, not this. */
+  setWide?: (on: boolean) => void;
+  /** In the wide layout: the preview is open beside (desktop) or over (narrow) the view. */
+  previewOpen?: boolean;
+  /** Open or close the on-demand preview of the wide layout. */
+  setPreviewOpen?: (open: boolean) => void;
 };
 
 const noop = () => {};
@@ -76,8 +90,28 @@ export const RAIL_SHEET_QUERY = "(max-width: 1099px)";
  * desktop the rail is a column and always reachable.
  */
 export function useRailInert(): boolean {
-  const { editOpen } = useStudioUI();
-  return useMediaQuery(RAIL_SHEET_QUERY) && !editOpen;
+  const { editOpen, wide } = useStudioUI();
+  // In the wide layout the rail element is the canvas, never a parked sheet.
+  return useMediaQuery(RAIL_SHEET_QUERY) && !editOpen && !wide;
+}
+
+/**
+ * Ask the shell for the wide layout while `on` (room:E-01): chat plus this
+ * studio's view at full width, the preview on demand. Dropped again when `on`
+ * turns false or the studio unmounts, so a studio can ask per view (the
+ * Navigation & Pages tree is wide; its Header and footer view keeps the rail
+ * beside the preview).
+ */
+export function useWideLayout(on: boolean): void {
+  const { setWide, setPreviewOpen } = useStudioUI();
+  useEffect(() => {
+    if (!setWide) return;
+    setWide(on);
+    return () => {
+      setWide(false);
+      setPreviewOpen?.(false);
+    };
+  }, [on, setWide, setPreviewOpen]);
 }
 
 /** The width at and below which a studio docks the chat and lifts the conversation as a sheet. */

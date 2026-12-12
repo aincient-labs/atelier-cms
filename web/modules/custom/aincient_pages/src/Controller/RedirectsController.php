@@ -24,7 +24,7 @@ final class RedirectsController implements ContainerInjectionInterface {
     return new self($container->get('aincient_pages.redirects'));
   }
 
-  /** GET /atelier/redirects?q=&offset= */
+  /** GET /atelier/redirects/list?q=&offset= */
   public function list(Request $request): JsonResponse {
     if (!$this->redirects->available()) {
       return new JsonResponse(['error' => 'Redirects are not available on this site.'], 409);

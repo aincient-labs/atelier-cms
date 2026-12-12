@@ -167,20 +167,22 @@ final class PageSpikeController implements ContainerInjectionInterface {
   public function renderChrome(array $headerProps, array $footerProps): Response {
     // The draft Breadcrumbs switch is a header setting but not a header prop:
     // when on, the preview shows a sample trail under the header.
-    $sampleTrail = (bool) ($headerProps['breadcrumbs'] ?? FALSE);
+    $trailOn = (bool) ($headerProps['breadcrumbs'] ?? FALSE);
     unset($headerProps['breadcrumbs']);
     $header = $this->component('site-header', $headerProps);
     $this->chrome->cacheability()->applyTo($header);
+    $trail = $trailOn ? $this->component('breadcrumb', [
+      'items' => [
+        ['label' => (string) t('Home'), 'url' => '#'],
+        ['label' => (string) t('Services'), 'url' => '#'],
+      ],
+      'current' => (string) t('Web design'),
+    ]) : [];
+    $body = $this->chromePreviewBody();
     $build = [
       $header,
-      $sampleTrail ? $this->component('breadcrumb', [
-        'items' => [
-          ['label' => (string) t('Home'), 'url' => '#'],
-          ['label' => (string) t('Services'), 'url' => '#'],
-        ],
-        'current' => (string) t('Web design'),
-      ]) : [],
-      $this->chromePreviewBody(),
+      $trail,
+      $body,
       $this->component('site-footer', $footerProps),
     ];
     $content = (string) $this->renderer->renderInIsolation($build);

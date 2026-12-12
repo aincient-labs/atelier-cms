@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { EmptyState, Notice, PanelBar } from "@console/kit";
+import { EmptyState, IconButton, Notice, PanelBar, XIcon, useStudioUI } from "@console/kit";
 import {
   apiUrl,
   getChromeDraft,
@@ -36,6 +36,8 @@ const FADE_MS = 260;
 type Layer = { key: number; html: string; shown: boolean };
 
 export function GlobalsPreview() {
+  // In the wide layout the preview is on demand (room:D-01): it can close itself.
+  const { wide, setPreviewOpen } = useStudioUI();
   const [layers, setLayers] = useState<Layer[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
@@ -89,11 +91,12 @@ export function GlobalsPreview() {
     const seq = ++reqSeq.current;
     // The site structure isn't part of the chrome render.
     const { structure: _structure, ...chrome } = draft;
+    const body = chrome;
     fetch(PREVIEW_URL, {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(chrome),
+      body: JSON.stringify(body),
     })
       .then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((text) => {
@@ -136,7 +139,16 @@ export function GlobalsPreview() {
 
   return (
     <div className="ain-preview" data-testid="studio-preview" data-studio="globals">
-      <PanelBar title={updating ? "Updating preview…" : "Live preview · unsaved draft"} />
+      <PanelBar
+        title={updating ? "Updating preview…" : "Live preview · unsaved draft"}
+        actions={
+          wide ? (
+            <IconButton label="Close preview" onClick={() => setPreviewOpen?.(false)}>
+              <XIcon />
+            </IconButton>
+          ) : undefined
+        }
+      />
       <div className={`ain-preview__progress${updating ? " is-active" : ""}`} aria-hidden="true" />
       {error ? (
         <Notice tone="error" panel>{error}</Notice>

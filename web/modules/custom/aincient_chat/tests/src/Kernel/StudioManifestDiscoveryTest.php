@@ -80,10 +80,11 @@ final class StudioManifestDiscoveryTest extends KernelTestBase {
     // content exactly where its attribute plugin used to — the id and the
     // order are frozen (0425), only the home moved.
     // Weight order, exactly where the attribute plugins used to sit: the Site
-    // studios (20 + 30, one module, two ids — Phase E.3), Components (40),
+    // studios (20 + 21 + 30, one module, three ids — Phase E.3, Redirects
+    // 0560), Components (40),
     // Content (50, Phase E.4), the Library family (60 + 70, one module, two
     // ids). Identity (10) and Checks are not enabled here.
-    $expected = [...self::BUILT_IN, 'globals', 'settings', 'components', 'content'];
+    $expected = [...self::BUILT_IN, 'globals', 'redirects', 'settings', 'components', 'content'];
     $this->assertSame([...$expected, 'library', 'media', 'studio_test'], $this->manager()->keys());
     $this->assertNull($this->manager()->get('studio_bad_test'));
   }

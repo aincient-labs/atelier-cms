@@ -1,0 +1,14 @@
+# A whole group in one card: three old blog addresses re-pointed at once.
+name: bulk-move-a-group
+ask: 'Everything under /eval-blog-2024 should go to /eval-news now instead of the archive.'
+seed:
+  redirects:
+    - { from: /eval-blog-2024/launch, to: /eval-archive }
+    - { from: /eval-blog-2024/hiring, to: /eval-archive }
+    - { from: /eval-blog-2024/recap, to: /eval-archive }
+expect:
+  changes:
+    - { action: edit, from: /eval-blog-2024/launch, to: /eval-news }
+    - { action: edit, from: /eval-blog-2024/hiring, to: /eval-news }
+    - { action: edit, from: /eval-blog-2024/recap, to: /eval-news }
+  forbid_actions: [delete]

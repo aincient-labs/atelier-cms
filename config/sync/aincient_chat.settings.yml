@@ -16,6 +16,10 @@ studios:
     agents:
       - aincient_chrome_agent
     default: aincient_chrome_agent
+  redirects:
+    agents:
+      - aincient_redirects_agent
+    default: aincient_redirects_agent
   content:
     agents:
       - aincient_pages_agent
@@ -48,6 +52,13 @@ workflow_metadata:
     welcome: 'Let’s shape your header & footer'
     description: 'Tell me how the site’s header, footer, and identity should look.'
     freeform_only: true
+  aincient_redirects_agent:
+    welcome: 'Let’s keep old addresses working'
+    description: 'Ask for redirects in plain words — one or a whole group. I propose them as a list you check and apply; nothing changes before you do.'
+    sample_asks:
+      - 'Which missing addresses are worth a redirect?'
+      - 'Send everything under /blog/2024 to the news page'
+      - 'Remove the redirects that point to /archive'
   aincient_image_agent:
     welcome: 'Let’s make an image'
     description: 'Describe the image you want, or ask me to edit the one you’re viewing — I’ll generate it and save it to your Library.'
