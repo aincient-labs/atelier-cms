@@ -133,6 +133,19 @@ echo "== assert: console reachability =="
 [ "$(http http://app/)" = "200" ]           && ok "front page 200"            || bad "front page not 200"
 [ "$(http http://app/user/login)" = "200" ] && ok "/user/login 200"           || bad "/user/login not 200"
 [ "$(http http://app/atelier)" = "403" ]    && ok "/atelier 403 for anon"    || bad "/atelier not 403 for anon"
+[ "$(http http://app/core/install.php)" = "403" ] && ok "web installer denied (403)" || bad "/core/install.php not 403"
+
+echo "== assert: the worker pool is capped and queues (DECISIONS 0542) =="
+# 32 concurrent requests against a 16-worker pool: every one must still answer
+# 200 (queued, not refused), and Apache must never run more than 16 children.
+# `-o` binds to one URL, so each URL gets its own: otherwise 31 page bodies
+# land in stdout among the status codes.
+codes="$(docker run --rm --network "$NET" curlimages/curl:latest -s -w '%{http_code}\n' \
+  --parallel --parallel-max 32 $(for _ in $(seq 1 32); do printf -- '-o /dev/null http://app/user/login '; done) 2>/dev/null || true)"
+n200="$(printf '%s\n' "$codes" | grep -c '^200$' || true)"
+[ "$n200" = "32" ] && ok "32 concurrent requests all 200" || bad "concurrent burst: $n200/32 answered 200"
+kids="$("${COMPOSE[@]}" exec -T app sh -c 'grep -lx apache2 /proc/[0-9]*/comm 2>/dev/null | wc -l' | tr -d ' \r')"
+[ "${kids:-99}" -le 17 ] && ok "apache2 processes after burst: $kids (≤ 16 workers + parent)" || bad "apache2 processes: $kids (> 17)"
 
 echo "== assert: the edge sends the baseline security headers =="
 # docker/edge.conf: every response carries them, once. Drupal's own nosniff and

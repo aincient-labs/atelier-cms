@@ -20,6 +20,7 @@ import {
   subscribeMedia,
   subscribeRoom,
 } from "@console/sdk";
+import { FocalPicker, type Focal } from "./focal-picker";
 
 /**
  * The Media studio's editor rail — the NON-AI way to edit one image-media item.
@@ -48,6 +49,7 @@ export function MediaStudio({ onClose: _onClose }: { onClose: () => void }) {
   useSyncExternalStore(subscribeRoom, roomVersion);
   const [name, setName] = useState(detail?.name ?? "");
   const [alt, setAlt] = useState(detail?.alt ?? "");
+  const [focal, setFocal] = useState<Focal | null>(detail?.focal ?? null);
   const [saving, setSaving] = useState(false);
   const [replacing, setReplacing] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -62,8 +64,19 @@ export function MediaStudio({ onClose: _onClose }: { onClose: () => void }) {
       loadedId.current = detail.id;
       setName(detail.name);
       setAlt(detail.alt);
+      setFocal(detail.focal ?? null);
       setSaved(false);
       setError(null);
+    }
+  }, [detail]);
+
+  // A replaced file comes back with its own focus point (the new picture starts
+  // centred); follow it rather than keep the old picture's point as an edit.
+  const loadedPreview = useRef(detail?.preview);
+  useEffect(() => {
+    if (detail && detail.preview !== loadedPreview.current) {
+      loadedPreview.current = detail.preview;
+      setFocal(detail.focal ?? null);
     }
   }, [detail]);
 
@@ -96,7 +109,9 @@ export function MediaStudio({ onClose: _onClose }: { onClose: () => void }) {
   const editSource = getEditSource();
   const canReplaceOriginal = !!detail && !!editSource && editSource.id === detail.id;
 
-  const dirty = !!detail && (name !== detail.name || alt !== detail.alt);
+  const focalMoved =
+    !!detail && !!focal && !!detail.focal && (focal.x !== detail.focal.x || focal.y !== detail.focal.y);
+  const dirty = !!detail && (name !== detail.name || alt !== detail.alt || focalMoved);
   // The SHELF (browse) room and the id-less "new image" room have nothing loaded
   // yet — their hints invite a pick / a prompt rather than a skeleton that
   // never fills.
@@ -118,7 +133,7 @@ export function MediaStudio({ onClose: _onClose }: { onClose: () => void }) {
     setSaving(true);
     setError(null);
     try {
-      await saveMediaMetadata({ name: name.trim(), alt: alt.trim() });
+      await saveMediaMetadata({ name: name.trim(), alt: alt.trim(), ...(focalMoved ? { focal } : {}) });
       setSaved(true);
       window.setTimeout(() => setSaved(false), 1400);
     } catch (e) {
@@ -126,7 +141,7 @@ export function MediaStudio({ onClose: _onClose }: { onClose: () => void }) {
     } finally {
       setSaving(false);
     }
-  }, [detail, dirty, name, alt]);
+  }, [detail, dirty, name, alt, focal, focalMoved]);
 
   const onReplace = useCallback(async (file: File) => {
     setReplacing(true);
@@ -205,7 +220,7 @@ export function MediaStudio({ onClose: _onClose }: { onClose: () => void }) {
               variant="primary"
               onClick={() => void save()}
               disabled={!dirty || saving}
-              title={dirty ? "Save name & alt text" : "No unsaved changes"}
+              title={dirty ? "Save your changes" : "No unsaved changes"}
             >
               {saving ? <SpinnerIcon className="ain-spin" /> : saved ? <CheckIcon /> : null}
               <span>{saved ? "Saved" : "Save"}</span>
@@ -250,6 +265,10 @@ export function MediaStudio({ onClose: _onClose }: { onClose: () => void }) {
               placeholder="Describe the image for screen readers and SEO"
             />
           </label>
+
+          {focal && (
+            <FocalPicker src={detail.preview} value={focal} onChange={(next) => { setFocal(next); setSaved(false); }} />
+          )}
 
           <div className="ain-field">
             <span className="ain-field__label">File</span>

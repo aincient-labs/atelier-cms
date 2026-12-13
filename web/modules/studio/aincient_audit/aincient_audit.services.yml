@@ -18,6 +18,18 @@ services:
     arguments: ['@aincient_pages.store', '@class_resolver', '@path.validator', '@request_stack']
     tags:
       - { name: aincient_audit.check, priority: 10 }
+  # Heading levels (atelier-cms#51 slice): no H1, several H1s, skipped levels.
+  aincient_audit.check.heading_levels:
+    class: Drupal\aincient_audit\Check\HeadingLevelsCheck
+    arguments: ['@aincient_pages.store', '@class_resolver']
+    tags:
+      - { name: aincient_audit.check, priority: 5 }
+  # Sections whose component is gone or is the older one of a pair (release B).
+  aincient_audit.check.components:
+    class: Drupal\aincient_audit\Check\ComponentsCheck
+    arguments: ['@aincient_pages.store', '@aincient_pages.catalog']
+    tags:
+      - { name: aincient_audit.check, priority: 3 }
 
   # A by-id lookup over the tagged checks. Exists because a FlowDrop node
   # processor's static create() can't consume a !tagged_iterator directly — the

@@ -97,6 +97,8 @@ final class PolicyEvaluatorTest extends KernelTestBase {
     $this->importShippedConfig('flowdrop_node_type', 'flowdrop_node_type.flowdrop_node_type.aincient_audit_policy_check');
     $this->importShippedConfig('flowdrop_workflow', 'flowdrop_workflow.flowdrop_workflow.aincient_policy_seo');
     $this->importShippedConfig('flowdrop_workflow', 'flowdrop_workflow.flowdrop_workflow.aincient_policy_links');
+    $this->importShippedConfig('flowdrop_workflow', 'flowdrop_workflow.flowdrop_workflow.aincient_policy_headings');
+    $this->importShippedConfig('flowdrop_workflow', 'flowdrop_workflow.flowdrop_workflow.aincient_policy_components');
 
     // Install the SHIPPED default policy entities (Phase 3) — the workflows they
     // depend on are already present above, so their config dependencies are met.
@@ -179,8 +181,8 @@ final class PolicyEvaluatorTest extends KernelTestBase {
         $this->assertSame($group['key'], $finding['policyId']);
       }
     }
-    // The two shipped policies both reported.
-    $this->assertSame(['seo', 'links'], array_column($report['checks'], 'key'));
+    // The three shipped policies all reported.
+    $this->assertSame(['seo', 'links', 'headings', 'components'], array_column($report['checks'], 'key'));
   }
 
   /**
@@ -339,7 +341,7 @@ final class PolicyEvaluatorTest extends KernelTestBase {
     $this->policyStorage()->load('links')->disable()->save();
 
     $report = $this->container->get('aincient_audit.engine')->audit($this->head($nid));
-    $this->assertSame(['seo'], array_column($report['checks'], 'key'), 'Only the enabled policy reports.');
+    $this->assertSame(['seo', 'headings', 'components'], array_column($report['checks'], 'key'), 'Only the enabled policies report.');
   }
 
   /**

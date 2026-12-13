@@ -292,9 +292,13 @@ installed_extensions() {
 # Echo every extension name this image actually ships, one per line. Deliberately
 # not `find -printf` (GNU-only): the basename is stripped with sed so this runs
 # anywhere, including the busybox find in the bats test image.
+# Mounted packs are symlinks in $PACKS_LINK_DIR, which a plain find does not
+# enter, so that directory alone is walked with -L.
 available_extensions() {
-  find "$DRUPAL_ROOT" -name '*.info.yml' 2>/dev/null \
-    | sed -e 's|.*/||' -e 's/\.info\.yml$//' | sort -u
+  {
+    find "$DRUPAL_ROOT" -name '*.info.yml' 2>/dev/null
+    if [ -d "$PACKS_LINK_DIR" ]; then find -L "$PACKS_LINK_DIR" -name '*.info.yml' 2>/dev/null; fi
+  } | sed -e 's|.*/||' -e 's/\.info\.yml$//' | sort -u
 }
 
 # Refuse, without side effects, if any installed module's code is gone.
@@ -825,24 +829,50 @@ refuse_unbootable() {
 # Idempotent (pm:install on an enabled module is a no-op) and NEVER fatal: a
 # pack that fails to enable logs and is skipped — a bad pack must not take the
 # site down (§3.3 has the same rule for a bad component).
+# The `module:` a packs.d drop-in declares, or nothing when it has no valid
+# one. The one key we read; anything else in the drop-in is for future majors.
+pack_module() {
+  local module
+  module="$(sed -n 's/^module:[[:space:]]*//p' "$1" | head -n 1 | tr -d '"'"'"'[:space:]')"
+  printf '%s' "$module" | grep -Eq '^[a-z][a-z0-9_]*$' && printf '%s' "$module"
+}
+
+# Link one mounted pack source into modules/packs (never over a baked pack).
+# A new image starts with an empty modules/packs, so this has to run before
+# check_installed_code_present: otherwise an installed mounted pack reads as
+# code the image lacks and every image swap is refused (missing-code).
+link_mounted_pack() {
+  local module="$1"
+  [ -d "$PACKS_SRC/$module" ] || return 0
+  [ -e "$PACKS_LINK_DIR/$module" ] && return 0
+  [ -d "${DRUPAL_ROOT}/modules/custom/$module" ] && return 0
+  mkdir -p "$PACKS_LINK_DIR" && ln -s "$PACKS_SRC/$module" "$PACKS_LINK_DIR/$module" || return 1
+  log "linked mounted pack $module into modules/packs"
+}
+
+# Every declared pack's mount, linked. Touches only modules/packs, never the
+# database, so it is safe before the branch decision. Never fatal.
+link_mounted_packs() {
+  local decl module
+  [ -d "$PACKS_D" ] || return 0
+  for decl in "$PACKS_D"/*.yml; do
+    [ -e "$decl" ] || return 0
+    module="$(pack_module "$decl")" || continue
+    link_mounted_pack "$module" || log "WARNING: could not link mounted pack $module"
+  done
+}
+
 enable_packs() {
   local decl module installed=0
   [ -d "$PACKS_D" ] || return 0
   for decl in "$PACKS_D"/*.yml; do
     [ -e "$decl" ] || return 0  # unmatched glob — no packs declared
-    # The one key we read: `module: <machine_name>`. Anything else in the
-    # drop-in is for future majors; unknown keys are ignored, not errors.
-    module="$(sed -n 's/^module:[[:space:]]*//p' "$decl" | head -n 1 | tr -d '"'"'"'[:space:]')"
-    if [ -z "$module" ] || ! printf '%s' "$module" | grep -Eq '^[a-z][a-z0-9_]*$'; then
+    if ! module="$(pack_module "$decl")"; then
       log "WARNING: $decl declares no valid 'module:' key; pack skipped"
       continue
     fi
-    if [ -d "$PACKS_SRC/$module" ] && [ ! -e "$PACKS_LINK_DIR/$module" ] && [ ! -d "${DRUPAL_ROOT}/modules/custom/$module" ]; then
-      mkdir -p "$PACKS_LINK_DIR"
-      ln -s "$PACKS_SRC/$module" "$PACKS_LINK_DIR/$module" \
-        || { log "WARNING: could not link mounted pack $module; pack skipped"; continue; }
-      log "linked mounted pack $module into modules/packs"
-    fi
+    link_mounted_pack "$module" \
+      || { log "WARNING: could not link mounted pack $module; pack skipped"; continue; }
     if $DRUSH pm:install "$module" -y; then
       log "pack $module enabled"
       installed=1
@@ -880,6 +910,9 @@ main() {
     # cause of an unbootable site, and it is bootstrap-free precisely so it can
     # run here. It used to live inside upgrade(), i.e. only ever reachable by
     # sites that could already boot — unreachable in the one case it exists for.
+    # A dev stack's mounted packs are linked first: they are code this image
+    # has, just not in place yet on a fresh container.
+    link_mounted_packs
     check_installed_code_present
 
     if site_installed; then

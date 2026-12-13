@@ -99,7 +99,7 @@ services:
     arguments: ['@entity_type.manager', '@file_url_generator', '@entity.repository', '@?plugin.manager.rift_picture_view_modes', '@config.factory', '@aincient_pages.language_aware_href']
   aincient_pages.media:
     class: Drupal\aincient_pages\MediaRepository
-    arguments: ['@entity_type.manager', '@aincient_pages.embed_resolver', '@file_system', '@token', '@file_url_generator', '@aincient_core.image_upload_validator']
+    arguments: ['@entity_type.manager', '@aincient_pages.embed_resolver', '@file_system', '@token', '@file_url_generator', '@aincient_core.image_upload_validator', '@?focal_point.manager']
   # Where an image token is still placed; guards Discard (DECISIONS 0512).
   aincient_pages.media_usage:
     class: Drupal\aincient_pages\MediaUsage

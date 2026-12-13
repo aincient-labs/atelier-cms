@@ -60,7 +60,8 @@ final class MediaEditController implements ContainerInjectionInterface {
   /**
    * POST /atelier/media/{media} — update an image item's name and/or alt text.
    *
-   * JSON body `{ name?: string, alt?: string }` — only the keys present are
+   * JSON body `{ name?: string, alt?: string, focal?: {x, y}|null }` (focal in
+   * percent; null clears it) — only the keys present are
    * written, so the two editor controls save independently. Returns the fresh
    * detail row. Gated on edit access (403), wrong bundle (404), bad input (422).
    */
@@ -75,7 +76,7 @@ final class MediaEditController implements ContainerInjectionInterface {
     if (!is_array($body)) {
       return new JsonResponse(['error' => 'Expected a JSON object.'], 400);
     }
-    $fields = array_intersect_key($body, ['name' => TRUE, 'alt' => TRUE]);
+    $fields = array_intersect_key($body, ['name' => TRUE, 'alt' => TRUE, 'focal' => TRUE]);
     try {
       $row = $this->media->updateMetadata((string) $media->id(), $fields);
     }

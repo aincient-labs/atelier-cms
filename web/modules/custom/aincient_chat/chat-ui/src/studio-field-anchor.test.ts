@@ -73,4 +73,14 @@ describe("takeRequestedFieldAnchor", () => {
     expect(mod.takeRequestedFieldAnchor()).toBe("title");
     window.history.replaceState(null, "", "/atelier/checks/node/5");
   });
+
+  it("hands an in-place hop's request to the next studio, once", async () => {
+    window.history.replaceState(null, "", "/atelier/content/node/5");
+    vi.resetModules();
+    const mod = await import("./studio-field-anchor");
+    expect(mod.takeRequestedFieldAnchor()).toBeNull();
+    mod.requestStudioField("menus.footer");
+    expect(mod.takeRequestedFieldAnchor()).toBe("menus.footer");
+    expect(mod.takeRequestedFieldAnchor()).toBeNull();
+  });
 });

@@ -89,6 +89,8 @@ const KEEP: Record<string, Reason> = {
   "aincient_studio_content/ui/styles.css .ain-content-picker": "overlay",
   "aincient_studio_media/ui/styles.css .ain-library__thumb": "thumbnail",
   "aincient_studio_media/ui/styles.css .ain-media-preview__img": "plate",
+  "aincient_studio_media/ui/styles.css .ain-media-focal__stage": "plate",
+  "aincient_studio_media/ui/styles.css .ain-media-focal__mark": "control",
   "aincient_studio_media/ui/styles.css .ain-media-preview__fact code": "chip",
   "aincient_studio_media/ui/styles.css .ain-media-result__img": "thumbnail",
   "aincient_studio_media/ui/styles.css .ain-media-result__fact code": "chip",

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_brand\Controller;
 
+use Drupal\aincient_pages\BrandFontVendor;
 use Drupal\aincient_pages\BrandRepository;
 use Aincient\PageModel\ColorContrast;
 use Aincient\PageModel\DesignTokens;
@@ -25,6 +26,7 @@ final class BrandController implements ContainerInjectionInterface {
     private readonly FontPairings $fontPairings,
     private readonly ColorContrast $contrast,
     private readonly PresetCatalog $presets,
+    private readonly BrandFontVendor $fontVendor,
   ) {}
 
   public static function create(ContainerInterface $container): self {
@@ -34,6 +36,7 @@ final class BrandController implements ContainerInjectionInterface {
       $container->get('aincient_pages.font_pairings'),
       $container->get('aincient_pages.color_contrast'),
       $container->get('aincient_pages.preset_catalog'),
+      $container->get('aincient_pages.brand_font_vendor'),
     );
   }
 
@@ -95,6 +98,9 @@ final class BrandController implements ContainerInjectionInterface {
       // studio offers as one-click typography presets (custom stacks stay
       // editable below them).
       'font_pairings' => $this->fontPairings->summaries(),
+      // Same-origin stylesheets for every curated family (family => URL): the
+      // console CSP blocks Google Fonts, so the gallery and preview load these.
+      'font_hrefs' => (object) $this->fontVendor->bundledHrefs(),
       // High-level PRESET groups (font pairing, roundness, depth, density, body
       // size, heading weight) the rail leads with — each option expands to a
       // coherent token map the studio applies through the same override store.

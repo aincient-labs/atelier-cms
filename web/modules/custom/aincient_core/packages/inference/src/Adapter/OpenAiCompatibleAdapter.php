@@ -124,9 +124,9 @@ class OpenAiCompatibleAdapter implements ProviderAdapterInterface {
    *   the generic "any OpenAI-compatible endpoint" row.
    */
   public function __construct(
-    private readonly HttpClientInterface $httpClient,
-    private readonly \GuzzleHttp\ClientInterface $guzzle,
-    private readonly LoggerInterface $logger,
+    protected readonly HttpClientInterface $httpClient,
+    protected readonly \GuzzleHttp\ClientInterface $guzzle,
+    protected readonly LoggerInterface $logger,
     private readonly string $id = 'openai_compatible',
     private readonly string $label = 'OpenAI-compatible endpoint',
     private readonly string $description = 'Any service that speaks the OpenAI chat-completions API — OpenAI, Mistral, DeepSeek, Groq, OpenRouter, a LiteLLM proxy, vLLM or LM Studio. Needs a base URL as well as a key.',
@@ -228,6 +228,30 @@ class OpenAiCompatibleAdapter implements ProviderAdapterInterface {
    * {@inheritdoc}
    */
   public function listChatModels(string $credential, string $endpoint = ''): array {
+    $models = [];
+    foreach ($this->catalogue($credential, $endpoint) as $id) {
+      if (!$this->isNonChat($id)) {
+        $models[$id] = $id;
+      }
+    }
+    // Sorted, because this pool's order decides a role when nothing else does:
+    // an unresolved role ends at "the first model in the pool"
+    // ({@see \Drupal\aincient_core\ModelPresetResolver}), and leaving that to
+    // the endpoint's own response order makes the binding differ between two
+    // installs pointed at the same proxy.
+    ksort($models);
+    return $models;
+  }
+
+  /**
+   * Every model id `GET {base}/models` lists, model groups removed.
+   *
+   * The one round-trip both enumerations share; [] when the credential or the
+   * endpoint does not work, never a bundled list.
+   *
+   * @return list<string>
+   */
+  protected function catalogue(string $credential, string $endpoint = ''): array {
     $base = $this->apiBase($endpoint);
     $credential = trim($credential);
     if ($base === '' || $credential === '') {
@@ -258,24 +282,17 @@ class OpenAiCompatibleAdapter implements ProviderAdapterInterface {
       return [];
     }
 
-    $models = [];
+    $ids = [];
     foreach ($payload['data'] as $model) {
       if (!is_array($model) || empty($model['id'])) {
         continue;
       }
       $id = trim((string) $model['id']);
-      if ($id === '' || $this->isModelGroup($id) || $this->isNonChat($id)) {
-        continue;
+      if ($id !== '' && !$this->isModelGroup($id)) {
+        $ids[] = $id;
       }
-      $models[$id] = $id;
     }
-    // Sorted, because this pool's order decides a role when nothing else does:
-    // an unresolved role ends at "the first model in the pool"
-    // ({@see \Drupal\aincient_core\ModelPresetResolver}), and leaving that to
-    // the endpoint's own response order makes the binding differ between two
-    // installs pointed at the same proxy.
-    ksort($models);
-    return $models;
+    return $ids;
   }
 
   /**
@@ -289,7 +306,7 @@ class OpenAiCompatibleAdapter implements ProviderAdapterInterface {
    * role outright, which is what happened on the Forge demo, where all four
    * roles resolved to `openai/*` and no turn could ever have completed.
    */
-  private function isModelGroup(string $modelId): bool {
+  protected function isModelGroup(string $modelId): bool {
     return str_contains($modelId, '*');
   }
 
@@ -314,7 +331,7 @@ class OpenAiCompatibleAdapter implements ProviderAdapterInterface {
    * some earlier connection must not be able to redirect a named vendor
    * somewhere else.
    */
-  private function apiBase(string $endpoint): string {
+  protected function apiBase(string $endpoint): string {
     if ($this->apiBase !== '') {
       return $this->apiBase;
     }

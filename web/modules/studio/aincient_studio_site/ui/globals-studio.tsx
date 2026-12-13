@@ -10,7 +10,7 @@ import {
   getChromeDraft,
   offerWrapup,
   reloadChromePreview,
-  requestedFieldAnchor,
+  takeRequestedFieldAnchor,
   seedChromeDraft,
   setChromeDraft,
   subscribeChromeDraft,
@@ -138,9 +138,13 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
   const [manifest, setManifest] = useState<ChromeManifest | null>(null);
   const [baseline, setBaseline] = useState<ChromeDraft | null>(null);
   const [draft, setDraft] = useState<ChromeDraft | null>(null);
+  // The field this mount was asked to land on — a cold `?field=` link or an
+  // in-place hop's requestStudioField() (Content's "Review in Navigation") —
+  // taken once, so a later remount doesn't re-land on an old request.
+  const [requestedField] = useState(() => takeRequestedFieldAnchor());
   // Structure opens first; a deep link to a menu lands on Header and footer.
   const [tab, setTab] = useState<Tab>(() => {
-    const field = requestedFieldAnchor() ?? "";
+    const field = requestedField ?? "";
     return field.startsWith("menus.") ? "chrome" : field.startsWith("site.") ? "special" : "structure";
   });
   // The tree gets the wide layout — chat plus the tree at full width, and no
@@ -195,11 +199,15 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
   }, [pushChrome]);
 
   // Land the operator ON a requested field (Phase 3 deep-link `?field=menus.main`).
+  const landed = useRef(false);
   useEffect(() => {
-    if (!draft) return;
-    const key = requestedFieldAnchor();
-    if (key) focusStudioField(key);
-  }, [draft]);
+    if (!draft || !requestedField || landed.current) return;
+    landed.current = true;
+    // The tab's panel mounts with the draft; retry once for a late render.
+    if (!focusStudioField(requestedField)) {
+      window.setTimeout(() => focusStudioField(requestedField), 300);
+    }
+  }, [draft, requestedField]);
 
   const dirty = useMemo(
     () => (baseline && draft ? countDirty(baseline, draft) : 0),

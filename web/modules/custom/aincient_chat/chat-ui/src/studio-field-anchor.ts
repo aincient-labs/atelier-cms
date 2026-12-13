@@ -94,3 +94,15 @@ export function takeRequestedFieldAnchor(): string | null {
   bootField = null;
   return field;
 }
+
+/**
+ * Ask the NEXT studio that mounts to land on a field, for an in-place hop.
+ *
+ * `consoleNav.enterRoom()` keeps the conversation and never touches the URL, so a
+ * studio reading `?field=` on mount would see nothing; this puts the key where
+ * {@link takeRequestedFieldAnchor} finds it, exactly as a cold `?field=` link
+ * does. Spent by the first studio that takes it.
+ */
+export function requestStudioField(key: string): void {
+  bootField = key;
+}

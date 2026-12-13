@@ -196,8 +196,10 @@ services:
   # The generic row: the operator supplies the base URL, so this is the only
   # `api_key_endpoint` provider and the only one that can reach a service we have
   # never heard of.
+  # The endpoint-typed row may front image models (LiteLLM, OpenRouter): its own
+  # subclass, so only it is image-capable by type (atelier-cms#12).
   aincient_core.inference.adapter.openai_compatible:
-    class: Aincient\Inference\Adapter\OpenAiCompatibleAdapter
+    class: Aincient\Inference\Adapter\OpenAiCompatibleProxyAdapter
     arguments:
       - '@aincient_core.inference.http_client'
       - '@http_client'

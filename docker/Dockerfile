@@ -244,6 +244,29 @@ RUN printf '%s\n' \
 RUN printf 'Timeout 600\n' > /etc/apache2/conf-available/aincient-timeout.conf \
     && a2enconf aincient-timeout
 
+# Bound the mod_php worker pool. Debian's prefork defaults allow 150 workers,
+# each holding a full Drupal heap (20-80 MiB measured, memory_limit 512M), so a
+# burst could ask for many GB and get the app OOM-killed on the 4 GB Docker the
+# docs recommend (shared with PostgreSQL). 16 workers caps PHP near 1 GB; extra
+# requests wait in Apache's listen queue instead of forking — a slower page, not
+# a dead container. Anonymous traffic on a frozen site never reaches Apache (the
+# edge serves the snapshot), so 16 covers the console, logged-in editors and
+# Live-mode pages; a long console turn holds one worker for up to 600s.
+# MaxConnectionsPerChild recycles a worker after 1000 connections (the edge
+# opens one per request), returning any heap growth; OPcache is shared memory,
+# so a fresh child starts warm. Keep mpm_prefork: mod_php is not thread-safe.
+RUN printf '%s\n' \
+      '<IfModule mpm_prefork_module>' \
+      '  StartServers 2' \
+      '  MinSpareServers 2' \
+      '  MaxSpareServers 4' \
+      '  ServerLimit 16' \
+      '  MaxRequestWorkers 16' \
+      '  MaxConnectionsPerChild 1000' \
+      '</IfModule>' \
+      > /etc/apache2/conf-available/aincient-workers.conf \
+    && a2enconf aincient-workers
+
 # Core's web/.htaccess wraps its static-asset ExpiresDefault (1 year; Off for
 # .php) in <IfModule mod_expires.c> — inert unless the module is on, so static
 # assets shipped with no Cache-Control at all. mod_headers is already enabled
@@ -258,6 +281,17 @@ RUN a2enmod expires \
       '</LocationMatch>' \
       > /etc/apache2/conf-available/aincient-cache.conf \
     && a2enconf aincient-cache
+
+# The web installer never runs here: converge.sh installs with drush, so
+# /core/install.php is only ever a probe (it answers with the Drupal version
+# and, on a broken settings.php, would offer to install over the site). Deny it
+# at Apache, before any PHP runs; drush is unaffected.
+RUN printf '%s\n' \
+      '<LocationMatch "^/core/install\.php">' \
+      '  Require all denied' \
+      '</LocationMatch>' \
+      > /etc/apache2/conf-available/aincient-no-installer.conf \
+    && a2enconf aincient-no-installer
 
 # Debian's apache2 and cli php.ini are already production-based (display_errors
 # Off). Our overrides are mods-available snippets enabled for BOTH SAPIs, so

@@ -275,8 +275,10 @@ final class ModelRolesForm extends ConfigFormBase {
    * of a gateway-only install, and equally true of a chat-only one, which needs the
    * same sentence for the same reason.
    *
-   * Nothing here promises a gateway will never draw. It says drawing needs a
-   * provider connected directly, which is what this build actually supports.
+   * A THIRD SILENCE since #12 was fixed: the OpenAI-compatible row CAN draw by
+   * type (it asks its proxy's catalogue), so a proxy-only install whose catalogue
+   * lists no chat-served picture model lands here with something "able to draw"
+   * connected. That operator's next step is on the proxy, so the copy says so.
    */
   private function imageAbsenceNotice(): \Stringable|string {
     $connected = array_filter(
@@ -289,7 +291,10 @@ final class ModelRolesForm extends ConfigFormBase {
     );
 
     if ($connected !== [] && $canDraw === []) {
-      return $this->t('Nothing you have connected can make pictures. A shared gateway passes your words along to other services, and that works for writing and describing — but pictures need a provider connected directly. Add Google Gemini with a Google AI Studio key that has billing enabled, and picture models appear here.');
+      return $this->t('Nothing you have connected can make pictures. Add Google Gemini with a Google AI Studio key that has billing enabled, and picture models appear here.');
+    }
+    if ($canDraw !== []) {
+      return $this->t('No picture models are offered yet. If you use a LiteLLM or OpenRouter endpoint, serve a picture model through it (for example gemini-2.5-flash-image) and it appears here — or add Google Gemini with a Google AI Studio key that has billing enabled.');
     }
 
     return $this->t('No image providers are connected yet. Connect one that can draw (Google Gemini, from a Google AI Studio key) and its models will appear here.');

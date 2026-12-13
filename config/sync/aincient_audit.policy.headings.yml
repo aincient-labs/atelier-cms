@@ -1,0 +1,21 @@
+uuid: 9a69f5d2-52bb-421b-b9ff-d37a916ae1ad
+langcode: en
+status: true
+dependencies:
+  config:
+    - flowdrop_workflow.flowdrop_workflow.aincient_policy_headings
+  enforced:
+    module:
+      - aincient_audit
+id: headings
+label: 'Heading levels'
+weight: 0
+workflow: aincient_policy_headings
+kind: deterministic
+enforcement: advisory
+selector:
+  bundles:
+    - aincient_page
+  moderation_states: {  }
+  langcodes: {  }
+parameters: {  }

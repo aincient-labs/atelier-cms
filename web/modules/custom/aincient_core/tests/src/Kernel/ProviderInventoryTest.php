@@ -139,9 +139,12 @@ final class ProviderInventoryTest extends KernelTestBase {
     // under our two historical ids, both honest about what it can do (#12).
     $this->assertArrayHasKey('gemini', $imagePool);
     $this->assertArrayNotHasKey('anthropic', $imagePool);
-    // Chat-only providers stay out, whatever their catalogue advertises: an
-    // aggregating gateway lists a picture model and still cannot serve one here.
-    foreach (['openai', 'mistral', 'ollama', 'openai_compatible'] as $id) {
+    // The OpenAI-compatible row draws BY TYPE: its proxy's live catalogue decides
+    // which picture models it offers (#12). The named presets stay text-only.
+    $this->assertArrayHasKey('openai_compatible', $imagePool);
+    $this->assertArrayNotHasKey('deepseek', $imagePool);
+    // Chat-only providers stay out, whatever their catalogue advertises.
+    foreach (['openai', 'mistral', 'ollama'] as $id) {
       $this->assertArrayNotHasKey($id, $imagePool, sprintf('%s does not draw.', $id));
       $this->assertSame([], $this->inventory()->models($id, ProviderInventory::IMAGE));
     }

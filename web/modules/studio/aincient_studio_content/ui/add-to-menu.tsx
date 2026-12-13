@@ -4,6 +4,7 @@ import {
   apiUrl,
   cloneChromeDraft,
   consoleNav,
+  requestStudioField,
   getChromeDraft,
   seedChromeDraft,
   setChromeDraft,
@@ -130,7 +131,12 @@ export function AddToMenuRow({ nodeId, title }: { nodeId: string | null; title: 
               size="sm"
               variant="quiet"
               className="ain-content-menu__review"
-              onClick={() => consoleNav.enterRoom({ kind: "studio", studio: "globals" })}
+              onClick={() => {
+                // Land on the menu the link was staged in — the footer add
+                // used to open on Structure / Header (atelier-cms#35).
+                requestStudioField(added === "footer" ? "menus.footer" : "menus.main");
+                consoleNav.enterRoom({ kind: "studio", studio: "globals" });
+              }}
               title="Open Navigation & Pages to review and publish the menu"
             >
               Review in Navigation <ArrowUpRightIcon />

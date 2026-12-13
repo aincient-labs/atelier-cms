@@ -509,3 +509,30 @@ function aincient_pages_cron(): void {
     \Drupal::service('aincient_pages.redirects')->purge();
   }
 }
+
+/**
+ * Implements hook_image_effect_info_alter().
+ *
+ * focal_point's scale-and-crop ignores the style's `upscale: false`, so Rift's
+ * 2× variants enlarged small pictures; our subclass honours it.
+ */
+function aincient_pages_image_effect_info_alter(array &$effects): void {
+  if (isset($effects['focal_point_scale_and_crop'])) {
+    $effects['focal_point_scale_and_crop']['class'] = \Drupal\aincient_pages\Plugin\ImageEffect\NoUpscaleFocalPointScaleAndCrop::class;
+  }
+}
+
+/**
+ * Implements hook_config_schema_info_alter().
+ *
+ * Declares the `upscale` flag our shipped focal-point styles carry (and that
+ * NoUpscaleFocalPointScaleAndCrop reads); focal_point's own schema omits it.
+ */
+function aincient_pages_config_schema_info_alter(array &$definitions): void {
+  if (isset($definitions['image.effect.focal_point_scale_and_crop'])) {
+    $definitions['image.effect.focal_point_scale_and_crop']['mapping']['upscale'] = [
+      'type' => 'boolean',
+      'label' => 'Upscale',
+    ];
+  }
+}
