@@ -41,6 +41,7 @@ export {
   focusStudioField,
   requestedFieldAnchor,
   takeRequestedFieldAnchor,
+  requestStudioField,
   REVEAL_FIELD_EVENT,
   FIELD_ANCHOR_PARAM,
 } from "../studio-field-anchor";

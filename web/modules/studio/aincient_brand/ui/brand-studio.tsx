@@ -55,6 +55,7 @@ import {
 import { useConsoleChat } from "@console/aui";
 import { emitBrandStatus, subscribeBrandStatus } from "./brand-status-state";
 import { getSurfaceDarkness, subscribeSurfaceDarkness, type SurfaceDarkness } from "./logo-pick";
+import { setLocalFontHrefs } from "./brand-preview";
 
 /** One token, as returned by /atelier/brand/manifest. */
 type TokenDef = {
@@ -125,6 +126,8 @@ type Manifest = {
   referable: Record<string, string[]>;
   /** Curated popular font pairings for the typography quick-picker. */
   font_pairings: FontPairing[];
+  /** Same-origin stylesheet per curated family (family => URL); the console CSP blocks Google Fonts. */
+  font_hrefs?: Record<string, string>;
   /** High-level preset groups (font pairing, roundness, depth, …) the rail
    *  leads with — each option expands to a coherent token bundle. */
   presets: PresetGroup[];
@@ -985,24 +988,23 @@ export function IdentityStudio({ onClose }: { onClose: () => void }) {
 
   // Load every pairing's web fonts into the CONSOLE document (once), so the
   // font-pairing gallery previews each option in its real typeface rather than a
-  // system fallback. Mirrors the preview iframe's font link; same-origin CSP
-  // already allows Google Fonts (styles.css imports them).
+  // system fallback. The console CSP allows stylesheets and fonts from 'self'
+  // only, so these are the bundled same-origin files (manifest `font_hrefs`) —
+  // a Google Fonts link here was blocked and every option showed one face.
   useEffect(() => {
+    setLocalFontHrefs(manifest?.font_hrefs);
     const pairing = manifest?.presets?.find((g) => g.id === "pairing");
     if (!pairing) return;
     const families = [...new Set(pairing.options.flatMap((o) => o.fonts))];
-    if (families.length === 0) return;
-    const href = "https://fonts.googleapis.com/css2?"
-      + families.map((f) => `family=${f.replace(/ /g, "+")}:wght@400;600;700`).join("&")
-      + "&display=swap";
-    let link = document.head.querySelector<HTMLLinkElement>('link[data-ain-pairing-fonts]');
-    if (!link) {
-      link = document.createElement("link");
+    const hrefs = [...new Set(families.map((f) => manifest?.font_hrefs?.[f]).filter((h): h is string => !!h))];
+    for (const href of hrefs) {
+      if (document.head.querySelector(`link[data-ain-pairing-fonts="${CSS.escape(href)}"]`)) continue;
+      const link = document.createElement("link");
       link.rel = "stylesheet";
-      link.setAttribute("data-ain-pairing-fonts", "");
+      link.setAttribute("data-ain-pairing-fonts", href);
+      link.href = href;
       document.head.appendChild(link);
     }
-    if (link.href !== href) link.href = href;
   }, [manifest]);
 
   // Live WCAG contrast for a surface token against its declared on-colour,

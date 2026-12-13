@@ -121,7 +121,6 @@ final class ModelRolesFormTest extends BrowserTestBase {
     $this->assertSession()->fieldNotExists('image_model');
     // And the reason is on the page, with a provider named.
     $this->assertSession()->pageTextContains('Nothing you have connected can make pictures');
-    $this->assertSession()->pageTextContains('pictures need a provider connected directly');
     $this->assertSession()->pageTextContains('Google Gemini');
   }
 

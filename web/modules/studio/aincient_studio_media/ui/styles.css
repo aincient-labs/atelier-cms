@@ -70,6 +70,20 @@
 .ain-media-studio__body { display: flex; flex-direction: column; gap: 14px; padding: 14px var(--ain-space-gutter); min-height: 0; overflow: auto; }
 .ain-media-studio__replace { align-self: flex-start; }
 
+/* focus point picker (focal-picker.tsx) */
+.ain-media-focal__stage {
+  position: relative; display: block; width: 100%; cursor: crosshair; touch-action: none;
+  border: 1px solid var(--ain-color-border); background: var(--ain-color-surface-raised); line-height: 0;
+}
+.ain-media-focal__stage:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
+.ain-media-focal__img { display: block; width: 100%; height: auto; max-height: 260px; object-fit: contain; user-select: none; }
+.ain-media-focal__mark {
+  position: absolute; width: 18px; height: 18px; transform: translate(-50%, -50%); pointer-events: none;
+  border: 2px solid var(--ain-color-accent); border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--ain-color-surface), 0 0 0 3px var(--ain-color-text);
+}
+.ain-media-focal__foot { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-top: 6px; }
+
 /* generated-image chat card (media-result.tsx — the media_result widget) */
 .ain-media-result { overflow: hidden; max-width: 420px; border: 0; border-top: var(--ain-rule-block); border-radius: 0; background: none; padding: 10px 0 0; }
 .ain-media-result__head {

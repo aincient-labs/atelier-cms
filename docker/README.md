@@ -376,6 +376,18 @@ extra download of the package layer, ~66–68 MB).
 - **Base labels** are only `dev.atelier.base.*`; the app image inherits them and must never inherit
   a label the Manager reads.
 
+### Worker pool: capped mod_php (DECISIONS 0542)
+
+Apache runs `mpm_prefork` with Debian's mod_php (not thread-safe, so no event/worker MPM). The pool is
+capped in `aincient-workers.conf`: at most **16 workers**, 2 started, 2–4 kept spare, each recycled
+after 1000 connections. Debian's default of 150 could ask for several GB in a burst; with the cap,
+requests beyond 16 queue in Apache's listen backlog instead. The edge serves frozen pages itself, so
+Apache only sees the console, logged-in editors and Live pages. php-fpm, FreeUnit and FrankenPHP
+were weighed and not adopted (stability, all-Debian SBOM); see 0542 for when to revisit.
+
+`aincient-no-installer.conf` denies `/core/install.php` (403): converge installs with drush, so the
+web installer is only ever a probe. Smoke asserts both.
+
 ## Try it
 
 ```bash

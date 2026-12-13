@@ -73,7 +73,7 @@ final class ChecksStudioModuleTest extends KernelTestBase {
     $this->assertSame('ui/index.tsx', $studio->uiEntry());
     $this->assertSame('use aincient studio checks', $studio->permission());
     $this->assertSame(['aincient_audit:run_page_audit', 'aincient_audit:read_meta_tags'], $studio->capabilities());
-    $this->assertSame(['aincient_audit_agent', 'aincient_policy_seo', 'aincient_policy_links'], $studio->flows());
+    $this->assertSame(['aincient_audit_agent', 'aincient_policy_seo', 'aincient_policy_links', 'aincient_policy_headings', 'aincient_policy_components'], $studio->flows());
   }
 
   /**

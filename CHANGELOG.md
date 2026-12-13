@@ -7,6 +7,27 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.40.0] — 2026-12-13
+
+**Choose what every crop keeps in view, and get more from Checks.**
+- In the Library, click an image's subject (or move the point with the arrow keys) to set its
+  focus point. Every crop of that image, on every screen size, keeps the subject in frame.
+- Small images are no longer blown up past their own size to fill a large layout.
+- An OpenAI-compatible endpoint such as LiteLLM or OpenRouter can now make pictures: the picture
+  models it serves (for example `gemini-2.5-flash-image`) appear under **Model roles**.
+- **Checks** warns about heading levels: no main heading, more than one, or a level skipped on
+  the way down.
+- **Checks** also lists sections a page can't show because their component is gone (say, after
+  a component pack was removed). The next edit removes them, so put the pack back first to keep
+  them.
+- **Review in Navigation** now opens the menu you just added a page to.
+- The Brand studio's font pairings preview in their real typefaces again.
+- The app serves at most 16 requests at once and queues the rest, so a burst of traffic can't
+  run it out of memory. The web installer, which Atelier never uses, is switched off.
+- A component pack mounted in a development setup no longer stops every update.
+
+To update, run `atelier app update`.
+
 ## [0.39.0] — 2026-12-12
 
 **Pick images, pages and links faster, and let the assistant draft your navigation.**

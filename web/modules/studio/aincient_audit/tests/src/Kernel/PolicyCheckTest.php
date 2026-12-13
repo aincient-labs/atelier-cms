@@ -136,7 +136,7 @@ final class PolicyCheckTest extends KernelTestBase {
    */
   public function testRunsTheNamedCheck(): void {
     $nid = $this->makePage();
-    foreach (['seo', 'links'] as $checkId) {
+    foreach (['seo', 'links', 'headings', 'components'] as $checkId) {
       $result = $this->node()->process(new ParameterBag(['check' => $checkId, 'node_id' => $nid]));
       $this->assertSame(
         $this->expected($checkId, $nid),

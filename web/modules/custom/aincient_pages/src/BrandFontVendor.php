@@ -87,6 +87,33 @@ final class BrandFontVendor {
   }
 
   /**
+   * Every curated pairing family mapped to its bundled, same-origin stylesheet.
+   *
+   * The console's CSP allows fonts and stylesheets from 'self' only, so the
+   * Brand studio's pairing gallery and preview load these instead of Google
+   * Fonts (which the CSP blocked, leaving every option in one fallback face).
+   * A family whose file is missing is left out; the caller falls back.
+   *
+   * @return array<string, string>
+   *   Family name => stylesheet URL.
+   */
+  public function bundledHrefs(): array {
+    $map = [];
+    $families = FontPairings::bundledFamilies();
+    $hrefs = $this->bundled($families)['hrefs'];
+    foreach ($families as $family) {
+      $slug = FontPairings::slug($family);
+      foreach ($hrefs as $href) {
+        if (str_ends_with(parse_url($href, PHP_URL_PATH) ?: $href, '/' . $slug . '.css')) {
+          $map[$family] = $href;
+        }
+      }
+    }
+    ksort($map);
+    return $map;
+  }
+
+  /**
    * The public URL of the already-vendored stylesheet for $families, or NULL if
    * it hasn't been vendored yet. A pure read — never fetches (safe on the hot
    * render path; vendoring happens on save via {@see ensure}).

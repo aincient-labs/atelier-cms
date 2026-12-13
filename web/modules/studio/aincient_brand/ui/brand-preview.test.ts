@@ -120,3 +120,17 @@ describe("brandPreviewCardText", () => {
     );
   });
 });
+
+describe("fontHrefs", () => {
+  it("serves curated families from the site and only the rest from Google", async () => {
+    const { fontHrefs, setLocalFontHrefs } = await import("./brand-preview");
+    setLocalFontHrefs({ Inter: "/m/pairings/inter.css", "Inter Tight": "/m/pairings/inter-tight.css" });
+    expect(fontHrefs(["Inter", "Inter Tight"])).toEqual(["/m/pairings/inter.css", "/m/pairings/inter-tight.css"]);
+    const mixed = fontHrefs(["Inter", "Jost"]);
+    expect(mixed[0]).toBe("/m/pairings/inter.css");
+    expect(mixed[1]).toMatch(/^https:\/\/fonts\.googleapis\.com\/css2\?family=Jost:/);
+    expect(mixed[1]).not.toContain("Inter");
+    expect(fontHrefs([])).toEqual([]);
+    setLocalFontHrefs(null);
+  });
+});

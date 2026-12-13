@@ -20,7 +20,7 @@ use Symfony\Component\Yaml\Yaml;
  * makes that drift a build failure: edit the flow in the editor, `cex`, then
  * copy the export over `config/install` (minus `uuid` and `_core`, which are
  * the site's, not the module's). Same contract as the Library studio's
- * ImageAgentConfigMirrorTest, over four files: the audit agent, the two policy
+ * ImageAgentConfigMirrorTest, over six files: the audit agent, the four policy
  * workflows and the `policy_check` node type they are built from.
  *
  * @group aincient
@@ -34,6 +34,8 @@ final class ChecksConfigMirrorTest extends UnitTestCase {
     yield 'audit agent' => ['flowdrop_workflow.flowdrop_workflow.aincient_audit_agent.yml'];
     yield 'seo policy' => ['flowdrop_workflow.flowdrop_workflow.aincient_policy_seo.yml'];
     yield 'links policy' => ['flowdrop_workflow.flowdrop_workflow.aincient_policy_links.yml'];
+    yield 'headings policy' => ['flowdrop_workflow.flowdrop_workflow.aincient_policy_headings.yml'];
+    yield 'components policy' => ['flowdrop_workflow.flowdrop_workflow.aincient_policy_components.yml'];
     yield 'policy_check node type' => ['flowdrop_node_type.flowdrop_node_type.aincient_audit_policy_check.yml'];
   }
 

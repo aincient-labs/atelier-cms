@@ -661,6 +661,38 @@ pack_env() {
   grep -q "pm:install acme_pack -y" "$DRUSH_LOG"
 }
 
+@test "an INSTALLED mounted pack on a fresh container is linked before the missing-code check" {
+  # The dev-stack image swap: the site has acme_pack installed, the new
+  # container's modules/packs is empty, the source is mounted. It used to be
+  # linked only in enable_packs, after the check, so every swap was refused.
+  export MOCK_INSTALLED=1
+  stage_docroot node
+  export MOCK_CORE_EXTENSION="$(core_extension node acme_pack)"
+  pack_env
+  mkdir -p "$AINCIENT_PACKS_SRC/acme_pack"
+  printf 'name: acme\ntype: module\n' > "$AINCIENT_PACKS_SRC/acme_pack/acme_pack.info.yml"
+  printf 'module: acme_pack\n' > "$AINCIENT_PACKS_D/acme.yml"
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"missing code your site uses"* ]]
+  [ -L "$AINCIENT_PACKS_LINK_DIR/acme_pack" ]
+  [ "$(result)" = "ok" ]
+  grep -q "updatedb" "$DRUSH_LOG"
+}
+
+@test "an installed pack with NO source mounted is still refused as missing code" {
+  export MOCK_INSTALLED=1
+  stage_docroot node
+  export MOCK_CORE_EXTENSION="$(core_extension node acme_pack)"
+  pack_env
+  printf 'module: acme_pack\n' > "$AINCIENT_PACKS_D/acme.yml"
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"missing code your site uses"* ]]
+  [ "$(result)" = "missing-code" ]
+  ! grep -q "updatedb" "$DRUSH_LOG"
+}
+
 @test "a BAKED pack (modules/custom) is never shadowed by a mount link" {
   export MOCK_INSTALLED=1
   stage_docroot node

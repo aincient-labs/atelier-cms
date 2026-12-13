@@ -12,7 +12,7 @@
 # the shipped default policies (config entities) and the FlowDrop policy
 # workflows they run as, the `policy_check` node processor those workflows are
 # built from, the audit agent, and the `/atelier/audit/{node}/report` route.
-# The three `flows:` are all in config/install, mirrored from config/sync under
+# The five `flows:` are all in config/install, mirrored from config/sync under
 # a drift test (ChecksConfigMirrorTest). Core keeps nothing of it: with this
 # studio switched off a page still edits, publishes and exports — it is just
 # never audited.
@@ -31,5 +31,5 @@ checks:
   ui:
     entry: ui/index.tsx
     icon: shield-check
-  flows: [aincient_audit_agent, aincient_policy_seo, aincient_policy_links]
+  flows: [aincient_audit_agent, aincient_policy_seo, aincient_policy_links, aincient_policy_headings, aincient_policy_components]
   capabilities: [run_page_audit, read_meta_tags]

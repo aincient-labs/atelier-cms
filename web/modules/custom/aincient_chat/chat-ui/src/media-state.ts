@@ -30,6 +30,8 @@ export type MediaDetail = {
   width: number;
   height: number;
   status: "published" | "unpublished";
+  /** The focus point cropped renditions keep in frame, in percent (50/50 = centre); null without focal_point. */
+  focal: { x: number; y: number } | null;
 };
 
 let current: MediaDetail | null = null;
@@ -176,7 +178,7 @@ export function closeMedia(): void {
  * (the two controls save independently). Returns the fresh detail; throws with a
  * readable message on failure (the studio surfaces it).
  */
-export async function saveMediaMetadata(fields: { name?: string; alt?: string }): Promise<MediaDetail> {
+export async function saveMediaMetadata(fields: { name?: string; alt?: string; focal?: { x: number; y: number } | null }): Promise<MediaDetail> {
   if (!current) throw new Error("No media item is open.");
   const res = await fetch(apiUrl(`/media/${encodeURIComponent(current.id)}`), {
     method: "POST",

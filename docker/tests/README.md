@@ -150,3 +150,14 @@ docker/tests/upgrade-from-released.sh   # last released image → this build
 
 Run it before `bin/deploy-atelier` on any release that migrates config or adds a
 `post_update`. A green push gate cannot answer the question it asks.
+
+## Integration — `mounted-pack-restart.sh` (a dev stack's pack across a container swap)
+
+Installs with a pack bind-mounted the dev-stack way (`/opt/drupal/packs/<module>` + a
+`packs.d` drop-in), then recreates the app container — empty `modules/packs`, same
+database — and requires converge `ok`, the pack still enabled and no restore. Guards the
+order in `main()`: mounted packs are linked before the missing-code check.
+
+```bash
+NEW_IMAGE=atelier-cms:candidate docker/tests/mounted-pack-restart.sh
+```
