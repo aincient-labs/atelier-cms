@@ -1,0 +1,18 @@
+uuid: 2b7135db-89d4-4604-8558-c3c10f3845b8
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 320w533h
+label: 320w533h
+effects:
+  baef6688-2686-4ab6-ab5e-800a15ffa88d:
+    uuid: baef6688-2686-4ab6-ab5e-800a15ffa88d
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 320
+      height: 533
+      crop_type: focal_point
+      upscale: false

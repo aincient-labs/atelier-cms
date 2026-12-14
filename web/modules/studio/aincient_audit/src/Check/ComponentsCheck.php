@@ -110,12 +110,52 @@ final class ComponentsCheck implements CheckInterface {
       }
     }
 
+    // HIDDEN IMAGE (D-04, C-08): a Centered hero never shows an image, so one
+    // stored on it (saved before the studio stopped offering it) is invisible.
+    // The page is not changed for the owner; this says so, and the row jumps
+    // to the section.
+    foreach ($sections as $section) {
+      if (!$this->isCenteredHeroWithImage($components, $section)) {
+        continue;
+      }
+      $id = (string) ($section['id'] ?? '');
+      $findings[] = $this->finding(
+        'components.hidden_image.' . ($id !== '' ? $id : 'hero'),
+        self::WARN,
+        'This hero\'s image isn\'t shown',
+        'This hero\'s image isn\'t shown. Use a Slides section to show it.',
+        'Sections',
+        'structure',
+        $id === '' ? NULL : [
+          'action' => 'none',
+          'target' => ['locations' => [['section' => $id, 'prop' => 'image', 'href' => '']]],
+          'aiFixable' => FALSE,
+        ],
+      );
+    }
+
     if ($findings === []) {
       $findings[] = $this->finding('components.ok', self::PASS, 'Every section has its component', $sections === []
         ? 'This page has no sections yet.'
         : 'Every section uses a component this site has, and the one this page offers under its name.', 'Sections', 'structure');
     }
     return $findings;
+  }
+
+  /**
+   * Whether a section is a Centered hero (an absent variant is Centered, the
+   * SDC default) that stores an image it never renders.
+   *
+   * @param array<string, mixed> $section
+   */
+  private function isCenteredHeroWithImage(PageComponents $components, array $section): bool {
+    if (ComponentId::short($components->forDiscovered((string) ($section['component'] ?? ''))) !== 'hero') {
+      return FALSE;
+    }
+    $props = is_array($section['props'] ?? NULL) ? $section['props'] : [];
+    $variant = is_string($props['variant'] ?? NULL) && $props['variant'] !== '' ? $props['variant'] : 'centered';
+    $image = $props['image'] ?? NULL;
+    return $variant === 'centered' && is_string($image) && trim($image) !== '';
   }
 
 }

@@ -386,28 +386,33 @@ final class EffectiveCatalog {
         mb_strtoupper($this->kind),
       );
     }
-    $lines = [sprintf('%s sections (compose 3–6, in this rough order):', mb_strtoupper($this->kind))];
+    // Shared props are explained ONCE here; each line below carries only what
+    // is specific to its component (a bare `tone` = the site-wide enum).
+    $lines = [
+      sprintf('%s sections (compose 3–6, in this rough order):', mb_strtoupper($this->kind)),
+      sprintf('Shared props: tone = %s (the band\'s surface mood). fit = whole (the whole picture at its own shape; new sections start whole) or crop (fills the frame, edges cut). columns = items per row.', implode('|', $this->tones)),
+    ];
     foreach ($this->sections as $name => $def) {
       $lines[] = sprintf('- %s — %s', $name, $def['use']);
-      $lines[] = '    props: ' . $this->describeProps($def['props']);
+      $lines[] = '    props: ' . $this->describeProps($def['props'], $name);
       if (($fewShot = $this->fewShot($name, $def)) !== NULL) {
         $lines[] = $fewShot;
       }
     }
     $lines[] = '';
-    $lines[] = 'LAYOUT containers (use only when no named section fits; never nest):';
+    $lines[] = 'LAYOUT containers (only when no named section fits; one level, never nested):';
     foreach ($this->layout as $name => $def) {
       $lines[] = sprintf('- %s — %s', $name, $def['use']);
-      $lines[] = '    props: ' . $this->describeProps($def['props']);
+      $lines[] = '    props: ' . $this->describeProps($def['props'], $name);
       if (($fewShot = $this->fewShot($name, $def)) !== NULL) {
         $lines[] = $fewShot;
       }
     }
     $lines[] = '';
-    $lines[] = 'REFERENCE placeables (point at real content instead of typing it):';
+    $lines[] = 'REFERENCE placeables (point at real content instead of typing it; only when the user names it, token from find_reference):';
     foreach ($this->reference as $name => $def) {
       $lines[] = sprintf('- %s — %s', $name, $def['use']);
-      $lines[] = '    props: ' . $this->describeProps($def['props']);
+      $lines[] = '    props: ' . $this->describeProps($def['props'], $name);
       if (($fewShot = $this->fewShot($name, $def)) !== NULL) {
         $lines[] = $fewShot;
       }
@@ -418,6 +423,16 @@ final class EffectiveCatalog {
     // The link note stays the closing block (tests pin it as the manifest's end).
     $lines[] = ComponentCatalog::linkTargetNote();
     return implode("\n", $lines);
+  }
+
+  /**
+   * The manifest's prop list for one placeable: {@see signature()} with the
+   * site-wide tone enum shortened to a bare `tone` (the manifest states it
+   * once, in its Shared props line).
+   */
+  public function manifestSignature(string $name): string {
+    $def = $this->placeable($name);
+    return $def ? $this->describeProps($def['props'], $name) : '';
   }
 
   /**
@@ -454,11 +469,14 @@ final class EffectiveCatalog {
    * Format a def's props into the compact prompt notation: bare name, an enum
    * `tone(a|b|c)`, or a repeatable `items:[{…}]` shape.
    */
-  private function describeProps(array $props): string {
+  private function describeProps(array $props, ?string $manifestFor = NULL): string {
     $out = [];
     foreach ($props as $prop => $hint) {
       if ($hint === '') {
-        $out[] = $prop === 'tone' ? 'tone(' . implode('|', $this->tones) . ')' : $prop;
+        // In the manifest a component on the site-wide enum shows a bare
+        // `tone`; the linter's signature always spells the enum out.
+        $bare = $manifestFor !== NULL && $this->tonesFor($manifestFor) === $this->tones;
+        $out[] = $prop === 'tone' && !$bare ? 'tone(' . implode('|', $this->tones) . ')' : $prop;
       }
       elseif (str_starts_with($hint, '[')) {
         $out[] = $prop . ':' . $hint;

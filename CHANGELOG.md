@@ -7,6 +7,23 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.41.0] — 2026-12-14
+
+**Slides: a picture behind your headline, and chat edits that keep your settings.**
+- A new section, **Slides**, puts a full-width picture behind the heading, text and buttons. One
+  slide makes a hero band; two to six step through as a carousel (arrows, dots, keys, swipe), and
+  autoplay is opt-in. A wide banner is shown whole, anything else is cropped around its focus
+  point, and the text sits on a dark scrim so it stays readable on any picture.
+- When the assistant edits one slide, pricing tier, card or question, everything it didn't touch
+  stays as it was, including settings you made in the studio such as a slide's Fit and Overlay.
+- Translations follow the original page: a new picture, price or row reaches every language,
+  while each language keeps its own words.
+- **Checks** points out a Centered hero whose image is never shown, and suggests Slides instead.
+- The assistant's instructions are about a third shorter, so every page edit costs less, and it no
+  longer removes jump links (`#pricing`) it has just set.
+
+To update, run `atelier app update`.
+
 ## [0.40.0] — 2026-12-13
 
 **Choose what every crop keeps in view, and get more from Checks.**

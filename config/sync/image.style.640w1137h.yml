@@ -1,0 +1,18 @@
+uuid: 391d5bce-650b-4cab-bb9e-12a668c5b8a4
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 640w1137h
+label: 640w1137h
+effects:
+  a6598e5e-a921-40a3-907c-a4efdc82373a:
+    uuid: a6598e5e-a921-40a3-907c-a4efdc82373a
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 640
+      height: 1137
+      crop_type: focal_point
+      upscale: false

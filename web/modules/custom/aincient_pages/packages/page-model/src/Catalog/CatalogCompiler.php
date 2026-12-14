@@ -41,7 +41,7 @@ final class CatalogCompiler {
     'block' => [
       'order' => 20,
       'icon' => '▣',
-      'use' => 'Place a reusable GLOBAL BLOCK — a saved fragment (a shared CTA, banner, or footer note). Edit the block once and every page that uses it updates. Reach for it when the SAME content must appear on many pages.',
+      'use' => 'A saved GLOBAL BLOCK (a shared CTA, banner or footer note): edit it once and every page using it updates. For content that repeats across pages.',
       'props' => [
         'ref' => '',
       ],
@@ -118,6 +118,13 @@ final class CatalogCompiler {
         // and per-repeatable row pictures {rows-prop: {image, view_mode}}.
         'image_props' => is_array($atelier['image_props'] ?? NULL) ? $atelier['image_props'] : [],
         'rows' => is_array($atelier['rows'] ?? NULL) ? $atelier['rows'] : [],
+        // Props only some variants show (D-04, 0567): {prop: [variant, …]}.
+        // The studio hides the prop's control on any other variant.
+        'variant_props' => is_array($atelier['variant_props'] ?? NULL) ? $atelier['variant_props'] : [],
+        // The studio's choices for a prop whose agent hint differs (0567):
+        // {prop: [value, …]}. Slides offers the chat only `tall|full` (its `use` says leave
+        // height out unless asked) while the studio offers medium|tall|full.
+        'studio_enums' => is_array($atelier['studio_enums'] ?? NULL) ? $atelier['studio_enums'] : [],
         // W5: a pack component's pre-compiled stylesheet, module-relative.
         'stylesheet' => (string) ($atelier['stylesheet'] ?? ''),
         // Phase 5: declared render fixtures double as the agent's few-shot
@@ -154,7 +161,7 @@ final class CatalogCompiler {
       }
     }
     foreach (self::VIRTUAL_REFERENCE as $name => $def) {
-      $tiers['reference'][$name] ??= $def + ['provider' => '', 'tier' => 'reference', 'icon' => '', 'image_props' => [], 'rows' => [], 'examples' => []];
+      $tiers['reference'][$name] ??= $def + ['provider' => '', 'tier' => 'reference', 'icon' => '', 'image_props' => [], 'rows' => [], 'variant_props' => [], 'studio_enums' => [], 'examples' => []];
     }
     foreach ($tiers as &$defs) {
       $sortable = [];

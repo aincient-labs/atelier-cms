@@ -18,7 +18,7 @@ thirdPartySettings:
     tier: section
     order: 30
     icon: ▦
-    use: 'A row of headline numbers; great social proof under a hero.'
+    use: 'A row of headline numbers: social proof under the opener.'
     props:
       tone: ''
       items: '[{value,label}]'

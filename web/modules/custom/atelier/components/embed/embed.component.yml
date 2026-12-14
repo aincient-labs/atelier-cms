@@ -27,7 +27,7 @@ thirdPartySettings:
     tier: reference
     order: 10
     icon: ⧉
-    use: 'Embed an existing piece of content (a page, an article, a media item) rendered in a chosen view mode. Use to surface REAL site content inside a composed page rather than re-typing it.'
+    use: 'An existing page, article or media item shown in a view mode: real site content instead of retyped copy.'
     props:
       tone: ''
       eyebrow: ''

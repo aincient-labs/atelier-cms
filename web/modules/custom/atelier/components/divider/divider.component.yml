@@ -20,7 +20,7 @@ thirdPartySettings:
     tier: section
     order: 170
     icon: —
-    use: 'A light separator between sections — a rule, breathing space, or a small centered label. Use sparingly.'
+    use: 'A rule, a space or a small centered label between sections. Use sparingly.'
     props:
       variant: line|space|label
       tone: ''

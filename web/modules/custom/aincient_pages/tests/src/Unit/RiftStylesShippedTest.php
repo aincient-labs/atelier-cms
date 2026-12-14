@@ -65,4 +65,27 @@ final class RiftStylesShippedTest extends UnitTestCase {
     $this->assertSame([], $missing, 'Rift styles not in config/sync; generate them on a dev site and write them to sync.');
   }
 
+  /**
+   * The Slides section's bands (C-02, D-03): one crop mode per height, cut at
+   * a ratio per screen (portrait on phones, wide on desktops) and one uncut
+   * mode, all full-bleed. Their styles are covered by the test above.
+   */
+  public function testSlidesViewModesAreDeclared(): void {
+    $rift = Yaml::decode((string) file_get_contents($this->root . '/../config/sync/rift.settings.yml'));
+    $modes = $rift['view_modes'];
+    foreach (['slides_medium', 'slides_tall', 'slides_full'] as $mode) {
+      $this->assertArrayHasKey($mode, $modes);
+      $ratios = preg_split('/\s+/', $modes[$mode]['aspect_ratios']);
+      $this->assertCount(5, $ratios, "$mode has a ratio per screen");
+      $this->assertNotContains('nop', $ratios, "$mode crops on every screen");
+      // Phones get a portrait band (taller than wide), desktops a wide one.
+      [$w, $h] = array_map('intval', explode('x', $ratios[0]));
+      $this->assertLessThan($h, $w, "$mode is portrait on the smallest screen");
+      [$w, $h] = array_map('intval', explode('x', $ratios[4]));
+      $this->assertGreaterThan($h, $w, "$mode is wide on the largest screen");
+      $this->assertSame('xs:100vw sm:100vw md:100vw lg:100vw xl:100vw', $modes[$mode]['sizes']);
+    }
+    $this->assertSame('nop nop nop nop nop', $modes['slides_whole']['aspect_ratios']);
+  }
+
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\aincient_pages;
 
 use Aincient\PageModel\Catalog\ComponentCatalogInterface;
+use Aincient\PageModel\RowIdentity;
 use Drupal\Component\Plugin\Discovery\DiscoveryInterface;
 use Drupal\Core\Language\LanguageManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -306,7 +307,9 @@ final class PageSchemaSummariser {
         continue;
       }
       $was = $oldByKey[$key][1];
-      if ($was === $section) {
+      // Row ids and key order carry no meaning (0568): the first save that
+      // persists derived row ids is not an edit.
+      if (RowIdentity::same($was, $section)) {
         continue;
       }
       $name = (string) ($section['component'] ?? '');
@@ -329,7 +332,7 @@ final class PageSchemaSummariser {
         }
         $items[] = $this->item('images', $label, self::swap($label, $before, $after));
       }
-      if ($oldProps !== $newProps) {
+      if (!RowIdentity::same($oldProps, $newProps)) {
         $items[] = $this->item('sections', $this->sectionName($pos, $section), $this->sectionName($pos, $section) . ' edited');
       }
     }

@@ -449,7 +449,9 @@ step_report() {
     /<!-- lane:results -->/ {print; print ENVIRON["R"]; skip=1; next}
     /<!-- \/lane:results -->/ {skip=0}
     !skip {print}' <<<"$CARD_BODY")"
-  lane_curl PATCH "/repos/$CMS_REPO/issues/$CARD_NO" "$TOK_CMS" "$(jq -cn --arg b "$body" '{body: $b}')" >/dev/null \
+  # Released = done: the card closes with its results (report is the last step). Cards stayed open
+  # from 0.36.1 on, when nothing but a session closed them by hand (0565).
+  lane_curl PATCH "/repos/$CMS_REPO/issues/$CARD_NO" "$TOK_CMS" "$(jq -cn --arg b "$body" '{body: $b, state: "closed", state_reason: "completed"}')" >/dev/null \
     || lane_die "could not update card #$CARD_NO"
   lane_curl POST "/repos/$CMS_REPO/issues/$CARD_NO/comments" "$TOK_CMS" "$(jq -cn --arg b "$md" '{body: $b}')" >/dev/null \
     || lane_die "could not comment on card #$CARD_NO"

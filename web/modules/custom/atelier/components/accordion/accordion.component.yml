@@ -28,7 +28,7 @@ thirdPartySettings:
     tier: section
     order: 130
     icon: ≡
-    use: "A disclosure list whose panels hold RICH content, unlike faq's plain text. Each panel is a label + one or more content blocks. Use for layered detail: documentation, nested how-tos, spec breakdowns. Panels nest content blocks ONE level only — never a section or another container. exclusive = at most one panel open at a time. Allowed block components: markdown, image."
+    use: 'Disclosure panels holding RICH content (faq answers are plain text): documentation, nested how-tos, spec breakdowns. Each panel = a label + content blocks, markdown or image only, one level deep. exclusive = one panel open at a time.'
     props:
       tone: ''
       eyebrow: ''

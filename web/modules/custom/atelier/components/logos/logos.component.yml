@@ -26,7 +26,7 @@ thirdPartySettings:
     image_props:
       image:
         style: medium
-    use: 'A quiet row of partner/customer logos under the hero — instant "trusted by" credibility. One line of marks. size small|medium|large sets how big the marks are (absent = medium).'
+    use: 'A quiet row of partner or customer logos under the opener: "trusted by". size defaults to medium.'
     props:
       tone: ''
       heading: ''

@@ -21,7 +21,7 @@ thirdPartySettings:
     tier: section
     order: 120
     icon: '?'
-    use: 'Frequently-asked questions — answer objections before the closing cta. Plain-text answers only; for RICH answers (formatted copy, lists, links) use accordion.'
+    use: 'Questions with plain-text answers, to settle objections before the closing cta. Rich answers: use accordion.'
     props:
       tone: ''
       eyebrow: ''

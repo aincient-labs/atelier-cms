@@ -1,0 +1,97 @@
+name: Slides
+status: experimental
+group: 'AIncient Landing'
+description: 'One to six full-width slides, each a picture behind a heading, text and buttons. One slide is a hero band; more step through as a carousel.'
+props:
+  type: object
+  properties:
+    # Band height (C-02): medium = 60% of the screen (the default), tall = 80%,
+    # full = the whole screen; on phones never under 70%. A whole slide keeps
+    # its picture's own shape and ignores it.
+    height:
+      type: string
+      enum: [medium, tall, full]
+      default: medium
+    # Opt-in rotation (D-05, W3C carousel pattern): pause button first in tab
+    # order, stops on hover and focus, never under reduced motion.
+    autoplay:
+      type: boolean
+      default: false
+    slides:
+      type: array
+      description: 'Array of { image, eyebrow, heading, body, cta_label, cta_url, secondary_label, secondary_url, overlay, fit }. overlay (default on) = the dark gradient behind the text; fit crop|whole, absent = picked from the picture''s shape.'
+    # Renderer-internal: TRUE when the section opens the page, so the first
+    # slide's heading is the page's <h1> (C-07). Never authored or stored.
+    opener:
+      type: boolean
+      default: false
+thirdPartySettings:
+  atelier:
+    api: 1
+    tier: section
+    order: 12
+    icon: ▭
+    rows:
+      slides:
+        image: image
+        # Each slide has its own fit (D-03). Absent = worked out from the
+        # picture (C-04): wider than 2:1 shows whole, anything else is cut
+        # around its focus point at the section's height.
+        row_fit: true
+        view_modes: { whole: slides_whole }
+        heights: { medium: slides_medium, tall: slides_tall, full: slides_full }
+        # First slide eager, the rest lazy (C-07).
+        eager_first: true
+        # Studio row editor (C-06): at most six slides; a new slide starts
+        # with the gradient on and its fit worked out from the picture.
+        max: 6
+        studio_fields: [overlay, fit]
+        defaults: { overlay: true }
+        enums: { fit: ['', crop, whole] }
+    use: 'The opener with a photo behind the text; one slide = a hero band. 2–6 slides = a carousel with text and buttons, only when asked (pictures only: gallery carousel). Leave height out: the default band suits a big photo; tall or full only when the user asks for a taller band or full screen. autoplay only when asked.'
+    # The studio offers every height; the chat is offered only tall|full
+    # and told in `use` to leave height out unless asked.
+    studio_enums:
+      height: [medium, tall, full]
+    # The chat writes content only (D-06): overlay and fit are studio fields
+    # (rows.slides.studio_fields), never in the shape the agent reads.
+    props:
+      height: 'tall|full'
+      autoplay: ''
+      slides: '[{image,eyebrow,heading,body,cta_label,cta_url,secondary_label,secondary_url}]'
+    # Preview fixtures for the Components studio (DECISIONS 0455) — page-schema props.
+    examples:
+      - name: 'Hero band'
+        props:
+          slides:
+            - image: 'placeholder:wide'
+              eyebrow: 'Open daily from 7 am'
+              heading: 'Sourdough, baked before sunrise'
+              body: 'A neighbourhood bakery with slow-fermented loaves, seasonal pastries and coffee from a roaster down the street.'
+              cta_label: 'Order for pickup'
+              cta_url: '/order'
+              secondary_label: 'Visit us'
+              secondary_url: '/visit'
+      - name: 'Product carousel'
+        props:
+          slides:
+            - image: 'placeholder:landscape'
+              eyebrow: 'New this spring'
+              heading: 'The Linden chair'
+              body: 'Solid oak, steam-bent by hand in our workshop.'
+              cta_label: 'See the chair'
+              cta_url: '/shop/linden-chair'
+            - image: 'placeholder:wide'
+              eyebrow: 'Made to order'
+              heading: 'Tables cut to your room'
+              body: 'Tell us the size; we build it in six weeks.'
+              cta_label: 'Start an order'
+              cta_url: '/tables'
+            - image: 'placeholder:landscape'
+              eyebrow: 'Visit the workshop'
+              heading: 'Open Saturdays, 10 to 4'
+              body: 'Come and see the pieces being made.'
+              cta_label: 'Plan a visit'
+              cta_url: '/visit'
+              secondary_label: 'Directions'
+              secondary_url: '/directions'

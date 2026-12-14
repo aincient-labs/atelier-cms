@@ -30,7 +30,7 @@ thirdPartySettings:
     tier: section
     order: 60
     icon: ≣
-    use: 'A block of long-form body text authored in Markdown — headings, lists, links, bold/italic, blockquotes. Reach for it for free-form formatted copy that no structured section (hero/features/content/…) models. Rendered with a reading-optimised prose measure.'
+    use: 'Free-form formatted long text (headings, lists, links, quotes) that no structured section models.'
     props:
       tone: ''
       markdown: ''

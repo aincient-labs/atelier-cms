@@ -19,7 +19,7 @@ thirdPartySettings:
     tier: section
     order: 150
     icon: ✉
-    use: 'An email sign-up band — capture subscribers. One field + one button.'
+    use: 'An email sign-up band: one field, one button.'
     props:
       tone: ''
       heading: ''

@@ -51,7 +51,9 @@ final class SchemaLinter {
       return [];
     }
     $specs = $def['props'];
-    $allowed = array_keys($specs);
+    // Top-level sections also take the universal props (an `anchor`), which no
+    // component declares; this linter only ever sees top-level ops.
+    $allowed = array_merge(array_keys($specs), ComponentCatalog::UNIVERSAL_PROPS);
 
     // Declared array props → their expected row fields ([] for a scalar list).
     $arrayProps = [];
@@ -103,13 +105,16 @@ final class SchemaLinter {
         // A list of scalars (no row shape to check).
         continue;
       }
+      // A row's `id` (0568) and the studio-only fields the draft carries
+      // (slides: overlay, fit) are known, not misplaced data.
+      $known = array_merge($fields, ['id'], array_map('strval', (array) ($def['rows'][$prop]['studio_fields'] ?? [])));
       $badFields = [];
       foreach ($value as $row) {
         if (!is_array($row)) {
           continue;
         }
         foreach (array_keys($row) as $field) {
-          if (!in_array($field, $fields, TRUE)) {
+          if (!in_array($field, $known, TRUE)) {
             $badFields[$field] = TRUE;
           }
         }
@@ -238,10 +243,32 @@ final class SchemaLinter {
    * Returns [] for a hint with no `{…}` (a list of scalars).
    */
   private static function rowFields(string $hint): array {
-    if (!preg_match('/\{([^}]*)\}/', $hint, $m)) {
+    $open = strpos($hint, '{');
+    if ($open === FALSE) {
       return [];
     }
-    return array_values(array_filter(array_map('trim', explode(',', $m[1])), static fn($s) => $s !== ''));
+    // The first row object's own fields: drop anything nested inside it
+    // (`panels`: `[{label,open,blocks:[{component,props}]}]` → label, open,
+    // blocks).
+    $depth = 0;
+    $inner = '';
+    for ($i = $open + 1, $n = strlen($hint); $i < $n; $i++) {
+      $c = $hint[$i];
+      if ($depth === 0 && $c === '}') {
+        break;
+      }
+      if ($c === '[' || $c === '{') {
+        $depth++;
+      }
+      elseif ($c === ']' || $c === '}') {
+        $depth--;
+      }
+      elseif ($depth === 0) {
+        $inner .= $c;
+      }
+    }
+    $fields = array_map(static fn(string $f): string => trim(explode(':', $f)[0]), explode(',', $inner));
+    return array_values(array_filter($fields, static fn($s) => $s !== ''));
   }
 
 }

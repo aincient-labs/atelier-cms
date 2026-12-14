@@ -139,6 +139,8 @@ final class PageSpikeController implements ContainerInjectionInterface {
    *  - gallery (DECISIONS 0523): carousel controls + lightbox, for a carousel
    *    or lightbox gallery. The studio previews get it too, so the author can
    *    try the controls before publishing.
+   *  - slides (0567): arrows, dots, keys and opt-in autoplay for a Slides
+   *    carousel (a single slide needs none, but loads it for one code path).
    *  - site-menu (atelier-cms#40): Escape / tap-outside / close-on-widen for
    *    the site header's narrow-screen menu disclosure.
    * The bespoke shell bypasses #attached (the consent.js precedent); the
@@ -146,7 +148,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
    */
   private function islands(string $content, string $path): string {
     $tags = '';
-    foreach (['data-gallery=' => 'gallery', 'data-site-menu' => 'site-menu'] as $hook => $island) {
+    foreach (['data-gallery=' => 'gallery', 'data-slides=' => 'slides', 'data-site-menu' => 'site-menu'] as $hook => $island) {
       if (str_contains($content, $hook)) {
         $src = htmlspecialchars(base_path() . $path . "/js/$island.js?v=" . AssetVersion::of("$path/js/$island.js"), ENT_QUOTES);
         $tags .= "\n<script src=\"$src\" defer></script>";
@@ -436,6 +438,11 @@ final class PageSpikeController implements ContainerInjectionInterface {
       // Tone rhythm applies to the inline section palette only.
       if (!isset($section['props']['tone']) && in_array($name, ['features', 'stats'], TRUE)) {
         $section['props']['tone'] = $rhythm[$r++ % 2];
+      }
+      // Slides opening the page is its hero (C-07): its first heading is the
+      // page's <h1>. Renderer-internal, never stored (PageStore drops it).
+      if ($name === 'slides') {
+        $section['props']['opener'] = $build === [];
       }
       $b = $this->renderSection($section, $langcode, $identify);
       if ($b !== NULL) {
@@ -919,6 +926,9 @@ final class PageSpikeController implements ContainerInjectionInterface {
     if ($rowsProp === NULL) {
       return $props;
     }
+    if (!empty($rows[$rowsProp]['row_fit'])) {
+      return $this->slidePictures($rowsProp, $rows[$rowsProp], $props, $langcode);
+    }
     $map = ['rows' => $rowsProp, 'image' => (string) ($rows[$rowsProp]['image'] ?? 'image'), 'view_mode' => self::viewModeFor($rows[$rowsProp], self::fitOf($props), self::columnsOf($props))];
     $styles = $rows[$rowsProp]['styles'] ?? [];
     $map['styles'] = is_array($styles) ? array_filter(array_map('strval', $styles), static fn($k) => preg_match('/^[a-z]+$/', (string) $k) === 1, ARRAY_FILTER_USE_KEY) : [];
@@ -952,6 +962,79 @@ final class PageSpikeController implements ContainerInjectionInterface {
       }
     }
     return $props;
+  }
+
+  /**
+   * Pre-render the pictures of rows that each carry their own fit (slides, 0567).
+   *
+   * Per row: the fit is the row's own `fit` when set, else worked out from the
+   * picture (C-04): wider than {@see WHOLE_RATIO} shows whole, anything else
+   * is cut around its focus point to the band at the section's `height`
+   * (`heights.<height>`; whole = `view_modes.whole`). The resolved fit is
+   * written back on the row for the twig; the stored schema is untouched.
+   * With `eager_first` the first row loads eagerly (and takes the page's LCP
+   * slot when it is still open) and every later row lazy-loads (C-07).
+   *
+   * @param array<string, mixed> $map
+   *   The component's `rows.<prop>` metadata.
+   */
+  private function slidePictures(string $rowsProp, array $map, array $props, ?string $langcode): array {
+    if (!is_array($props[$rowsProp] ?? NULL)) {
+      return $props;
+    }
+    $field = (string) ($map['image'] ?? 'image');
+    $heights = is_array($map['heights'] ?? NULL) ? $map['heights'] : [];
+    $height = is_string($props['height'] ?? NULL) && isset($heights[$props['height']]) ? $props['height'] : array_key_first($heights);
+    $cropMode = $height !== NULL ? (string) $heights[$height] : '';
+    $wholeMode = (string) ($map['view_modes']['whole'] ?? '');
+    $first = TRUE;
+    foreach ($props[$rowsProp] as $i => $row) {
+      if (!is_array($row)) {
+        continue;
+      }
+      $token = $row[$field] ?? NULL;
+      $isToken = is_string($token) && $this->embed->isToken($token);
+      $fit = in_array($row['fit'] ?? NULL, PageStore::FITS, TRUE)
+        ? $row['fit']
+        : self::fitFromSize($isToken ? $this->embed->dimensions($token) : NULL);
+      $props[$rowsProp][$i]['fit'] = $fit;
+      if (!empty($map['eager_first']) && $first) {
+        $attributes = $this->lcpImagePending ? ['loading' => 'eager', 'fetchpriority' => 'high'] : ['loading' => 'eager'];
+      }
+      else {
+        $attributes = ['loading' => 'lazy'];
+      }
+      $first = FALSE;
+      $viewMode = $fit === 'whole' ? $wholeMode : $cropMode;
+      if (!$isToken || $viewMode === '') {
+        continue;
+      }
+      $picture = $this->embed->picture($token, $viewMode, $langcode, self::ROW_PICTURE_SETTINGS, $attributes);
+      if ($picture !== NULL) {
+        $props[$rowsProp][$i][$field . '_html'] = (string) $this->renderer->renderInIsolation($picture);
+        $this->lcpImagePending = FALSE;
+      }
+    }
+    return $props;
+  }
+
+  /**
+   * A picture wider than this (width ÷ height) shows whole when no fit is set:
+   * a banner or panorama cut to a band would lose its sides (C-04).
+   */
+  public const WHOLE_RATIO = 2.0;
+
+  /**
+   * The fit for a picture of this size when none is set (C-04): whole when it
+   * is wider than {@see WHOLE_RATIO}, otherwise crop (also for an unknown size).
+   *
+   * @param array{0: int, 1: int}|null $size
+   */
+  public static function fitFromSize(?array $size): string {
+    if ($size === NULL || $size[1] <= 0) {
+      return 'crop';
+    }
+    return $size[0] / $size[1] > self::WHOLE_RATIO ? 'whole' : 'crop';
   }
 
   /** The section's columns (2|3|4); absent or unknown = 3, the SDC default. */

@@ -45,7 +45,13 @@ thirdPartySettings:
         style: wide
         view_mode: hero
         view_modes: { crop: hero, whole: hero_whole }
-    use: 'Top-of-page opener; the only full-viewport section. Open every page with one, never stack two. fit (split only) whole = the image at its own shape, nothing cut off (new heroes start whole); crop = the image fills a 4:3 frame, edges cut.'
+    # Props only some variants show (D-04): the Centered hero has no image,
+    # so the studio stops offering one there. A stored image stays stored
+    # (never shown); Checks flags it (components.hidden_image).
+    variant_props:
+      image: [split]
+      fit: [split]
+    use: 'The opener without a background photo. centered = text only; split = text beside an image (there fit crop = a 4:3 frame).'
     props:
       variant: centered|split
       tone: ''
@@ -83,4 +89,3 @@ thirdPartySettings:
           cta_url: '/order'
           secondary_label: 'Visit us'
           secondary_url: '/visit'
-          image: 'placeholder:wide'

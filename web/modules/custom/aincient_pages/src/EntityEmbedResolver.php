@@ -286,11 +286,43 @@ final class EntityEmbedResolver {
       return NULL;
     }
     $field = $media->getSource()->getConfiguration()['source_field'] ?? '';
-    if ($field === '' || !$media->hasField($field) || $media->get($field)->isEmpty()) {
+    if ($field === '' || !$media->hasField($field) || $media->get($field)->isEmpty() || !$this->isImageMedia($media)) {
       return NULL;
     }
     $alt = $media->get($field)->first()->get('alt')->getValue();
     return is_string($alt) && $alt !== '' ? $alt : NULL;
+  }
+
+  /**
+   * The stored pixel size of a media:image token, or NULL.
+   *
+   * Read from the source image field's width/height columns (set on upload),
+   * so no file is opened. The Slides section picks its fit from it (C-04).
+   *
+   * @return array{0: int, 1: int}|null
+   *   [width, height], or NULL for a non-media token, a dangling reference or
+   *   an image with no stored size.
+   */
+  public function dimensions(string $token): ?array {
+    $ref = $this->parse($token);
+    if (!$ref || $ref['type'] !== 'media') {
+      return NULL;
+    }
+    $media = $this->load('media', $ref['id']);
+    if (!$media) {
+      return NULL;
+    }
+    $field = $media->getSource()->getConfiguration()['source_field'] ?? '';
+    if ($field === '' || !$media->hasField($field) || $media->get($field)->isEmpty()) {
+      return NULL;
+    }
+    if (!$this->isImageMedia($media)) {
+      return NULL;
+    }
+    $item = $media->get($field)->first();
+    $width = (int) ($item->get('width')->getValue() ?? 0);
+    $height = (int) ($item->get('height')->getValue() ?? 0);
+    return $width > 0 && $height > 0 ? [$width, $height] : NULL;
   }
 
   /**
@@ -345,7 +377,7 @@ final class EntityEmbedResolver {
       return NULL;
     }
     $media = $this->load('media', $ref['id']);
-    if (!$media instanceof MediaInterface) {
+    if (!$media instanceof MediaInterface || !$this->isImageMedia($media)) {
       return NULL;
     }
     if ($langcode !== NULL && $media->hasTranslation($langcode)) {
@@ -392,6 +424,22 @@ final class EntityEmbedResolver {
     }
     $entity = $this->entityTypeManager->getStorage($type)->load($id);
     return $entity ? $this->entityRepository->getTranslationFromContext($entity) : NULL;
+  }
+
+  /**
+   * Whether the media's source field holds an image (it carries width/height).
+   *
+   * A media token can name any media type — a global block, a document — and
+   * reading width/height or building a Rift picture from one throws. Callers
+   * treat a non-image like a missing picture.
+   */
+  private function isImageMedia(object $media): bool {
+    $field = $media->getSource()->getConfiguration()['source_field'] ?? '';
+    if ($field === '' || !$media->hasField($field)) {
+      return FALSE;
+    }
+    $properties = $media->get($field)->getItemDefinition()->getPropertyDefinitions();
+    return isset($properties['width'], $properties['height']);
   }
 
   /** The file URI behind a media:image entity, or NULL. */

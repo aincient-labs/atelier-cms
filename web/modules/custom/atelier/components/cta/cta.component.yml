@@ -19,7 +19,7 @@ thirdPartySettings:
     tier: section
     order: 160
     icon: ◈
-    use: 'Closing call-to-action band; usually tone "brand". Give the visitor one action — close every page with one.'
+    use: 'The closing band: one action, usually tone brand.'
     props:
       tone: ''
       heading: ''

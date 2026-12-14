@@ -1,0 +1,18 @@
+uuid: 633e2d78-e567-4e45-98e9-ec5d27362ab4
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 1280w1706h
+label: 1280w1706h
+effects:
+  d3531348-8ab4-4722-9cb8-79a365fdfcc0:
+    uuid: d3531348-8ab4-4722-9cb8-79a365fdfcc0
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 1280
+      height: 1706
+      crop_type: focal_point
+      upscale: false

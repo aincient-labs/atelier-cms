@@ -21,7 +21,26 @@ import type { PageSchema, PageSection } from "./page-state";
 /** The path's value as a stable string, "" when absent — what diffs compare. */
 type Flat = Map<string, string>;
 
-const encode = (v: unknown): string => (v === undefined || v === null ? "" : typeof v === "string" ? v : JSON.stringify(v));
+/**
+ * A value with object keys sorted and repeatable rows' `id` dropped: row ids
+ * (DECISIONS 0568) and key order carry no meaning, so a merge that stamps an
+ * id or reorders keys is not a change.
+ */
+const canonical = (v: unknown, inList = false): unknown => {
+  if (Array.isArray(v)) return v.map((item) => canonical(item, true));
+  if (v && typeof v === "object") {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(v as Record<string, unknown>).sort()) {
+      if (inList && key === "id") continue;
+      out[key] = canonical((v as Record<string, unknown>)[key]);
+    }
+    return out;
+  }
+  return v;
+};
+
+const encode = (v: unknown): string =>
+  v === undefined || v === null ? "" : typeof v === "string" ? v : JSON.stringify(canonical(v));
 
 const sectionKey = (s: PageSection, pos: number): string => (s.id ? s.id : `#${pos}`);
 

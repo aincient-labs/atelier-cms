@@ -110,6 +110,14 @@ const jsonResponse = (status: number, json: unknown) =>
 beforeEach(() => {
   routes = {};
   calls = [];
+  // These cases describe the desktop layout (details open in the row). jsdom ≥ 31
+  // implements matchMedia against a 1024px window, which is below RAIL_SHEET_QUERY,
+  // so pin a desktop viewport; the narrow sheet has its own coverage.
+  vi.stubGlobal(
+    "matchMedia",
+    (query: string) =>
+      ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+  );
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

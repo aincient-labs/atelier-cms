@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\aincient_pages\Kernel;
 
 use Aincient\PageModel\Catalog\AdmissionGate;
+use Aincient\PageModel\RowIdentity;
 use Drupal\field\Entity\FieldConfig;
 use Drupal\field\Entity\FieldStorageConfig;
 use Drupal\KernelTests\KernelTestBase;
@@ -69,7 +70,7 @@ final class BuiltinExamplesTest extends KernelTestBase {
     $placeholders = $this->container->get('extension.list.module')->getPath('atelier') . '/images/placeholders';
 
     $builtins = $this->builtins();
-    $this->assertCount(20, $builtins, 'The 20 placeable built-ins: ' . implode(', ', $builtins));
+    $this->assertCount(21, $builtins, 'The 21 placeable built-ins: ' . implode(', ', $builtins));
 
     foreach ($builtins as $name) {
       $examples = $renderer->examples($name);
@@ -101,7 +102,8 @@ final class BuiltinExamplesTest extends KernelTestBase {
         // holding it returns the same props (no prop dropped or clamped).
         $clean = $store->validate(['type' => 'landing', 'title' => 'x', 'sections' => [['component' => $name, 'props' => $props]]]);
         $this->assertSame($name, $clean['sections'][0]['component'] ?? NULL, "$label was dropped by validate().");
-        $this->assertEquals($this->sorted($props), $this->sorted($clean['sections'][0]['props']), "$label is not grammar-clean (validate() changed it).");
+        // Row ids are stamped by validate() (0568) and carry no meaning here.
+        $this->assertEquals(RowIdentity::canonical($props), RowIdentity::canonical($clean['sections'][0]['props']), "$label is not grammar-clean (validate() changed it).");
       }
       foreach ($discovered->variantsFor($name) ?? [] as $variant) {
         $this->assertArrayHasKey($variant, $shown, "$name: no example shows variant \"$variant\".");

@@ -208,7 +208,7 @@ final class ComponentCatalogTest extends UnitTestCase {
         sprintf('Placeable "%s" never reaches the page agent after manifest injection.', $name),
       );
       $this->assertStringContainsString(
-        $catalog->signature($name),
+        $catalog->manifestSignature($name),
         $injected,
         sprintf('Prop signature for "%s" never reaches the page agent after manifest injection.', $name),
       );
@@ -464,12 +464,16 @@ final class ComponentCatalogTest extends UnitTestCase {
    * its rendered size is a per-turn cost every site pays. Growing the palette
    * is fine — growing it PAST this ceiling needs a deliberate decision (tighter
    * `use` hints, or per-kind narrowing) rather than drift. The shipped landing
-   * manifest is ~7.0k chars (~1.7k tokens) today; the ceiling leaves headroom
+   * manifest is ~6.1k chars (~1.5k tokens) today; the ceiling leaves headroom
    * for a handful of components, not for prose creep.
+   *
+   * Raised 9000 → 9400 for the Slides section (0567), then cut to 7000 when
+   * the prompt was trimmed (shared props stated once, one home per rule):
+   * the menu was ~6.1k chars after that pass.
    */
   public function testManifestStaysInsideThePromptBudget(): void {
     $length = strlen(self::catalog()->manifest());
-    $this->assertLessThanOrEqual(9000, $length, sprintf(
+    $this->assertLessThanOrEqual(7000, $length, sprintf(
       'The landing manifest is %d chars (~%d tokens) — past the prompt budget. Tighten `use` hints or narrow the kind before raising the ceiling.',
       $length,
       intdiv($length, 4),

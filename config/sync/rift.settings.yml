@@ -134,6 +134,26 @@ view_modes:
     sizes: 'xs:85vw sm:90vw md:93vw lg:47vw xl:296px'
     aspect_ratios: '16x9 16x9 16x9 16x9 16x9'
     fallback_transform: 296w166h-webp-80
+  slides_medium:
+    label: 'Slide band, medium (60% of the screen)'
+    sizes: 'xs:100vw sm:100vw md:100vw lg:100vw xl:100vw'
+    aspect_ratios: '2x3 2x3 1x1 2x1 8x3'
+    fallback_transform: 1280w480h-webp-80
+  slides_tall:
+    label: 'Slide band, tall (80% of the screen)'
+    sizes: 'xs:100vw sm:100vw md:100vw lg:100vw xl:100vw'
+    aspect_ratios: '3x5 3x5 4x5 3x2 2x1'
+    fallback_transform: 1280w640h-webp-80
+  slides_full:
+    label: 'Slide band, full screen'
+    sizes: 'xs:100vw sm:100vw md:100vw lg:100vw xl:100vw'
+    aspect_ratios: '9x16 9x16 3x4 4x3 16x9'
+    fallback_transform: 1280w720h-webp-80
+  slides_whole:
+    label: 'Slide, whole picture'
+    sizes: 'xs:100vw sm:100vw md:100vw lg:100vw xl:100vw'
+    aspect_ratios: 'nop nop nop nop nop'
+    fallback_transform: 1280w-webp-80
   card:
     label: 'Card (16x9)'
     sizes: 'xs:100vw sm:100vw md:100vw lg:100vw xl:100vw'

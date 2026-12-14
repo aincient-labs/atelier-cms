@@ -25,7 +25,7 @@ thirdPartySettings:
     tier: section
     order: 90
     icon: ❝
-    use: 'Customer quotes — social proof in their own words. One strong quote, or a grid of several.'
+    use: 'Customer quotes: one strong quote, or a grid of several.'
     props:
       tone: ''
       eyebrow: ''

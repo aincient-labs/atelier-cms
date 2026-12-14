@@ -62,6 +62,16 @@ final class PageManifestTest extends KernelTestBase {
   }
 
   /**
+   * The studio's Slides height control offers the real heights (0567): the
+   * agent's `omit` hint ("leave it out unless asked") is never a choice.
+   */
+  public function testSlidesHeightOffersEveryHeightAndNeverOmit(): void {
+    $byName = array_column($this->manifest()['sections'], NULL, 'component');
+    $props = array_column($byName['slides']['props'], NULL, 'name');
+    $this->assertSame(['medium', 'tall', 'full'], $props['height']['enum']);
+  }
+
+  /**
    * An unknown kind degrades to landing — never a 500, never an empty editor.
    */
   public function testUnknownKindDegradesToLanding(): void {

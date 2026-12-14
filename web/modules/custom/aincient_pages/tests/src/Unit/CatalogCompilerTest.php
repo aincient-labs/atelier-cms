@@ -424,9 +424,9 @@ final class CatalogCompilerTest extends UnitTestCase {
     $catalog = CatalogCompiler::compile($this->realDefinitions(), NULL);
 
     $names = $catalog->placeableNames();
-    $this->assertCount(21, $names);
+    $this->assertCount(22, $names);
     $expected = [
-      'hero', 'features', 'stats', 'cta', 'banner', 'newsletter', 'content',
+      'hero', 'slides', 'features', 'stats', 'cta', 'banner', 'newsletter', 'content',
       'markdown', 'image', 'gallery', 'logos', 'testimonials', 'team',
       'pricing', 'faq', 'accordion', 'divider', 'grid', 'embed', 'collection',
       'block',
@@ -437,6 +437,13 @@ final class CatalogCompilerTest extends UnitTestCase {
 
     $manifest = $catalog->manifest();
     $this->assertStringStartsWith('LANDING sections (compose 3–6, in this rough order):', $manifest);
+    // Shared props are stated once; the menu lines carry a bare `tone`.
+    $this->assertStringContainsString('Shared props: tone = default|muted|brand|inverted', $manifest);
+    $this->assertStringNotContainsString('tone(default|muted|brand|inverted)', $manifest);
+    $this->assertSame(
+      'variant(centered|split), tone, eyebrow, heading, subheading, cta_label, cta_url, secondary_label, secondary_url, fit(crop|whole), image',
+      $catalog->manifestSignature('hero'),
+    );
     $this->assertStringEndsWith(ComponentCatalog::linkTargetNote(), $manifest);
 
     $this->assertEquals([

@@ -11,6 +11,7 @@ use Aincient\PageModel\Catalog\PageComponents;
 use Aincient\PageModel\ComponentCatalog;
 use Aincient\PageModel\ComponentId;
 use Aincient\PageModel\PageSchemaCodec;
+use Aincient\PageModel\RowIdentity;
 use Drupal\Component\Uuid\UuidInterface;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\ContentEntityInterface;
@@ -77,6 +78,46 @@ final class PageStore {
    * The logo sizes (0552). Absent means medium.
    */
   public const SIZES = ['small', 'medium', 'large'];
+
+  /**
+   * The Slides section's band heights (C-02); absent = medium.
+   */
+  public const HEIGHTS = ['medium', 'tall', 'full'];
+
+  /**
+   * Bound a component's repeatable rows by its `rows` metadata (0567).
+   *
+   * `max` cuts the list to that many rows; `enums.<field>` keeps a row field
+   * only when it holds one of the listed non-empty values. Components that
+   * declare neither pass through untouched.
+   *
+   * @param array<string, mixed> $props
+   * @param array<string, mixed> $rows
+   *
+   * @return array<string, mixed>
+   */
+  public static function clampRows(array $props, array $rows): array {
+    foreach ($rows as $prop => $map) {
+      if (!is_array($map) || !is_array($props[$prop] ?? NULL)) {
+        continue;
+      }
+      $list = array_values(array_filter($props[$prop], 'is_array'));
+      $max = (int) ($map['max'] ?? 0);
+      if ($max > 0) {
+        $list = array_slice($list, 0, $max);
+      }
+      foreach (is_array($map['enums'] ?? NULL) ? $map['enums'] : [] as $field => $allowed) {
+        $allowed = array_values(array_filter(array_map('strval', (array) $allowed), static fn(string $v): bool => $v !== ''));
+        foreach ($list as $i => $row) {
+          if (array_key_exists($field, $row) && !in_array($row[$field], $allowed, TRUE)) {
+            unset($list[$i][$field]);
+          }
+        }
+      }
+      $props[$prop] = $list;
+    }
+    return $props;
+  }
 
   public const META_KEYS = ['description', 'canonical_url', 'og_title', 'og_description', 'og_image'];
 
@@ -230,7 +271,9 @@ final class PageStore {
       $out['sections'][] = [
         'id' => $this->slotId($section['id'] ?? NULL, $used),
         'component' => $name,
-        'props' => $props,
+        // Every repeatable row carries a stable id (0568): kept when valid and
+        // unique, minted when missing, so edits and translations address a row.
+        'props' => RowIdentity::mint($props),
       ];
     }
     return $out;
@@ -506,7 +549,7 @@ final class PageStore {
               'props' => $this->clampProps($catalog, $child, $block['props'] ?? NULL, TRUE, NULL, $childFresh),
             ];
           }
-          $clean[] = [
+          $clean[] = (RowIdentity::idOf($panel) !== NULL ? ['id' => RowIdentity::idOf($panel)] : []) + [
             'label' => (string) ($panel['label'] ?? ''),
             'open' => !empty($panel['open']),
             'blocks' => $blocks,
@@ -531,6 +574,15 @@ final class PageStore {
       if (!isset($props['fit']) && $fresh) {
         $props['fit'] = 'whole';
       }
+    }
+    // Repeatable rows with a declared bound (slides — 0567): at most `max` rows,
+    // and a row field with an `enums` list keeps only a listed value (an
+    // unknown or empty one is dropped, so absent means "work it out").
+    $props = self::clampRows($props, $catalog->placeable($name)['rows'] ?? []);
+    // height (slides — C-02): medium | tall | full; absent = medium. An unknown
+    // value is dropped so it can never trip the SDC enum.
+    if (isset($declared['height'], $props['height']) && !in_array($props['height'], self::HEIGHTS, TRUE)) {
+      unset($props['height']);
     }
     // size (logos — 0552): small | medium | large; absent = medium. An unknown
     // value is dropped so it can never trip the SDC enum.
@@ -894,10 +946,20 @@ final class PageStore {
                 throw new \InvalidArgumentException('add_section "replaces" must be a section id');
               }
               $at = $this->resolveIndex(['id' => $replaces], $work['sections']);
+              $props = self::opProps($op, 'add_section');
+              // Rows keep their ids too (0568): a row list of the same name
+              // takes the replaced rows' ids where it matches them, so their
+              // translations stay on them.
+              $old = $work['sections'][$at]['props'] ?? [];
+              foreach ($props as $prop => $rows) {
+                if (RowIdentity::isRowList($rows) && RowIdentity::isRowList($old[$prop] ?? NULL)) {
+                  $props[$prop] = RowIdentity::adoptIds($old[$prop], $rows);
+                }
+              }
               $work['sections'][$at] = [
                 'id' => $work['sections'][$at]['id'],
                 'component' => $name,
-                'props' => self::opProps($op, 'add_section'),
+                'props' => $props,
               ];
               break;
             }
@@ -940,6 +1002,13 @@ final class PageStore {
             foreach (self::opProps($op, 'update_section') as $k => $v) {
               if ($v === NULL) {
                 unset($merged[$k]);
+              }
+              elseif (RowIdentity::isRowList($v) && RowIdentity::isRowList($merged[$k] ?? NULL)) {
+                // A row list merges per row (0568): the sent list decides which
+                // rows exist and their order; a row matching a stored one (id,
+                // then a unique picture, then position) keeps every field the
+                // edit didn't send — the studio-only fields the chat can't see.
+                $merged[$k] = RowIdentity::mergeRows($merged[$k], $v);
               }
               else {
                 $merged[$k] = $v;
@@ -1282,6 +1351,23 @@ final class PageStore {
         $schema['sections'][$i]['component'] = $held;
       }
     }
+    // A row list saved with no ids at all (an old draft, an importer) takes
+    // the stored rows' ids where it matches them (0568), so a save never
+    // re-mints a row's identity and orphans its translations.
+    if (!$node->isNew() && is_array($schema['sections'] ?? NULL)) {
+      $stored = $this->layeredContent($node)['slots'] ?? [];
+      foreach ($schema['sections'] as $i => $section) {
+        $id = is_array($section) ? ($section['id'] ?? NULL) : NULL;
+        if (!is_string($id) || !is_array($stored[$id] ?? NULL) || !is_array($section['props'] ?? NULL)) {
+          continue;
+        }
+        foreach ($section['props'] as $prop => $rows) {
+          if (RowIdentity::isRowList($rows) && RowIdentity::isRowList($stored[$id][$prop] ?? NULL)) {
+            $schema['sections'][$i]['props'][$prop] = RowIdentity::adoptIds($stored[$id][$prop], $rows);
+          }
+        }
+      }
+    }
     $clean = $this->validate($schema, $keep);
     $split = PageSchemaCodec::split($clean, $this->isRecipe($clean['type']));
     // The entity's own label key: `title` for a page node, `name` for a block
@@ -1293,6 +1379,12 @@ final class PageStore {
     $mixes = $components->mixes($clean['sections'] ?? []);
     if ($mixes !== []) {
       throw new ComponentMixException($mixes);
+    }
+    // A symmetric translation stores only what differs from the source
+    // (0568): a prop or row field it left as the source's keeps following the
+    // source, so a new picture or fit there reaches this language too.
+    if (!$this->ownsStructure($node) && !$this->isRecipe($clean['type'])) {
+      $split['content'] = $this->translationDelta($node, $split['content']);
     }
     $node->set('field_page_content', json_encode(ComponentId::mapContent($split['content'], $components->resolve(...))));
     // Source translation, or a translation that owns its layout, persists the
@@ -1330,6 +1422,48 @@ final class PageStore {
     // The teaser is likewise per-language content — persists onto THIS
     // translation's dedicated teaser fields.
     $this->writeTeaser($node, $clean['teaser'] ?? []);
+  }
+
+  /**
+   * A symmetric translation's content layer reduced to what differs from the
+   * source's (0568): per slot, props equal to the source's are dropped and a
+   * row list keeps only changed rows, as the source row id + changed fields.
+   */
+  private function translationDelta(ContentEntityInterface $node, array $content): array {
+    $source = $this->withRowIds($this->decode($node->getUntranslated(), 'field_page_content'));
+    $sourceSlots = is_array($source['slots'] ?? NULL) ? $source['slots'] : [];
+    // What this translation stored before: a row list it stored without ids
+    // (a full copy from before 0568) stays a full copy, ids left out, so an
+    // old translation keeps exactly what it shows and is never re-paired by
+    // position against a source that has changed since.
+    $own = $node->isNew() ? [] : $this->decode($node, 'field_page_content');
+    $ownSlots = is_array($own['slots'] ?? NULL) ? $own['slots'] : [];
+    foreach (is_array($content['slots'] ?? NULL) ? $content['slots'] : [] as $id => $props) {
+      if (!is_array($props) || !is_array($sourceSlots[$id] ?? NULL)) {
+        continue;
+      }
+      $whole = [];
+      foreach ($props as $prop => $rows) {
+        $stored = $ownSlots[$id][$prop] ?? NULL;
+        if (RowIdentity::isRowList($rows) && RowIdentity::isRowList($stored) && !self::hasRowIds($stored)) {
+          $whole[$prop] = array_map(static fn(array $row): array => array_diff_key($row, ['id' => TRUE]), $rows);
+        }
+      }
+      $content['slots'][$id] = $whole + RowIdentity::diffProps($sourceSlots[$id], array_diff_key($props, $whole));
+    }
+    return $content;
+  }
+
+  /**
+   * Whether any row of a list carries a well-formed id.
+   */
+  private static function hasRowIds(array $rows): bool {
+    foreach ($rows as $row) {
+      if (RowIdentity::idOf($row) !== NULL) {
+        return TRUE;
+      }
+    }
+    return FALSE;
   }
 
   /**
@@ -1867,15 +2001,8 @@ final class PageStore {
    *   The aincient_page node, in the translation to resolve.
    */
   public function resolve(ContentEntityInterface $node): array {
-    $source = $node->getUntranslated();
     $structure = $this->storedStructure($node);
-
-    // Content: a non-source translation overlays the source copy (per-slot,
-    // per-key fallback); the source translation IS the base.
-    $content = $this->decode($node, 'field_page_content');
-    if ($node->language()->getId() !== $source->language()->getId()) {
-      $content = $this->overlayContent($this->decode($source, 'field_page_content'), $content);
-    }
+    $content = $this->layeredContent($node);
 
     $merged = PageSchemaCodec::merge($structure, $content, $this->isRecipe($this->clampKind($structure['type'] ?? '')));
     // Surface THIS translation's own SEO/meta override (raw — not merged with
@@ -2047,7 +2174,11 @@ final class PageStore {
     $node = $this->moderation->createRevision($head);
     $translation = $node->getTranslation($langcode);
     // Copy-on-write: seed the translation's structure from the source skeleton so
-    // it starts identical, then owns it. (Content overlay is untouched.)
+    // it starts identical, then owns it. Its content becomes the full layered
+    // copy it shows now (0568): a symmetric translation stores only what
+    // differs from the source, and an asymmetric one's rows are its own list.
+    $full = $this->layeredContent($translation);
+    $translation->set('field_page_content', json_encode(ComponentId::mapContent($full, $this->components($this->kindOf($translation))->resolve(...))));
     $translation->set('field_page_structure', $node->getUntranslated()->get('field_page_structure')->value);
     $translation->set('field_layout_mode', self::MODE_ASYMMETRIC);
     $saved = $this->savedObject($node, $translation);
@@ -2145,21 +2276,67 @@ final class PageStore {
   }
 
   /**
-   * Overlay a translation's content onto the source content (symmetric mode).
+   * The content layer this translation renders, every repeatable row with an id.
+   *
+   * Content: a non-source translation overlays the source copy (per-slot,
+   * per-key, per-row fallback); the source translation IS the base. Rows
+   * stored without an id get one derived from their slot and position on
+   * both sides (0568), so a page saved before row ids lines up as it did.
+   */
+  private function layeredContent(ContentEntityInterface $node): array {
+    $source = $node->getUntranslated();
+    $content = $this->withRowIds($this->decode($source, 'field_page_content'));
+    if ($node->language()->getId() !== $source->language()->getId()) {
+      $content = $this->withRowIds($this->overlayContent($content, $this->decode($node, 'field_page_content'), !$this->ownsStructure($node)));
+    }
+    return $content;
+  }
+
+  /**
+   * A content layer with every repeatable row carrying an id (derived where
+   * the stored row has none — {@see RowIdentity::derive}).
+   */
+  private function withRowIds(array $content): array {
+    if (!is_array($content['slots'] ?? NULL)) {
+      return $content;
+    }
+    foreach ($content['slots'] as $id => $props) {
+      if (is_array($props)) {
+        $content['slots'][$id] = RowIdentity::derive($props, (string) $id);
+      }
+    }
+    return $content;
+  }
+
+  /**
+   * Overlay a translation's content onto the source content.
    *
    * The translation wins WHERE it provides a value; the source fills the rest.
    * Handles both the landing shape ({title, slots:{id:{…}}}) and the flat blog
    * shape ({title, category, …}). Empty translation values fall back to source,
-   * so an untranslated field shows the source copy rather than a blank.
+   * so an untranslated field shows the source copy rather than a blank. A row
+   * list layers per row by id (0568): in a symmetric translation the source
+   * decides which rows exist, in an asymmetric one the translation does.
    */
-  private function overlayContent(array $source, array $lang): array {
+  private function overlayContent(array $source, array $lang, bool $symmetric = TRUE): array {
     $out = $source;
     foreach ($lang as $key => $value) {
       if ($key === 'slots' && is_array($value)) {
         $slots = is_array($source['slots'] ?? NULL) ? $source['slots'] : [];
         foreach ($value as $id => $props) {
           $base = is_array($slots[$id] ?? NULL) ? $slots[$id] : [];
-          $slots[$id] = array_merge($base, $this->present(is_array($props) ? $props : []));
+          $own = $this->present(is_array($props) ? $props : []);
+          foreach ($own as $prop => $rows) {
+            if (RowIdentity::isRowList($rows) && RowIdentity::isRowList($base[$prop] ?? NULL)) {
+              $own[$prop] = RowIdentity::overlay($base[$prop], $rows, $symmetric);
+            }
+            elseif ($symmetric && RowIdentity::isRowList($rows) && self::hasRowIds($rows)) {
+              // Stored differences for rows the source no longer has: in a
+              // symmetric translation the source decides the rows, so none.
+              unset($own[$prop]);
+            }
+          }
+          $slots[$id] = array_merge($base, $own);
         }
         $out['slots'] = $slots;
       }

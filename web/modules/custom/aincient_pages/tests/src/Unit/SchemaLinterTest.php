@@ -102,6 +102,35 @@ final class SchemaLinterTest extends UnitTestCase {
    * A new section missing its content array renders empty — flagged for a full
    * section (add_section), suppressed for a partial edit (update_section).
    */
+  /**
+   * A row's `id` (0568), a slide's studio-only fields and an accordion panel's
+   * own fields are known, never "unknown field" noise.
+   */
+  public function testRowIdsAndStudioFieldsAreKnown(): void {
+    $this->assertSame([], SchemaLinter::lint(self::catalog(), 'slides', [
+      'slides' => [['id' => 'ab12cd34', 'image' => 'media:1', 'heading' => 'Hi', 'overlay' => FALSE, 'fit' => 'whole']],
+    ]));
+    $this->assertSame([], SchemaLinter::lint(self::catalog(), 'accordion', [
+      'panels' => [['id' => 'ab12cd34', 'label' => 'Q', 'open' => FALSE, 'blocks' => []]],
+    ], FALSE));
+  }
+
+  /**
+   * `anchor` is accepted on every top-level section without being declared,
+   * so it is no "unknown prop": a warning there made the agent strip a valid
+   * jump target (0570 eval: 6–11 false warnings in 21 runs).
+   */
+  public function testAnchorIsKnownOnEverySection(): void {
+    $catalog = self::catalog();
+    foreach ($catalog->placeableNames() as $name) {
+      foreach (SchemaLinter::lint($catalog, $name, ['anchor' => 'pricing'], FALSE) as $issue) {
+        $this->assertStringNotContainsString('"anchor"', $issue, sprintf('"%s" flags a valid anchor.', $name));
+      }
+    }
+    // A genuinely unknown prop is still flagged.
+    $this->assertNotSame([], SchemaLinter::lint($catalog, 'cta', ['anchr' => 'pricing'], FALSE));
+  }
+
   public function testEmptyContentArrayFlaggedOnlyForFullSection(): void {
     $full = SchemaLinter::lint(self::catalog(), 'testimonials', ['heading' => 'Loved by cooks'], TRUE);
     $this->assertStringContainsString('renders empty', implode("\n", $full));

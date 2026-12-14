@@ -25,7 +25,7 @@ thirdPartySettings:
     tier: section
     order: 40
     icon: ⊞
-    use: 'A heading plus a grid of feature cards. icon = ONE glyph/emoji (e.g. ✶ ◆ ⚡ 🚀). Each card may carry an optional cta_label + cta_url link. columns reflow the cards.'
+    use: 'A heading plus feature cards. icon = ONE glyph or emoji (✶ ◆ ⚡). A card may link via cta_label + cta_url.'
     props:
       tone: ''
       eyebrow: ''

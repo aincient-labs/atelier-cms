@@ -42,7 +42,7 @@ thirdPartySettings:
       image:
         view_mode: image
         view_modes: { crop: image, whole: image_whole }
-    use: 'A single standalone image with an optional caption — a figure. Use to place ONE picture on its own (a screenshot, photo, diagram, chart) when no richer section fits — content pairs an image WITH text, gallery is a GRID of images. The caption shows beneath. fit whole = the whole picture at its own shape (new sections start whole); fit crop = fill the frame, cutting the edges.'
+    use: 'One standalone picture (screenshot, photo, diagram, chart) with an optional caption, when no richer section fits. Picture with text: content; several pictures: gallery.'
     props:
       tone: ''
       image: ''

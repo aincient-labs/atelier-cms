@@ -1,0 +1,18 @@
+uuid: fd262cfd-6fcb-43e2-87ce-e4225c7fd5a7
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 1024w682h
+label: 1024w682h
+effects:
+  72d4f092-5e24-471e-8df3-7eb60f3dea35:
+    uuid: 72d4f092-5e24-471e-8df3-7eb60f3dea35
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 1024
+      height: 682
+      crop_type: focal_point
+      upscale: false

@@ -104,6 +104,13 @@
 /* Gallery grid tile, whole: an even 4:3 tile with the image fitted inside. */
 .ain-tile--whole picture { display: block; width: 100%; height: 100%; }
 .ain-tile--whole img { display: block; width: 100%; height: 100%; object-fit: contain; }
+/* Slides (0567). Crop: the picture fills the band, cut around its focus point
+   (Rift crops per screen; object-cover trims the rest). Whole: the picture at
+   its own shape across the full width. The bare <img> is the no-Rift path. */
+.ain-slide--fill picture { display: block; width: 100%; height: 100%; }
+.ain-slide--fill img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ain-slide--whole picture { display: block; width: 100%; }
+.ain-slide--whole img { display: block; width: 100%; height: auto; }
 /* Container-query mode (card/gallery, Phase 3): Rift emits its own self-sizing
    markup, so just let it fill the wrapper. Folds in the rift_container_query
    base library (the bespoke page shell doesn't auto-attach #attached libs). */

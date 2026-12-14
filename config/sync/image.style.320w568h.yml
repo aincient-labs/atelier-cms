@@ -1,0 +1,18 @@
+uuid: a45b3d4c-2177-48f2-8ffe-6ada8ce5607a
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 320w568h
+label: 320w568h
+effects:
+  11f03ec3-c0e5-4fe7-805c-ac4f6d2125dc:
+    uuid: 11f03ec3-c0e5-4fe7-805c-ac4f6d2125dc
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 320
+      height: 568
+      crop_type: focal_point
+      upscale: false

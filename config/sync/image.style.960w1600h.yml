@@ -1,0 +1,18 @@
+uuid: 3a7ff214-9372-48e2-8e90-46d6af4a84cb
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 960w1600h
+label: 960w1600h
+effects:
+  e5cd383f-c688-4339-b1e0-fcec88152d61:
+    uuid: e5cd383f-c688-4339-b1e0-fcec88152d61
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 960
+      height: 1600
+      crop_type: focal_point
+      upscale: false

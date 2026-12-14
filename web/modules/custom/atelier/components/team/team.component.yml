@@ -25,7 +25,7 @@ thirdPartySettings:
     tier: section
     order: 100
     icon: ☻
-    use: 'The people behind the company — head-shots, names, roles. columns reflows the grid.'
+    use: 'The people: head-shots, names, roles.'
     props:
       tone: ''
       eyebrow: ''

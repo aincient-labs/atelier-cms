@@ -118,4 +118,25 @@ final class ComponentsCheckTest extends KernelTestBase {
     $this->assertStringContainsString('holds atelier:testimonials, but its kind now offers atelier_test_pair_pack:testimonials', $findings[0]['detail']);
   }
 
+  /**
+   * D-04, C-08: a Centered hero holding an image (stored before the studio
+   * stopped offering one) is flagged, advisory, with a jump to the section.
+   * A Split hero's image and a Centered hero without one are fine.
+   */
+  public function testACenteredHeroWithAHiddenImageIsFlagged(): void {
+    $id = $this->page([
+      ['id' => 'hero01', 'component' => 'hero', 'props' => ['variant' => 'centered', 'heading' => 'Hi', 'image' => 'media:7']],
+      ['id' => 'hero02', 'component' => 'hero', 'props' => ['heading' => 'No variant', 'image' => 'media:8']],
+      ['id' => 'hero03', 'component' => 'hero', 'props' => ['variant' => 'split', 'heading' => 'Split', 'image' => 'media:9']],
+      ['id' => 'hero04', 'component' => 'hero', 'props' => ['variant' => 'centered', 'heading' => 'Bare']],
+    ]);
+    $findings = $this->findings($id);
+    $this->assertSame(['components.hidden_image.hero01', 'components.hidden_image.hero02'], array_column($findings, 'id'));
+    $this->assertSame('warn', $findings[0]['severity']);
+    $this->assertSame("This hero's image isn't shown", $findings[0]['title']);
+    $this->assertSame("This hero's image isn't shown. Use a Slides section to show it.", $findings[0]['detail']);
+    $this->assertSame([['section' => 'hero01', 'prop' => 'image', 'href' => '']], $findings[0]['remediation']['target']['locations']);
+    $this->assertFalse($findings[0]['remediation']['aiFixable']);
+  }
+
 }

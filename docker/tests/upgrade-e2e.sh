@@ -4,7 +4,7 @@
 # real image swap, the thing converge.bats (mock drush) and smoke.sh (no sidecar)
 # can't cover. It exercises the full production protocol:
 #
-#   console writes /shared/upgrade.request
+#   the test writes /shared/upgrade.request (stands in for a requester)
 #     → updater pulls the new image + recreates `app`
 #       → app entrypoint runs converge.sh (snapshot → updatedb → health)
 #         → converge writes /shared/converge.result

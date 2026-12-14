@@ -42,7 +42,7 @@ thirdPartySettings:
       image:
         view_mode: content
         view_modes: { crop: content, whole: content_whole }
-    use: 'A prose block paired with an image — explain one idea in depth. Alternate the image side (image-left/right) as you stack these; text-only drops the image. fit whole = the whole picture at its own shape (new sections start whole); fit crop = fill the frame, cutting the edges.'
+    use: 'Text beside an image: one idea in depth. Alternate image-left and image-right when stacking several; text-only drops the image.'
     props:
       variant: image-right|image-left|text-only
       tone: ''

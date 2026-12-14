@@ -34,7 +34,7 @@ thirdPartySettings:
         image: image
         view_mode: gallery_c2
         view_modes: { crop: gallery_c2, whole: gallery_whole_c2 }
-    use: 'Plan/price tiers side by side. Mark one tier featured to draw the eye. A tier may carry an image (a product photo or plan picture, full card width at the top of its card) — use it when the tiers are products, and give every tier one or none. fit whole = each picture shown entire in its frame, nothing cut off (new sections start whole); fit crop = pictures fill the frame, edges cut. Follow with faq or cta.'
+    use: 'Plan tiers side by side; mark one featured. Give every tier an image or none (images suit product tiers). Follow with faq or cta.'
     props:
       tone: ''
       eyebrow: ''

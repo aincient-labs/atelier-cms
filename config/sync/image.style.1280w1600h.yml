@@ -1,0 +1,18 @@
+uuid: 6d8c337f-4df6-4158-ad2a-ec5c8a094d34
+langcode: en
+status: true
+dependencies:
+  module:
+    - focal_point
+name: 1280w1600h
+label: 1280w1600h
+effects:
+  64103258-7a3c-4386-a7e4-a171ba8916ce:
+    uuid: 64103258-7a3c-4386-a7e4-a171ba8916ce
+    id: focal_point_scale_and_crop
+    weight: 1
+    data:
+      width: 1280
+      height: 1600
+      crop_type: focal_point
+      upscale: false

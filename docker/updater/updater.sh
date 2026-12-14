@@ -3,12 +3,14 @@
 # AIncient updater sidecar — the one-click upgrade actuator.
 #
 # Drupal cannot pull its own code (new PHP only arrives as a new image), so the
-# console can't restart itself. Instead the console writes a request flag to the
-# shared volume; this sidecar — which has Docker access — performs the actual
-# image pull + container recreate. The recreated app then converges itself.
+# console can't restart itself. A request flag on the shared volume asks this
+# sidecar — which has Docker access — to do the image pull + container recreate.
+# The recreated app then converges itself. Nothing in the console writes the flag
+# today (owner, 2026-12-13: no console Upgrade button; the Manager owns updates,
+# 0562); only the upgrade e2e tests do.
 #
 # Protocol (shared volume, mounted at /shared in both app and updater):
-#   /shared/upgrade.request   written by the console to ask for an upgrade
+#   /shared/upgrade.request   asks for an upgrade (written by the e2e tests only)
 #   /shared/upgrade.status    written here: pending | running | done | failed
 #   /shared/converge.result   written by the app's converge.sh: ok | rolledback |
 #                             restoring | install-failed | too-old | missing-code | unbootable
