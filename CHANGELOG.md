@@ -7,6 +7,11 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.41.1] — 2026-12-14
+
+### Security
+- composer/installers is updated to v2.4.0 (was v2.3.0): fixes GHSA-cq4x-wmwc-7frq.
+
 ## [0.41.0] — 2026-12-14
 
 **Slides: a picture behind your headline, and chat edits that keep your settings.**
