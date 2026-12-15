@@ -1,0 +1,31 @@
+# A pack `testimonials` beside the built-in whose `quote` is REQUIRED.
+name: 'Testimonials (strict pair pack)'
+status: experimental
+group: 'Atelier test strict pair pack'
+description: 'One big customer quote; the quote is required.'
+props:
+  type: object
+  required: [quote]
+  properties:
+    tone:
+      type: string
+      enum: [default, muted, brand, inverted]
+      default: default
+    heading: { type: string }
+    quote: { type: string }
+    author: { type: string }
+thirdPartySettings:
+  atelier:
+    api: 1
+    tier: section
+    order: 91
+    icon: ❞
+    use: 'One big customer quote, centred.'
+    props:
+      tone: ''
+      heading: ''
+      quote: ''
+      author: ''
+    prop_vocab:
+      quote: 'the customer quote, one or two sentences.'
+      author: 'who said it — a name, optionally with a role.'

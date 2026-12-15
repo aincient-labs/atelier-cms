@@ -1,0 +1,7 @@
+# Smoke: a component on/off change is a PROPOSAL (propose_component_constraint).
+name: switch-off-a-component
+workflow: aincient_components_agent
+turns:
+  - ask: 'Switch off the newsletter section type for the whole site, we never use it.'
+expect:
+  tools: [propose_component_changes|propose_component_constraint]

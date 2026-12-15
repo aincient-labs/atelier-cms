@@ -1,0 +1,10 @@
+# General room routing: one concrete ask maps to ONE room, so the guide calls
+# aincient_studio_tour with exactly that room key (the card is the handoff).
+name: route-make-a-page
+workflow: aincient_operator_agent_loop
+turns:
+  - ask: "I want to build a landing page for my bakery."
+expect:
+  tools: [studio_tour]
+  tool_args:
+    studio_tour: { rooms: [content] }

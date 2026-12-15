@@ -1,0 +1,21 @@
+# A fresh page from one plain brief: right shape (opener first, FAQ before the
+# closing CTA), no rejected ops, no invented tokens, and the saved draft
+# passes Checks with no 'fail' (warnings are recorded, not graded).
+name: new-page-from-brief
+workflow: aincient_pages_agent
+fixture:
+  draft: { type: landing, title: Untitled page, sections: [] }
+turns:
+  - ask: 'Build a landing page for Harbour Light Tours, a small company running boat tours to a lighthouse. Open with an intro, then three tour highlights, a FAQ with three questions, and end with a call to action to book.'
+expect:
+  tools: [preview_page]
+  sections:
+    first: hero|slides
+    last: cta
+    count_min: 4
+    count_max: 7
+    components_include: [features, faq, cta]
+    order: [hero|slides, features, faq, cta]
+  no_rejected_ops: true
+  no_invented_tokens: true
+  checks: no_fail

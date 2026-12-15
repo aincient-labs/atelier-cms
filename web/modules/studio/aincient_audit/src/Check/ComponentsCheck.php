@@ -103,7 +103,7 @@ final class ComponentsCheck implements CheckInterface {
           'components.switch.' . $name,
           self::WARN,
           count($rows) === 1 ? sprintf('1 section uses the older %s', $name) : sprintf('%d sections use the older %s', count($rows), $name),
-          sprintf('This page holds %s, but its kind now offers %s under that name. Sections on this page can\'t be added or changed until they are switched: ask the assistant to switch them.', $rows[0]['from'], $rows[0]['to']),
+          sprintf('This page holds %s, but its kind now offers %s under that name. Sections on this page can\'t be added or changed until they are switched: ask the assistant to switch them, or swap every page at once in the Components studio.', $rows[0]['from'], $rows[0]['to']),
           'Sections',
           'structure',
         );

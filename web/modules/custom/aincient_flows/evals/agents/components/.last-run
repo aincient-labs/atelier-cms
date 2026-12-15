@@ -1,0 +1,14 @@
+suite: components
+timestamp: '2026-12-15T01:41:16+01:00'
+cms_head: f1753faac01936c9ca15d43a58b2e6991635357e
+symfony_ai_platform: v0.15.0
+runs_per_case: 3
+cost_usd: 0.0395
+cost_per_run_usd: 0.0066
+cases:
+  01-switch-off-a-component:
+    pass: 3/3
+    cost_usd: 0.0252
+  02-cannot-create-a-component:
+    pass: 3/3
+    cost_usd: 0.0143

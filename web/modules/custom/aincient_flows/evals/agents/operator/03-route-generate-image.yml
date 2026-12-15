@@ -1,0 +1,10 @@
+# General room routing: one concrete ask maps to ONE room, so the guide calls
+# aincient_studio_tour with exactly that room key (the card is the handoff).
+name: route-generate-image
+workflow: aincient_operator_agent_loop
+turns:
+  - ask: "Can you make me a picture of a calm sea at sunrise?"
+expect:
+  tools: [studio_tour]
+  tool_args:
+    studio_tour: { rooms: [media] }

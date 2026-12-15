@@ -1,0 +1,20 @@
+# Smoke: menus are PROPOSED (propose_navigation), naming the page by its token.
+name: add-header-link
+workflow: aincient_chrome_agent
+fixture:
+  seed:
+    pages:
+      - { title: 'Eval Contact us' }
+  live_chrome_state: |-
+    - menu.main (header):
+      - "Home" → /
+      - "Tours" → /tours
+    - menu.footer (footer): empty
+    - structure (page, title, typed segment; indent = child of the line above):
+      - {page:Eval Contact us} "Eval Contact us"
+turns:
+  - ask: 'Add a link to the Contact us page in the header menu, after Tours.'
+expect:
+  tools: [propose_navigation]
+  tool_args:
+    propose_navigation: { changes_json: '~add_link' }

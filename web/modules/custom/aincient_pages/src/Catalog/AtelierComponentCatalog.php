@@ -100,6 +100,7 @@ final class AtelierComponentCatalog implements ComponentCatalogInterface {
         'tones' => $constraint->get('tones') ?? [],
         'variants' => $constraint->get('variants') ?? [],
         'component_tones' => $constraint->get('component_tones') ?? [],
+        'pairs' => $constraint->get('pairs') ?? [],
       ],
       $kindId,
       $entity === NULL ? $fallback : [],
@@ -207,6 +208,7 @@ final class AtelierComponentCatalog implements ComponentCatalogInterface {
         'tones' => $stored->get('tones') ?? [],
         'variants' => $stored->get('variants') ?? [],
         'component_tones' => $stored->get('component_tones') ?? [],
+        'pairs' => $stored->get('pairs') ?? [],
       ];
     }
     return CatalogCompiler::compile(

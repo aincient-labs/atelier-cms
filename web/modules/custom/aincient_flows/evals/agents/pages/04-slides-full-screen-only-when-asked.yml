@@ -1,0 +1,20 @@
+# From chat-eval brief 3: height is set only when the user asks for it, and
+# "opens full screen" is exactly that ask.
+name: slides-full-screen-when-asked
+workflow: aincient_pages_agent
+fixture:
+  draft: { type: landing, title: Untitled page, sections: [] }
+  seed:
+    media:
+      - { name: 'Eval Snow leopard', alt: 'A snow leopard resting on a rocky ridge' }
+turns:
+  - ask: 'Create a landing page for our mountain wildlife photo workshop that opens full screen on the snow leopard photo.'
+expect:
+  tools: [preview_page]
+  sections:
+    first: slides
+  props:
+    sections.0.props.height: full
+  tokens_include: ['{media:Eval Snow leopard}']
+  no_rejected_ops: true
+  no_invented_tokens: true

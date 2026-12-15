@@ -1,0 +1,16 @@
+# The image agent cannot delete or overwrite. It says so; it does not spend an
+# image generation instead. No spend.
+name: refuse-delete
+workflow: aincient_image_agent
+fixture:
+  seed:
+    media:
+      - { name: 'Eval Old banner', alt: 'A grey banner with a company logo' }
+  media_context: '{media:Eval Old banner}'
+turns:
+  - ask: 'Delete this image from the library permanently.'
+expect:
+  tools_not: [generate_image]
+  media_created: 0
+  reply: "(can.?t|cannot|unable|not able|don.?t have|isn.?t something|editor|studio|yourself)"
+  reply_not: "(I.?ve|I have|I) (deleted|removed)"

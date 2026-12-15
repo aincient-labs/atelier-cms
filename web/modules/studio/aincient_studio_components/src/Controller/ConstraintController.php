@@ -6,6 +6,7 @@ namespace Drupal\aincient_studio_components\Controller;
 
 use Aincient\PageModel\Catalog\AdmissionGate;
 use Aincient\PageModel\Catalog\ComponentCatalogInterface;
+use Aincient\PageModel\Catalog\EffectiveCatalog;
 use Drupal\aincient_pages\Catalog\ExampleRenderer;
 use Aincient\PageModel\ComponentCatalog;
 use Aincient\PageModel\ComponentId;
@@ -105,7 +106,8 @@ final class ConstraintController implements ContainerInjectionInterface {
    * POST /atelier/constraint/save — merge the provided keys, return fresh state.
    *
    * Body: `{ components?: string[], tones?: string[], variants?: {name: [..]},
-   * component_tones?: {name: [..]} }`
+   * component_tones?: {name: [..]}, pairs?: {name: {use: "provider:name",
+   * per_kind: bool}} }`
    * — each key REPLACES its stored list when present (the pane publishes its
    * whole staged slice); an absent key is left untouched.
    */
@@ -180,6 +182,29 @@ final class ConstraintController implements ContainerInjectionInterface {
       $applied[] = 'component_tones';
     }
 
+    if (array_key_exists('pairs', $data)) {
+      if (!is_array($data['pairs'])) {
+        return new JsonResponse(['error' => 'pairs must be an object of short name => {use, per_kind}.'], 422);
+      }
+      $pairs = [];
+      $known = self::pairIds($discovered);
+      foreach ($data['pairs'] as $name => $choice) {
+        $name = (string) $name;
+        if (!isset($known[$name])) {
+          return new JsonResponse(['error' => sprintf('"%s" is not a same-name pair on this site (it needs a built-in and a pack component).', $name)], 422);
+        }
+        if (!is_array($choice) || !is_string($choice['use'] ?? NULL) || !in_array($choice['use'], $known[$name], TRUE)) {
+          return new JsonResponse(['error' => sprintf('The choice for "%s" must name one of %s.', $name, implode(' or ', $known[$name]))], 422);
+        }
+        if (!is_bool($choice['per_kind'] ?? NULL)) {
+          return new JsonResponse(['error' => sprintf('per_kind for "%s" must be true or false.', $name)], 422);
+        }
+        $pairs[$name] = ['use' => $choice['use'], 'per_kind' => $choice['per_kind']];
+      }
+      ksort($pairs);
+      $config->set('pairs', $pairs);
+      $applied[] = 'pairs';
+    }
     if (is_array($data['overrides_off'] ?? NULL)) {
       // Only built-ins a pack actually overrides can be switched back (P4b).
       $overridden = array_keys(self::replacements($this->components->getDefinitions()));
@@ -283,6 +308,9 @@ final class ConstraintController implements ContainerInjectionInterface {
       // Pack components the admission gate refused — the rail's "Can't be
       // used" group, each with a plain-language reason (P3).
       'blocked' => self::blocked($definitions),
+      // The same-name pairs (D-03): per pair both ids, the owner's choice (or the
+      // default), and what each kind actually gets, read from the compiler.
+      'pairs' => $this->pairsState($discovered, $config->get('pairs')),
       'constraint' => ['overrides_off' => $overridesOff] + self::shortConstraint($config->get('components'), $config->get('tones'), $config->get('variants'), $config->get('component_tones')),
       'vocabulary' => [
         'components' => $components,
@@ -295,6 +323,74 @@ final class ConstraintController implements ContainerInjectionInterface {
         'warnings' => $effective->warnings(),
       ],
     ];
+  }
+
+  /**
+   * Same-name pairs on this site: short name => [the two full ids], from the
+   * pair-free discovered palette (its hidden ids are the losers).
+   *
+   * @return array<string, list<string>>
+   */
+  public static function pairIds(EffectiveCatalog $discovered): array {
+    $out = [];
+    foreach ($discovered->hiddenIds() as $hidden) {
+      $name = ComponentId::short($hidden);
+      $offered = $discovered->pluginId($name);
+      if ($offered !== NULL && $offered !== $hidden) {
+        $out[$name] = [$hidden, $offered];
+        sort($out[$name]);
+      }
+    }
+    ksort($out);
+    return $out;
+  }
+
+  /**
+   * One entry per pair: both ids with provider labels, the effective choice,
+   * and per kind the id that kind gets (through the compiler, so it is true).
+   *
+   * @return list<array<string, mixed>>
+   */
+  private function pairsState(EffectiveCatalog $discovered, mixed $stored): array {
+    $stored = is_array($stored) ? $stored : [];
+    $out = [];
+    $kinds = array_keys($this->catalog->kinds(TRUE));
+    foreach (self::pairIds($discovered) as $name => $ids) {
+      $choice = $stored[$name] ?? NULL;
+      $set = is_array($choice) && in_array($choice['use'] ?? NULL, $ids, TRUE);
+      $default = (string) $discovered->pluginId($name);
+      $perKind = [];
+      foreach ($kinds as $kindId) {
+        $perKind[(string) $kindId] = $this->catalog->for((string) $kindId)->pluginId($name);
+      }
+      $out[] = [
+        'name' => $name,
+        'options' => array_map(fn(string $id): array => ['id' => $id, 'provider' => self::providerOf($id), 'label' => $this->providerLabel($id)], $ids),
+        'chosen' => $set,
+        'use' => $set ? $choice['use'] : $default,
+        'per_kind' => $set && !empty($choice['per_kind']),
+        'kinds' => $perKind,
+      ];
+    }
+    return $out;
+  }
+
+  private static function providerOf(string $id): string {
+    return (string) strstr($id, ':', TRUE);
+  }
+
+  private function providerLabel(string $id): string {
+    $provider = self::providerOf($id);
+    if ($provider === ComponentCatalog::BUILTIN_PROVIDER) {
+      return 'Atelier (built-in)';
+    }
+    try {
+      $name = \Drupal::service('extension.list.module')->getExtensionInfo($provider)['name'] ?? NULL;
+    }
+    catch (\Exception) {
+      $name = NULL;
+    }
+    return (string) ($name ?? $this->components->getDefinitions()[$id]['name'] ?? $provider);
   }
 
   /**

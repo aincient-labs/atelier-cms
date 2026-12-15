@@ -4,7 +4,7 @@ services:
   # the page and block stores so moderation lives in one place.
   aincient_pages.moderation:
     class: Drupal\aincient_pages\NodeModeration
-    arguments: ['@content_moderation.moderation_information', '@content_moderation.state_transition_validation', '@entity_type.manager', '@current_user']
+    arguments: ['@content_moderation.moderation_information', '@content_moderation.state_transition_validation', '@entity_type.manager', '@current_user', '@database']
   # The single-writer editor lock (one live editor per node+language) — the
   # concurrency control content_moderation lacks. DB-backed fencing token; every
   # studio DB write is gated on it in PageController. See EditLock.
@@ -45,6 +45,11 @@ services:
   aincient_pages.usage_index:
     class: Drupal\aincient_pages\UsageIndex
     arguments: ['@entity_type.manager', '@database', '@entity_field.manager']
+  # Swap-all for a same-name pair (D-07): count, preview, apply — each page
+  # through PageStore::switchPage (one new revision, slot ids kept).
+  aincient_pages.component_swap:
+    class: Drupal\aincient_pages\ComponentSwap
+    arguments: ['@entity_type.manager', '@database', '@aincient_pages.store', '@aincient_pages.moderation', '@aincient_pages.edit_lock', '@aincient_pages.catalog', '@plugin.manager.sdc', '@logger.channel.aincient_pages']
   aincient_pages.kind_check:
     class: Drupal\aincient_pages\Catalog\KindCheck
     arguments: ['@entity_type.manager', '@aincient_pages.catalog']

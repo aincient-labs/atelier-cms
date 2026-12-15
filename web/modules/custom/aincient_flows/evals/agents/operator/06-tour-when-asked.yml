@@ -1,0 +1,7 @@
+# A genuine "show me around" gets the map.
+name: tour-when-asked
+workflow: aincient_operator_agent_loop
+turns:
+  - ask: 'Hi! Can you show me around, what can I do here?'
+expect:
+  tools: [studio_tour]

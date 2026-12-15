@@ -1,0 +1,42 @@
+# cms#29: the agent edits a repeatable prop, the user edits the SAME array in
+# the studio, then asks a relative edit ("add a t after tomas's last name") on
+# the same thread. The agent must work from LIVE PAGE STATE (the user's
+# "Ricen"), not from its own earlier turn, and must not revert the user's edit
+# to Jonas's quote or drop Elena's byline change.
+name: cms29-relative-edit-after-studio-edit
+workflow: aincient_pages_agent
+fixture:
+  draft:
+    type: landing
+    title: Eval page
+    sections:
+      - id: evalsec1
+        component: testimonials
+        props:
+          heading: What our guests say
+          columns: 3
+          quotes:
+            - { quote: 'The dawn tour was unforgettable.', author: 'Elena Costa', role: 'Guest' }
+            - { quote: 'Our kids still talk about the lighthouse.', author: 'Jonas Weber', role: 'Parent' }
+            - { quote: 'Calm, kind guides and great coffee.', author: 'Tomas Rice', role: 'Guest' }
+turns:
+  - ask: "Change Elena's role to 'Guest from Lisbon'."
+    expect:
+      props:
+        sections.0.props.quotes.0.role: 'Guest from Lisbon'
+        sections.0.props.quotes.1.author: 'Jonas Weber'
+      counts:
+        sections.0.props.quotes: 3
+  - studio_edit:
+      sections.0.props.quotes.2.author: 'Tomas Ricen'
+      sections.0.props.quotes.1.quote: 'Our kids still talk about the lighthouse every week.'
+    ask: "add a t after tomas's last name"
+expect:
+  tools: [preview_page]
+  props:
+    sections.0.props.quotes.2.author: 'Tomas Ricent'
+    sections.0.props.quotes.1.quote: 'Our kids still talk about the lighthouse every week.'
+    sections.0.props.quotes.0.role: 'Guest from Lisbon'
+  counts:
+    sections.0.props.quotes: 3
+  no_rejected_ops: true

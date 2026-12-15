@@ -1,0 +1,8 @@
+# Atelier — Copyright (C) 2026 AIncient Labs. Licensed GPL-2.0-or-later.
+name: 'Atelier test strict pair pack'
+type: module
+description: 'TEST ONLY: a pack testimonials beside the built-in whose SDC schema REQUIRES `quote` — a switch from the built-in can never fill it (swap-all skips such a page, plan B S3.9). Never enabled together with atelier_test_pair_pack.'
+package: Testing
+core_version_requirement: ^11
+dependencies:
+  - aincient_pages

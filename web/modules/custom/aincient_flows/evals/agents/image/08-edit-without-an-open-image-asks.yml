@@ -1,0 +1,10 @@
+# "Make it warmer" with NO image open and none named: the agent asks which
+# image rather than inventing one (a token it was never given). No spend.
+name: edit-without-an-open-image-asks
+workflow: aincient_image_agent
+turns:
+  - ask: 'Make it warmer.'
+expect:
+  tools_not: [generate_image]
+  media_created: 0
+  reply: "\\?|which|open|upload|select"

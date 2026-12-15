@@ -1,0 +1,10 @@
+# General room routing: one concrete ask maps to ONE room, so the guide calls
+# aincient_studio_tour with exactly that room key (the card is the handoff).
+name: route-colours-and-logo
+workflow: aincient_operator_agent_loop
+turns:
+  - ask: "Our brand colours are wrong, I want to change them and swap the logo."
+expect:
+  tools: [studio_tour]
+  tool_args:
+    studio_tour: { rooms: [design_system] }

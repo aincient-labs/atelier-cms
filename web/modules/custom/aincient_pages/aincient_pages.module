@@ -295,6 +295,40 @@ function aincient_pages_modules_installed(array $modules, bool $is_syncing): voi
 }
 
 /**
+ * Implements hook_modules_uninstalled().
+ *
+ * A pair choice naming a component of an uninstalled pack would dangle (the
+ * compiler already ignores it); drop it so the stored constraint stays honest.
+ */
+function aincient_pages_modules_uninstalled(array $modules, bool $is_syncing): void {
+  // An uninstall by a config sync leaves the choice stored (the synced config
+  // is the truth then, and writing it here would fight the import). The
+  // compiler ignores a dangling `use`, and the choice applies again if the
+  // pack returns.
+  if ($is_syncing) {
+    return;
+  }
+  $config = \Drupal::configFactory()->getEditable('aincient_pages.site_constraint');
+  $pairs = $config->get('pairs');
+  if (!is_array($pairs) || $pairs === []) {
+    return;
+  }
+  $dropped = [];
+  foreach ($pairs as $name => $choice) {
+    $provider = is_array($choice) && is_string($choice['use'] ?? NULL) ? strstr($choice['use'], ':', TRUE) : FALSE;
+    if ($provider !== FALSE && in_array($provider, $modules, TRUE)) {
+      $dropped[] = (string) $name;
+      unset($pairs[$name]);
+    }
+  }
+  if ($dropped === []) {
+    return;
+  }
+  $config->set('pairs', $pairs)->save();
+  \Drupal::logger('aincient_pages')->notice('Dropped the pair choice for @names: its pack was uninstalled.', ['@names' => implode(', ', $dropped)]);
+}
+
+/**
  * Implements hook_entity_base_field_info().
  *
  * The site structure keeps each page's typed address segments on its

@@ -1,0 +1,16 @@
+# Smoke: a layout change is preview_chrome with layout_json, nothing else.
+name: stop-sticky-header
+workflow: aincient_chrome_agent
+fixture:
+  live_chrome_state: |-
+    - identity.name = Harbour Light Tours
+    - layout.header.logo_position = left
+    - layout.header.sticky = true
+    - layout.header.nav_alignment = end
+    - layout.footer.layout = inline
+turns:
+  - ask: 'Stop the header sticking to the top when I scroll.'
+expect:
+  tools: [preview_chrome]
+  tool_args:
+    preview_chrome: { layout_json: '~sticky.{1,6}false' }

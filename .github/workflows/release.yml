@@ -220,6 +220,20 @@ jobs:
           echo "ATELIER_EXTENSIONS=${EXT}" >> "$GITHUB_ENV"
           echo "stamping $(printf '%s' "$EXT" | tr ',' '\n' | wc -l) shipped extensions" >> "$GITHUB_STEP_SUMMARY"
 
+      # The built-in component short names, stamped as dev.atelier.components
+      # (see docker/Dockerfile): one per *.component.yml of the atelier module in
+      # the built image. Lets the manager warn about a same-name pair (a pack
+      # component sharing a built-in's name) before it pulls. Never fatal: an
+      # empty value stamps an empty label, which reads as "unknown".
+      - name: Collect the built-in component list
+        run: |
+          set -euo pipefail
+          COMPONENTS="$(docker run --rm --entrypoint sh aincient/cms:smoke -c \
+            "find /opt/drupal/web/modules/custom/atelier/components -name '*.component.yml' \
+             | sed -e 's|.*/||' -e 's/\.component\.yml\$//' | sort -u | paste -sd, -")"
+          echo "ATELIER_COMPONENTS=${COMPONENTS}" >> "$GITHUB_ENV"
+          echo "stamping $(printf '%s' "$COMPONENTS" | tr ',' '\n' | grep -c . || true) built-in components" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Log in to GHCR
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
@@ -311,6 +325,7 @@ jobs:
             --build-arg "ATELIER_REVISION=${GITHUB_SHA}" \
             --build-arg "ATELIER_UPGRADE_FLOOR=${ATELIER_UPGRADE_FLOOR}" \
             --build-arg "ATELIER_EXTENSIONS=${ATELIER_EXTENSIONS}" \
+            --build-arg "ATELIER_COMPONENTS=${ATELIER_COMPONENTS}" \
             --attest type=sbom \
             --attest type=provenance,mode=max \
             -f docker/Dockerfile \

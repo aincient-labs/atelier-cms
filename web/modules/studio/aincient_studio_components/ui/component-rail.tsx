@@ -35,6 +35,9 @@ import {
   isRecipe,
   kindStatusLine,
   newImpacts,
+  pairKindIds,
+  pairKindWrites,
+  changedPairs,
   setComponentEnabled,
   setComponentToneEnabled,
   setOverrideOff,
@@ -72,6 +75,8 @@ import {
   useComponentsState,
 } from "./components-store";
 import { KindScopeBody } from "./kind-scope";
+import { PairSection } from "./pair-section";
+import { SwapAll } from "./swap-section";
 import {
   BlockedGroup,
   ComponentTools,
@@ -291,6 +296,14 @@ export function ComponentRail({ onClose }: { onClose: () => void }) {
     try {
       if (site) {
         if (!draft) return;
+        // Per-page-kind pair picks live in the kind lists: write those first, so the
+        // site's `pairs` (below) lands on kinds that already name their pick.
+        if (baseline && manifest?.pairs) {
+          const writes = pairKindWrites(baseline, draft, manifest.pairs, (pair) => pairKindIds(pair, scopes));
+          for (const w of writes) {
+            await postJson<KindState>(apiUrl(`/constraint/kind/${encodeURIComponent(w.kind)}/save`), { pair_picks: w.pair_picks });
+          }
+        }
         // The whole staged slice — each key REPLACES its stored list, so the
         // publish is exactly what the rail shows, nothing merged underneath it.
         setManifest(await postJson<ConstraintManifest>(SAVE_URL, toSavePayload(draft)));
@@ -311,7 +324,7 @@ export function ComponentRail({ onClose }: { onClose: () => void }) {
     } finally {
       setPublishing(false);
     }
-  }, [site, draft, kindScope, scope, scopeInfo, runtime]);
+  }, [site, draft, baseline, manifest, scopes, kindScope, scope, scopeInfo, runtime]);
 
   /**
    * Publish = dry run first (D6): check the staged draft AND the saved state,
@@ -484,6 +497,28 @@ export function ComponentRail({ onClose }: { onClose: () => void }) {
             ))}
             <BlockedGroup blocked={manifest.blocked} filter={filter} query={query} />
           </StudioGroup>
+
+          {(manifest.pairs?.length ?? 0) > 0 && (
+            <StudioGroup
+              id={fieldAnchorId("constraint.pairs")}
+              title="Same-name components"
+              note="A built-in and a pack both offer a component with the same name. Choose which one the site offers. Pages that already use the other one keep it until you swap them."
+            >
+              <PairSection
+                pairs={manifest.pairs}
+                draft={draft}
+                scopes={scopes}
+                onDraft={update}
+                swapSlot={({ pair }) => (
+                  <SwapAll
+                    pair={pair}
+                    dirty={baseline ? changedPairs(baseline, draft).includes(pair.name) : true}
+                    kindLabel={(id) => scopes.find((s) => s.id === id)?.label ?? id}
+                  />
+                )}
+              />
+            </StudioGroup>
+          )}
 
           <StudioGroup
             id={fieldAnchorId("constraint.tones")}

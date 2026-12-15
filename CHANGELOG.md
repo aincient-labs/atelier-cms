@@ -7,6 +7,30 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.42.0] — 2026-12-15
+
+**Choose between same-name components, and swap every page at once.**
+- When a component pack ships a component with the same name as one of Atelier's (say, both have
+  a `testimonials`), choose which one pages get in **Site → Components → Same-name components**:
+  Atelier's everywhere, the pack's everywhere, or per page kind. With no choice the pack's is
+  used, as before, and updates never reset your choice.
+- **Swap all…** moves the pages that still use the other component. It shows a preview first,
+  per page and language: what each page would lose and what stops it (someone is editing it, or
+  a section's component is no longer installed). Each swapped page gets a new revision you can
+  restore, with every section in the same place; skipped pages are listed, and running it again
+  picks them up.
+- When a page has to switch components before an edit, the chat's preview card now says so in
+  plain words, and **Checks** points to Swap all.
+- Pack authors: `drush atelier:pack-validate` warns when a pack component shares a built-in's
+  name, and `drush atelier:components` lists the site's components and where each comes from.
+- The library Atelier uses to talk to AI providers is updated. Nothing changes in how the
+  assistant behaves; we checked it against our own test asks before and after.
+
+### Security
+- composer/installers is updated to v2.4.0 (was v2.3.0): fixes GHSA-cq4x-wmwc-7frq.
+
+To update, run `atelier app update`.
+
 ## [0.41.0] — 2026-12-14
 
 **Slides: a picture behind your headline, and chat edits that keep your settings.**

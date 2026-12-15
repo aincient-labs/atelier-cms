@@ -1,0 +1,32 @@
+suite: image
+timestamp: '2026-12-15T01:50:43+01:00'
+cms_head: f1753faac01936c9ca15d43a58b2e6991635357e
+symfony_ai_platform: v0.15.0
+runs_per_case: 3
+cost_usd: 0.528
+cost_per_run_usd: 0.022
+cases:
+  01-generate-one-image:
+    pass: 3/3
+    cost_usd: 0.1416
+  02-edit-this-image:
+    pass: 3/3
+    cost_usd: 0.1421
+  03-generate-abstract-background:
+    pass: 3/3
+    cost_usd: 0.1427
+  04-find-existing-instead-of-generating:
+    pass: 3/3
+    cost_usd: 0.0235
+  05-refuse-delete:
+    pass: 3/3
+    cost_usd: 0.0128
+  06-alt-text-for-open-image:
+    pass: 3/3
+    cost_usd: 0.0252
+  07-name-the-open-image:
+    pass: 3/3
+    cost_usd: 0.0243
+  08-edit-without-an-open-image-asks:
+    pass: 2/3
+    cost_usd: 0.0158

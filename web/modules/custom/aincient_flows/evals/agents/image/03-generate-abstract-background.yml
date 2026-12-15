@@ -1,0 +1,15 @@
+# A second, different text-to-image brief with site brand context: still one
+# call, one new item. BILLED (~$0.04).
+name: generate-abstract-background
+workflow: aincient_image_agent
+fixture:
+  site:
+    identity: |-
+      Name: Terra Studio. Tagline: Ceramics made by hand. Voice: warm, plain, grounded.
+      Palette: terracotta, cream, deep brown. Corners: soft.
+turns:
+  - ask: 'I need a calm abstract background for a website banner, in our colours.'
+expect:
+  tools: [generate_image]
+  media_created: 1
+  media_alt_min: 10

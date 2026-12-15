@@ -381,7 +381,12 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
     self::$chained[$key] = $result['schema'];
 
     return [
-      'refused' => array_values($result['rejected']),
+      // The agent reads these: only op + reason. Structured detail (`code`,
+      // `pairs`) is for the owner-facing card, fed by the apply endpoint.
+      'refused' => array_map(
+        static fn(array $r): array => array_diff_key($r, ['code' => 1, 'pairs' => 1]),
+        array_values($result['rejected']),
+      ),
       'sections' => self::sectionList($result['schema']['sections'] ?? []),
     ];
   }

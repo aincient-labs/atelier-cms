@@ -1,0 +1,14 @@
+# Smoke: a redirect is PROPOSED (propose_redirects) from the typed old address
+# to the page's token.
+name: redirect-to-a-page
+workflow: aincient_redirects_agent
+fixture:
+  seed:
+    pages:
+      - { title: 'Eval Menu' }
+turns:
+  - ask: 'Redirect /old-menu to the Eval Menu page.'
+expect:
+  tools: [propose_redirects]
+  tool_args:
+    propose_redirects: { changes_json: '~old-menu' }

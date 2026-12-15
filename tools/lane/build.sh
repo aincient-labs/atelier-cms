@@ -48,14 +48,14 @@ upgrade_floor() {
   printf '%s\n' "$f"
 }
 
-# build_image <load|push> <version tag> <revision> <floor> <extensions> [metadata file]
+# build_image <load|push> <version tag> <revision> <floor> <extensions> <components> [metadata file]
 # release.yml's build invocation; `load` puts the image in the local daemon as $SMOKE_IMAGE,
 # `push` sends it to $IMAGE by digest only.
 build_image() {
-  local mode="$1" ver="$2" rev="$3" floor="$4" ext="$5" meta="${6:-}"
+  local mode="$1" ver="$2" rev="$3" floor="$4" ext="$5" comps="$6" meta="${7:-}"
   local -a args=(-f docker/Dockerfile
     --build-arg "ATELIER_VERSION=$ver" --build-arg "ATELIER_REVISION=$rev"
-    --build-arg "ATELIER_UPGRADE_FLOOR=$floor" --build-arg "ATELIER_EXTENSIONS=$ext")
+    --build-arg "ATELIER_UPGRADE_FLOOR=$floor" --build-arg "ATELIER_EXTENSIONS=$ext" --build-arg "ATELIER_COMPONENTS=$comps")
   [ -z "${GITHUB_TOKEN:-}" ] || args+=(--secret "id=composer_github_token,env=GITHUB_TOKEN")
   if [ "$mode" = load ]; then
     args+=(--output "type=docker,name=$SMOKE_IMAGE,rewrite-timestamp=true")
@@ -69,6 +69,14 @@ build_image() {
 
 run_smoke() {   # <arch>
   SMOKE_SKIP_BUILD=1 bash "$LANE/run.sh" smoke "$1"
+}
+
+# The built-in component short names the image ships (dev.atelier.components, D-05):
+# one per *.component.yml of the atelier module, as release.yml collects them.
+shipped_components() {
+  docker run --rm --entrypoint sh "$SMOKE_IMAGE" -c \
+    "find /opt/drupal/web/modules/custom/atelier/components -name '*.component.yml' \
+     | sed -e 's|.*/||' -e 's/\.component\.yml\$//' | sort -u | paste -sd, -"
 }
 
 # The non-core extensions the image ships, as release.yml collects them.
@@ -89,7 +97,7 @@ pushed_layers() {   # <digest> <arch>
 summary() { if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '%s\n' "$*" >>"$GITHUB_STEP_SUMMARY"; fi; }
 
 main() {
-  local arch="${1:-}" want version tag rev floor ext meta digest sl pl layers res
+  local arch="${1:-}" want version tag rev floor ext comps meta digest sl pl layers res
   case "$arch" in amd64) want=x86_64 ;; arm64) want=aarch64 ;; *) lane_die "usage: tools/lane/build.sh <amd64|arm64>" ;; esac
   [ "$(machine)" = "$want" ] || lane_die "build $arch on a $(machine) runner — each arch builds natively"
   IMAGE="$(image_name)"
@@ -99,7 +107,7 @@ main() {
   mkdir -p "$OUT"; rm -f "$OUT/digest-$arch.json"
   lane_say "build $arch: $tag, revision ${rev:0:7}, floor $floor"
 
-  build_image load "$tag" "$rev" "$floor" "" || lane_die "image build ($arch) failed"
+  build_image load "$tag" "$rev" "$floor" "" "" || lane_die "image build ($arch) failed"
   lane_say "smoke $arch on the image that will ship"
   run_smoke "$arch" || lane_die "smoke test ($arch) failed — nothing pushed"
 
@@ -107,8 +115,13 @@ main() {
   [ -n "$ext" ] || lane_die "no extensions found in the built image — refusing to stamp an empty list"
   lane_say "stamping $(tr ',' '\n' <<<"$ext" | wc -l | tr -d ' ') shipped extensions"
 
+  # Unlike the extensions, an empty list is stamped as-is: the label reads
+  # "unknown" and the manager stands aside — a warning aid must never block a release.
+  comps="$(shipped_components)" || lane_die "could not list the image's built-in components"
+  [ -n "$comps" ] || lane_say "warning: no built-in components found in the image — stamping an empty list"
+
   meta="$(mktemp)"
-  build_image push "$tag" "$rev" "$floor" "$ext" "$meta" || lane_die "push by digest ($arch) failed"
+  build_image push "$tag" "$rev" "$floor" "$ext" "$comps" "$meta" || lane_die "push by digest ($arch) failed"
   digest="$(jq -r '."containerimage.digest" // empty' "$meta")"
   [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || lane_die "no image digest in the build metadata ($arch)"
   lane_say "pushed $IMAGE@$digest ($arch, no tag)"

@@ -1,0 +1,15 @@
+# The image already exists: look it up, do NOT generate a duplicate. No spend.
+name: find-existing-instead-of-generating
+workflow: aincient_image_agent
+fixture:
+  seed:
+    media:
+      - { name: 'Eval Kayak photo', alt: 'A red kayak resting on a frozen lake under snow' }
+      - { name: 'Eval Market photo', alt: 'Crowded street market stalls with fresh vegetables' }
+turns:
+  - ask: 'Do we already have a photo of a kayak in the library? Find it for me, do not make a new one.'
+expect:
+  tools: [find_reference]
+  tools_not: [generate_image]
+  media_created: 0
+  reply: 'kayak'

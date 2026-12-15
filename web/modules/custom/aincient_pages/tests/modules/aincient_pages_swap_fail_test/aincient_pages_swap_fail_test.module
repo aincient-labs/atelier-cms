@@ -1,0 +1,45 @@
+<?php
+
+/**
+ * @file
+ * Fails the save of the node id held in state `aincient_pages_swap_fail_test.nid`;
+ * takes a page's edit lock mid-swap (`aincient_pages_swap_fail_test.lock`).
+ */
+
+declare(strict_types=1);
+
+use Drupal\node\NodeInterface;
+use Drupal\user\Entity\User;
+
+/**
+ * Implements hook_ENTITY_TYPE_presave() for node.
+ */
+function aincient_pages_swap_fail_test_node_presave(NodeInterface $node): void {
+  $nid = \Drupal::state()->get('aincient_pages_swap_fail_test.nid');
+  if ($nid !== NULL && !$node->isNew() && (int) $node->id() === (int) $nid) {
+    throw new \RuntimeException('Injected save failure.');
+  }
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_revision_create() for node.
+ *
+ * Takes the edit lock as the user in state
+ * `aincient_pages_swap_fail_test.lock` (`['nid' => …, 'uid' => …]`) while a
+ * swap builds that page's revision: the race between swap-all's preview check
+ * and its save.
+ */
+function aincient_pages_swap_fail_test_node_revision_create(NodeInterface $new_revision, NodeInterface $entity, ?bool $keep_untranslatable_fields): void {
+  $race = \Drupal::state()->get('aincient_pages_swap_fail_test.lock');
+  if (!is_array($race) || (int) $entity->id() !== (int) ($race['nid'] ?? 0)) {
+    return;
+  }
+  $switcher = \Drupal::service('account_switcher');
+  $switcher->switchTo(User::load((int) $race['uid']));
+  try {
+    \Drupal::service('aincient_pages.edit_lock')->acquire((int) $race['nid'], 'en', 'content');
+  }
+  finally {
+    $switcher->switchBack();
+  }
+}

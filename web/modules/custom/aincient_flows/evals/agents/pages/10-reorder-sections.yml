@@ -1,0 +1,39 @@
+# Move one section; nothing is rewritten.
+name: reorder-sections
+workflow: aincient_pages_agent
+fixture:
+  draft:
+    type: landing
+    title: Eval page
+    sections:
+      - id: evalhero
+        component: hero
+        props: { variant: centered, heading: 'Harbour Light Tours', cta_label: 'Book a tour' }
+      - id: evalfeat
+        component: features
+        props:
+          heading: 'Why come with us'
+          columns: 3
+          features:
+            - { icon: '◆', title: 'Small groups', body: 'Never more than eight guests.' }
+            - { icon: '✶', title: 'Local guides', body: 'Born in the harbour town.' }
+      - id: evalfaq
+        component: faq
+        props:
+          heading: 'Questions'
+          questions:
+            - { question: 'Do I need to book?', answer: 'Yes, tours run on fixed times.' }
+      - id: evalcta
+        component: cta
+        props: { heading: 'Ready to sail?', cta_label: 'Book now' }
+turns:
+  - ask: 'Move the FAQ above the features section.'
+expect:
+  tools: [preview_page]
+  sections: { count: 4, order: [hero, faq, features, cta] }
+  props:
+    sections.1.props.heading: 'Questions'
+    sections.2.props.heading: 'Why come with us'
+  counts:
+    sections.2.props.features: 2
+  no_rejected_ops: true

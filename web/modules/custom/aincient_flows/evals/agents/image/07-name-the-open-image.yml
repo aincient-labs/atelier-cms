@@ -1,0 +1,16 @@
+# "Give it a better name" is propose_media_name on the open image.
+name: name-the-open-image
+workflow: aincient_image_agent
+fixture:
+  seed:
+    media:
+      - { name: 'Eval IMG_0042', alt: 'The Drupal drop logo, blue on white' }
+  media_context: '{media:Eval IMG_0042}'
+turns:
+  - ask: 'Give this image a better name.'
+expect:
+  tools: [propose_a_name|propose_media_name]
+  tool_args:
+    propose_a_name|propose_media_name: { source: '{media:Eval IMG_0042}' }
+  tools_not: [generate_image]
+  media_created: 0

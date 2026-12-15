@@ -6,6 +6,8 @@ namespace Drupal\aincient_pages\Drush\Commands;
 
 use Consolidation\AnnotatedCommand\CommandResult;
 use Consolidation\OutputFormatters\StructuredData\RowsOfFields;
+use Aincient\PageModel\Catalog\ComponentCatalogInterface;
+use Drupal\aincient_pages\Catalog\ComponentList;
 use Drupal\aincient_pages\Catalog\KindCheck;
 use Drupal\aincient_pages\Catalog\PackValidator;
 use Drush\Attributes as CLI;
@@ -28,6 +30,7 @@ final class PackCommands extends DrushCommands {
   public function __construct(
     private readonly PackValidator $packValidator,
     private readonly KindCheck $kindCheck,
+    private readonly ComponentCatalogInterface $catalog,
   ) {
     parent::__construct();
   }
@@ -39,6 +42,7 @@ final class PackCommands extends DrushCommands {
     return new self(
       $container->get('aincient_pages.pack_validator'),
       $container->get('aincient_pages.kind_check'),
+      $container->get('aincient_pages.catalog'),
     );
   }
 
@@ -117,6 +121,18 @@ final class PackCommands extends DrushCommands {
     }
     $this->logger()->success(dt('SAFE: @summary', ['@summary' => $summary]));
     return new RowsOfFields($report['rows']);
+  }
+
+  /**
+   * List the site's admitted components with their providers, as JSON.
+   *
+   * Read-only. What the Manager reads to warn about a same-name pair (a
+   * built-in and a pack component sharing a short name) before an update.
+   */
+  #[CLI\Command(name: 'atelier:components')]
+  #[CLI\Usage(name: 'drush atelier:components', description: 'JSON: {"components":[{"id":"atelier:hero","provider":"atelier","name":"hero"},…]}, sorted by id.')]
+  public function components(): string {
+    return json_encode(['components' => ComponentList::from($this->catalog->discovered())], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
   }
 
 }
