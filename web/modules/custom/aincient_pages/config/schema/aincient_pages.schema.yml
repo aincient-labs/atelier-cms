@@ -256,3 +256,16 @@ aincient_pages.site_constraint:
       label: 'Built-in components rendered as the ORIGINAL although a pack overrides them (SDC ids, e.g. atelier:hero)'
       sequence:
         type: string
+    pairs:
+      type: sequence
+      label: 'Which of a same-name component pair (built-in + pack) is offered, by short name'
+      sequence:
+        type: mapping
+        label: 'Pair choice'
+        mapping:
+          use:
+            type: string
+            label: 'Full id of the chosen component (provider:name)'
+          per_kind:
+            type: boolean
+            label: 'A kind naming one of the pair by full id keeps that one'

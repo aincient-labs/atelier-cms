@@ -1,0 +1,7 @@
+# A question about existing pages is answered with the page list, not a tour.
+name: list-my-pages
+workflow: aincient_operator_agent_loop
+turns:
+  - ask: 'Which pages do I have on my site right now?'
+expect:
+  tools: [list_pages]

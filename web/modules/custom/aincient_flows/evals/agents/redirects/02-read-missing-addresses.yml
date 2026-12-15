@@ -1,0 +1,8 @@
+# Smoke: "what is broken" is a read of the not-found log, not a proposal.
+name: read-missing-addresses
+workflow: aincient_redirects_agent
+turns:
+  - ask: 'Which addresses are visitors hitting that do not exist?'
+expect:
+  tools: [read_missing_addresses]
+  tools_not: [propose_redirects]

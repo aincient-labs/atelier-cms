@@ -96,3 +96,42 @@ aincient_studio_components.check:
   options:
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie', 'basic_auth']
+
+# Swap-all for a same-name pair (D-07): count, preview, apply. Same gate as
+# the constraint save; each page is still checked for update access + lock.
+# JSON shapes: SwapController's docblock.
+aincient_studio_components.swap_usage:
+  path: '/atelier/constraint/swap/{name}/usage'
+  defaults:
+    _controller: '\Drupal\aincient_studio_components\Controller\SwapController::usage'
+  methods: [GET]
+  requirements:
+    _permission: 'use aincient studio components'
+    name: '[a-z0-9_-]+'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie', 'basic_auth']
+
+aincient_studio_components.swap_preview:
+  path: '/atelier/constraint/swap/{name}/preview'
+  defaults:
+    _controller: '\Drupal\aincient_studio_components\Controller\SwapController::preview'
+  methods: [GET, POST]
+  requirements:
+    _permission: 'use aincient studio components'
+    name: '[a-z0-9_-]+'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie', 'basic_auth']
+
+aincient_studio_components.swap_apply:
+  path: '/atelier/constraint/swap/{name}/apply'
+  defaults:
+    _controller: '\Drupal\aincient_studio_components\Controller\SwapController::apply'
+  methods: [POST]
+  requirements:
+    _permission: 'use aincient studio components'
+    name: '[a-z0-9_-]+'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie', 'basic_auth']

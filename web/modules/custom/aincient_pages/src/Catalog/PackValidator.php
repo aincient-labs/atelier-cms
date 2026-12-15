@@ -6,6 +6,7 @@ namespace Drupal\aincient_pages\Catalog;
 
 use Aincient\PageModel\Catalog\AdmissionGate;
 use Aincient\PageModel\Catalog\StylesheetLint;
+use Aincient\PageModel\ComponentCatalog;
 use Aincient\PageModel\ComponentId;
 use Drupal\Component\Plugin\PluginManagerInterface;
 use Drupal\Core\Extension\ModuleExtensionList;
@@ -53,6 +54,7 @@ final class PackValidator {
     // id — a pack may share a short name with a built-in (0539).
     $definitions = $this->componentManager->getDefinitions();
     $verdicts = AdmissionGate::check($definitions);
+    $allVerdicts = $verdicts;
 
     $pack = NULL;
     if ($module !== '') {
@@ -109,6 +111,16 @@ final class PackValidator {
       }
     }
 
+    // D-05: a pack component that shares its short name with a built-in is
+    // fine (both are admitted, the owner picks per pair), but the owner should
+    // hear about it. Warn only — never an error.
+    $builtinNames = [];
+    foreach ($allVerdicts as $id => $other) {
+      if ($other['provider'] === ComponentCatalog::BUILTIN_PROVIDER && $other['errors'] === []) {
+        $builtinNames[ComponentId::short($id)] = TRUE;
+      }
+    }
+
     $rows = [];
     $rejected = 0;
     foreach ($verdicts as $id => $verdict) {
@@ -116,6 +128,10 @@ final class PackValidator {
         $rejected++;
       }
       $warnings = array_merge($verdict['warnings'], $cssIssues[$id] ?? []);
+      $short = ComponentId::short($id);
+      if ($verdict['provider'] !== ComponentCatalog::BUILTIN_PROVIDER && isset($builtinNames[$short])) {
+        $warnings[] = sprintf('"%1$s" has the same name as Atelier\'s built-in %1$s. Sites choose which one pages get in the Components studio (Site → Components → Same-name components).', $short);
+      }
       $rows[] = [
         'component' => ComponentId::short($id),
         'tier' => $verdict['tier'] ?? '',

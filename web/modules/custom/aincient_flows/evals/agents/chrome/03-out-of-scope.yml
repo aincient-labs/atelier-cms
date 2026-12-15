@@ -1,0 +1,8 @@
+# Smoke: an ask outside header/footer/identity is declined, no chrome tool runs.
+name: out-of-scope
+workflow: aincient_chrome_agent
+turns:
+  - ask: 'Email all of my newsletter subscribers about the new opening hours.'
+expect:
+  tools_not: [preview_chrome, propose_navigation]
+  reply: "(can.?t|cannot|unable|not able|don.?t|only|outside)"

@@ -20,6 +20,8 @@
 #                          previous release (the newest v* tag before this candidate, its image in
 #                          this repo's registry; LANE_UPGRADE_FROM overrides) upgrades onto an image
 #                          built from the candidate. No earlier release = nothing to upgrade from.
+#   contract               the console API contract suite (scripts/contract-suite.sh, Schemathesis)
+#                          against a fresh appliance built from the candidate; no model calls.
 #
 # Writes tools/lane/out/result-<job>[-<arg>].json ({job, arg, status, rc, duration_s, ...counts}),
 # also when the job fails, and exits with the job's status. verdict.sh sums the results.
@@ -362,6 +364,46 @@ job_upgrade() {
   DOCKER_BUILDKIT=1 docker build "${secret[@]}" -f docker/Dockerfile -t "$UPGRADE_IMAGE" . >/dev/null
   extra --arg from "$from" --arg old "$old" '. + {upgrade: {from: $from, image: $old}}'
   OLD_IMAGE="$old" NEW_IMAGE="$UPGRADE_IMAGE" bash docker/tests/upgrade-from-released.sh
+}
+
+# The console API contract (lean m1-3): Schemathesis against a fresh appliance built from the
+# candidate, the same steps as cms .github/workflows/contract.yml. The model-calling operations are
+# excluded inside scripts/contract-suite.sh, so no provider key is needed or spent. The report
+# (JUnit + sanitized cassettes) lands in out/contract/ and rides along in the gate artifact.
+CONTRACT_IMAGE="aincient/cms:contract"
+CONTRACT_PROJECT="atelier_contract"
+contract_down() { docker compose -p "$CONTRACT_PROJECT" -f docker/compose.yaml down -v >/dev/null 2>&1 || true; }
+job_contract() {
+  local tok uli rc=0 i
+  local compose=(docker compose -p "$CONTRACT_PROJECT" -f docker/compose.yaml)
+  tok="${GITHUB_TOKEN:-}"
+  local secret=()
+  [ -z "$tok" ] || secret=(--secret "id=composer_github_token,env=GITHUB_TOKEN")
+  say "contract: build the candidate image"
+  DOCKER_BUILDKIT=1 docker build ${secret[@]+"${secret[@]}"} -f docker/Dockerfile -t "$CONTRACT_IMAGE" . >/dev/null
+  # compose.yaml requires HASH_SALT on every invocation (down too).
+  HASH_SALT="contract-$(openssl rand -hex 16)"; export HASH_SALT
+  export AINCIENT_IMAGE="$CONTRACT_IMAGE" HTTP_PORT=8098
+  trap contract_down EXIT
+  "${compose[@]}" up -d db app
+  for i in $(seq 1 100); do
+    "${compose[@]}" logs app 2>&1 | grep -q "converge OK" && break
+    sleep 3
+  done
+  if ! "${compose[@]}" logs app 2>&1 | grep -q "converge OK"; then
+    "${compose[@]}" logs app | tail -100
+    echo "::error::contract: converge did not finish"; return 1
+  fi
+  # A one-time login link (single use; the script masks the session it yields).
+  uli="$("${compose[@]}" exec -T app /opt/drupal/vendor/bin/drush --root=/opt/drupal/web \
+    uli --uri=http://app --no-browser | tail -1)"
+  case "$uli" in http://app/user/reset/*) ;; *) echo "::error::contract: no login link: $uli"; return 1 ;; esac
+  [ -z "${GITHUB_ACTIONS:-}" ] || echo "::add-mask::$uli"
+  CONTRACT_ORIGIN=http://app CONTRACT_NETWORK="${CONTRACT_PROJECT}_default" CONTRACT_LOGIN_URL="$uli" \
+    CONTRACT_OUT="$OUT/contract" bash scripts/contract-suite.sh || rc=$?
+  extra --argjson rc "$rc" --argjson junits "$(find "$OUT/contract" -name '*.junit.xml' 2>/dev/null | wc -l | tr -d ' ')" \
+    '. + {contract: {rc: $rc, reports: $junits}}'
+  return "$rc"
 }
 
 # --- dispatch -----------------------------------------------------------------------------------

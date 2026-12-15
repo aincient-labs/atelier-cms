@@ -19,6 +19,7 @@ import {
   FIELD_ANCHOR_PARAM,
   type FieldChange,
 } from "@console/sdk";
+import { refusalText, type Refusal } from "./refusal-text";
 
 /**
  * Live page preview tool — the page agent's only edit surface.
@@ -78,7 +79,7 @@ const applied = new Set<string>();
 let chain: Promise<unknown> = Promise.resolve();
 
 /** One op the server refused, with the reason it names back to the agent. */
-type Rejection = { op?: string; reason?: string };
+type Rejection = Refusal;
 
 /** What one apply did: the ops the server refused, and the fields that changed. */
 type Applied = { rejections: Rejection[]; changes: FieldChange[] };
@@ -221,7 +222,7 @@ function PagePreviewCard({ payload, toolCallId }: { payload: PagePreviewPayload;
         <span className="ain-brandprev__hint">Preview only — Publish in the room to save the page</span>
         {refused.length > 0 && (
           <span className="ain-brandprev__rejected">
-            Refused: {refused.map((r) => r.reason ?? r.op ?? "unusable op").join(" ")}
+            Refused: {refused.map(refusalText).join(" ")}
           </span>
         )}
         {payload.rejected && payload.rejected.length > 0 && (

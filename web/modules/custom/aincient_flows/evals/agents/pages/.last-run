@@ -1,0 +1,41 @@
+suite: pages
+timestamp: '2026-12-15T02:04:07+01:00'
+cms_head: f1753faac01936c9ca15d43a58b2e6991635357e
+symfony_ai_platform: v0.15.0
+runs_per_case: 3
+cost_usd: 0.5816
+cost_per_run_usd: 0.0176
+cases:
+  01-new-page-from-brief:
+    pass: 0/3
+    cost_usd: 0.0672
+  02-slides-opener-library-image:
+    pass: 0/3
+    cost_usd: 0.0527
+  03-slides-carousel-count:
+    pass: 0/3
+    cost_usd: 0.0801
+  04-slides-full-screen-only-when-asked:
+    pass: 3/3
+    cost_usd: 0.0819
+  05-slides-autoplay-when-asked:
+    pass: 3/3
+    cost_usd: 0.0653
+  06-edit-one-prop:
+    pass: 3/3
+    cost_usd: 0.0273
+  07-add-a-section:
+    pass: 3/3
+    cost_usd: 0.024
+  08-cms29-relative-edit-after-studio-edit:
+    pass: 2/3
+    cost_usd: 0.0919
+  09-remove-a-section:
+    pass: 3/3
+    cost_usd: 0.0276
+  10-reorder-sections:
+    pass: 3/3
+    cost_usd: 0.029
+  11-repeatable-edit-keeps-items:
+    pass: 3/3
+    cost_usd: 0.0346

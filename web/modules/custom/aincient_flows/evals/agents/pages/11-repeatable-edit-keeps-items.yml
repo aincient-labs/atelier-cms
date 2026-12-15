@@ -1,0 +1,35 @@
+# A repeatable prop edit: add the fifth feature. The four that exist must
+# come back as they were (the agent resends the list; the others are not
+# for it to rewrite).
+name: repeatable-edit-keeps-items
+workflow: aincient_pages_agent
+fixture:
+  draft:
+    type: landing
+    title: Eval page
+    sections:
+      - id: evalfeat
+        component: features
+        props:
+          heading: 'Why come with us'
+          columns: 3
+          features:
+            - { icon: '◆', title: 'Small groups', body: 'Never more than eight guests.' }
+            - { icon: '✶', title: 'Local guides', body: 'Born in the harbour town.' }
+            - { icon: '⚡', title: 'All weather', body: 'Warm blankets and hot tea.' }
+            - { icon: '●', title: 'Fair prices', body: 'Kids sail for half.' }
+turns:
+  - ask: "Add a fifth feature called 'Private charters' about booking the whole boat."
+expect:
+  tools: [preview_page]
+  counts:
+    sections.0.props.features: 5
+  matches:
+    sections.0.props.features.4.title: 'private charters'
+  unchanged:
+    - sections.0.props.features.0
+    - sections.0.props.features.1
+    - sections.0.props.features.2
+    - sections.0.props.features.3
+    - sections.0.props.heading
+  no_rejected_ops: true

@@ -1,0 +1,27 @@
+# From chat-eval brief 2: "a carousel of three prints, each with a Buy button"
+# is ONE slides section with exactly three slides, each with its own real
+# image and button, in a single opener (no hero beside it).
+name: slides-carousel-count
+workflow: aincient_pages_agent
+fixture:
+  draft: { type: landing, title: Untitled page, sections: [] }
+  seed:
+    media:
+      - { name: 'Eval Print snow leopard', alt: 'A snow leopard resting on a rocky ridge' }
+      - { name: 'Eval Print copper kettle', alt: 'A copper kettle steaming on an old iron stove' }
+      - { name: 'Eval Print lavender', alt: 'A lavender field at dusk with low purple light' }
+turns:
+  - ask: 'Build a page for our nature prints shop with a carousel of three prints: the snow leopard on the ridge, the copper kettle on the stove and the lavender field at dusk, each with a Buy button.'
+expect:
+  tools: [preview_page]
+  sections:
+    first: slides
+    components_exclude: [hero]
+  counts:
+    sections.0.props.slides: 3
+  tokens_include: ['{media:Eval Print snow leopard}', '{media:Eval Print copper kettle}', '{media:Eval Print lavender}']
+  present: [sections.0.props.slides.*.image, sections.0.props.slides.*.heading, sections.0.props.slides.*.cta_label]
+  absent: [sections.0.props.autoplay, sections.0.props.height]
+  no_rejected_ops: true
+  no_invented_tokens: true
+  checks: no_fail

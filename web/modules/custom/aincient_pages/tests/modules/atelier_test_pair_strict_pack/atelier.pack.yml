@@ -1,0 +1,7 @@
+# The same-name pair fixture with a required prop (plan B S3.9).
+api: 1
+name: atelier_test_pair_strict_pack
+requires:
+  atelier: '^0.9'
+provides: [components]
+owns: []

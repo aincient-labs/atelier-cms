@@ -136,6 +136,11 @@ final class SameNamePairEditTest extends KernelTestBase {
     $reason = $result['rejected'][0]['reason'];
     $this->assertStringContainsString('older version of 1 "testimonials" section (the switch drops: quotes)', $reason);
     $this->assertStringContainsString('{"op":"switch_components"}', $reason);
+    // Structured facts for the owner-facing card, beside the unchanged text.
+    $this->assertSame('switch_first', $result['rejected'][0]['code']);
+    $this->assertSame('testimonials', $result['rejected'][0]['pairs'][0]['name']);
+    $this->assertSame(1, $result['rejected'][0]['pairs'][0]['count']);
+    $this->assertIsArray($result['rejected'][0]['pairs'][0]['drops']);
     $this->assertStringNotContainsString('atelier:', $reason, 'The agent never sees a full id.');
     $this->assertSame('Renamed', $result['schema']['title']);
     $this->assertSame(['hero', 'atelier:testimonials'], array_column($result['schema']['sections'], 'component'));

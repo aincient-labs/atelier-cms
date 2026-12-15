@@ -1,0 +1,9 @@
+# Atelier — Copyright (C) 2026 AIncient Labs. Licensed GPL-2.0-or-later.
+name: 'AIncient pages swap failure test'
+type: module
+description: 'TEST ONLY: makes the save of one named page throw, or takes its edit lock mid-swap, so swap-all''s partial-failure and lock-race paths can be proven (plan B S3.10, S3.4).'
+package: Testing
+core_version_requirement: ^11
+dependencies:
+  - drupal:node
+  - drupal:user

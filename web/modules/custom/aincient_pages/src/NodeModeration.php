@@ -8,6 +8,7 @@ use Drupal\aincient_pages\Exception\RevisionConflictException;
 use Drupal\content_moderation\ContentModerationState;
 use Drupal\content_moderation\ModerationInformationInterface;
 use Drupal\content_moderation\StateTransitionValidationInterface;
+use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\ContentEntityStorageInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
@@ -38,6 +39,7 @@ final class NodeModeration {
     private readonly StateTransitionValidationInterface $transitionValidation,
     private readonly EntityTypeManagerInterface $entityTypeManager,
     private readonly AccountProxyInterface $currentUser,
+    private readonly Connection $database,
   ) {}
 
   /**
@@ -90,6 +92,78 @@ final class NodeModeration {
     }
     $vid = $storage->getLatestRevisionId((int) $id);
     return $vid === NULL ? NULL : (int) $vid;
+  }
+
+  /**
+   * {@see latestVid()} of the SOURCE translation for many nodes at once, read
+   * from the revision tables — no node load per page (swap-all's site scan).
+   *
+   * The same rule: when the node isolates translations, the latest revision
+   * that affected its source language (else its default revision); otherwise
+   * its latest revision. Whether a node isolates is per bundle + source
+   * language ({@see isolatesTranslations()}), so one node of each such pair is
+   * loaded to ask, not every node.
+   *
+   * @param list<int> $nids
+   *
+   * @return array<int, int>
+   *   By nid, in the order given; a node that does not exist is left out.
+   */
+  public function latestNodeVids(array $nids): array {
+    $nids = array_values(array_unique(array_map('intval', $nids)));
+    if ($nids === []) {
+      return [];
+    }
+    $storage = $this->revisionStorage('node');
+    $defaults = [];
+    $groups = [];
+    $rows = $this->database->select('node_field_data', 'd')
+      ->fields('d', ['nid', 'vid', 'type', 'langcode'])
+      ->condition('d.nid', $nids, 'IN')
+      ->condition('d.default_langcode', 1)
+      ->execute();
+    foreach ($rows as $row) {
+      $defaults[(int) $row->nid] = (int) $row->vid;
+      $groups[$row->type . ':' . $row->langcode][] = (int) $row->nid;
+    }
+    $isolated = [];
+    $whole = [];
+    foreach ($groups as $members) {
+      $sample = $storage->load($members[0]);
+      if ($sample instanceof ContentEntityInterface && $storage instanceof TranslatableRevisionableStorageInterface && $this->isolatesTranslations($sample)) {
+        $isolated = array_merge($isolated, $members);
+      }
+      else {
+        $whole = array_merge($whole, $members);
+      }
+    }
+    $latest = [];
+    if ($isolated !== []) {
+      // getLatestTranslationAffectedRevisionId() for the source language.
+      $query = $this->database->select('node_field_revision', 'r');
+      $query->innerJoin('node_field_data', 'd', 'd.nid = r.nid AND d.langcode = r.langcode AND d.default_langcode = 1');
+      $query->addField('r', 'nid');
+      $query->addExpression('MAX(r.vid)', 'vid');
+      $query->condition('r.nid', $isolated, 'IN');
+      $query->condition('r.revision_translation_affected', 1);
+      $query->groupBy('r.nid');
+      $latest += array_map('intval', $query->execute()->fetchAllKeyed());
+    }
+    if ($whole !== []) {
+      $query = $this->database->select('node_revision', 'r');
+      $query->addField('r', 'nid');
+      $query->addExpression('MAX(r.vid)', 'vid');
+      $query->condition('r.nid', $whole, 'IN');
+      $query->groupBy('r.nid');
+      $latest += array_map('intval', $query->execute()->fetchAllKeyed());
+    }
+    $out = [];
+    foreach ($nids as $nid) {
+      if (isset($defaults[$nid])) {
+        $out[$nid] = $latest[$nid] ?? $defaults[$nid];
+      }
+    }
+    return $out;
   }
 
   /**

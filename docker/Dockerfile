@@ -489,6 +489,22 @@ LABEL dev.atelier.upgrade.min-from="${ATELIER_UPGRADE_FLOOR}"
 ARG ATELIER_EXTENSIONS=
 LABEL dev.atelier.extensions="${ATELIER_EXTENSIONS}"
 
+# The BUILT-IN component short names this image ships — the third thing the
+# manager reads before pulling (D-05). When a release adds a built-in whose
+# short name equals a pack component's on a site, nothing breaks (the new
+# built-in lands hidden, the owner's pair choice stands), but the owner should
+# hear about it BEFORE the update, with a pointer to Site → Components →
+# Same-name components. The manager diffs this label against the site's
+# components (`drush atelier:components`) and warns; it never blocks.
+#
+# Format: comma-separated, sorted, no spaces, the machine name of every SDC of
+# the atelier module (one per web/modules/custom/atelier/components/*/*.component.yml),
+# e.g. "accordion,article-header,banner,…,team,testimonials". Stamped by the
+# release workflow from the smoke-validated image, like the extensions. Empty on
+# a local build or an older image → "unknown", never "ships no components".
+ARG ATELIER_COMPONENTS=
+LABEL dev.atelier.components="${ATELIER_COMPONENTS}"
+
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
   CMD /usr/local/bin/healthcheck.sh || exit 1
 

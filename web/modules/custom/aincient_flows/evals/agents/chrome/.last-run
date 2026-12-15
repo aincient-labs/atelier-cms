@@ -1,0 +1,17 @@
+suite: chrome
+timestamp: '2026-12-15T01:40:37+01:00'
+cms_head: f1753faac01936c9ca15d43a58b2e6991635357e
+symfony_ai_platform: v0.15.0
+runs_per_case: 3
+cost_usd: 0.0623
+cost_per_run_usd: 0.0069
+cases:
+  01-stop-sticky-header:
+    pass: 3/3
+    cost_usd: 0.0193
+  02-add-header-link:
+    pass: 3/3
+    cost_usd: 0.03
+  03-out-of-scope:
+    pass: 3/3
+    cost_usd: 0.013

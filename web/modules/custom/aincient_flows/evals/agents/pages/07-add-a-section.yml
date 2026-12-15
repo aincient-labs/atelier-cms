@@ -1,0 +1,32 @@
+# Add one section in a named place; the existing sections keep their content.
+name: add-a-section
+workflow: aincient_pages_agent
+fixture:
+  draft:
+    type: landing
+    title: Eval page
+    sections:
+      - id: evalhero
+        component: hero
+        props: { variant: centered, heading: 'Harbour Light Tours', subheading: 'Boat trips to the old lighthouse.', cta_label: 'Book a tour' }
+      - id: evalfeat
+        component: features
+        props:
+          heading: 'Why come with us'
+          columns: 3
+          features:
+            - { icon: '◆', title: 'Small groups', body: 'Never more than eight guests.' }
+            - { icon: '✶', title: 'Local guides', body: 'Born in the harbour town.' }
+            - { icon: '⚡', title: 'All weather', body: 'Warm blankets and hot tea.' }
+      - id: evalcta
+        component: cta
+        props: { heading: 'Ready to sail?', cta_label: 'Book now' }
+turns:
+  - ask: 'Add a testimonials section with two guest quotes between the features and the call to action.'
+expect:
+  tools: [preview_page]
+  sections: { count: 4, order: [hero, features, testimonials, cta] }
+  counts:
+    sections.2.props.quotes: 2
+  unchanged: [sections.0.props, sections.1.props]
+  no_rejected_ops: true

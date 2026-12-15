@@ -60,8 +60,9 @@ final class CatalogCompiler {
    * @param array $constraint
    *   The aincient_pages.site_constraint payload:
    *   {components?: string[], tones?: string[], variants?: {name: string[]},
-   *   component_tones?: {name: string[]}} —
-   *   each list REMOVES site-wide (narrowing-only; empty = no-op).
+   *   component_tones?: {name: string[]}, pairs?: {name: {use: string,
+   *   per_kind: bool}}} — each list REMOVES site-wide (narrowing-only; empty =
+   *   no-op); `pairs` picks which of a same-name pair is offered.
    * @param string $kindId
    *   The kind id to stamp on the catalog (used when $kind is NULL).
    * @param array $fallback
@@ -145,9 +146,23 @@ final class CatalogCompiler {
       $byName[$name][] = $fullId;
     }
     $hidden = [];
+    // The owner's pair choice (D-03): {short: {use: <full id>, per_kind: bool}}.
+    // An entry counts only while `use` is one of the discovered ids of a real
+    // pair; otherwise (no entry, dangling, no longer a pair) the ranking below
+    // is untouched, so a pair-free site compiles exactly as before.
+    $pairs = is_array($constraint['pairs'] ?? NULL) ? $constraint['pairs'] : [];
     foreach ($byName as $name => $ids) {
-      usort($ids, static function (string $a, string $b) use ($preferred): int {
-        $rank = static fn(string $id): int => in_array($id, $preferred, TRUE) ? 0 : (str_starts_with($id, ComponentCatalog::BUILTIN_PROVIDER . ':') ? 2 : 1);
+      $choice = $pairs[$name] ?? NULL;
+      $use = is_array($choice) && is_string($choice['use'] ?? NULL) && count($ids) > 1 && in_array($choice['use'], $ids, TRUE) ? $choice['use'] : NULL;
+      // per_kind: a kind naming one of the pair by its full id keeps that one.
+      $kindNames = $use !== NULL && !empty($choice['per_kind']) && array_intersect($ids, $preferred) !== [];
+      usort($ids, static function (string $a, string $b) use ($preferred, $use, $kindNames): int {
+        $rank = static function (string $id) use ($preferred, $use, $kindNames): int {
+          if ($use !== NULL && !$kindNames) {
+            return $id === $use ? 0 : 1;
+          }
+          return in_array($id, $preferred, TRUE) ? 0 : (str_starts_with($id, ComponentCatalog::BUILTIN_PROVIDER . ':') ? 2 : 1);
+        };
         return [$rank($a), $a] <=> [$rank($b), $b];
       });
       foreach ($ids as $i => $fullId) {

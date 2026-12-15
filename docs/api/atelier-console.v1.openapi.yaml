@@ -1,0 +1,2141 @@
+openapi: 3.1.0
+info:
+  title: Atelier console API — core loop
+  version: 1.0.0
+  summary: The JSON/SSE contract the Atelier console uses for chat, pages, media and brand.
+  description: |
+    The HTTP contract between the Atelier console (React SPA) and its backend, limited to the
+    core loop (D-04: chat, pages, media, brand). Derived from the Drupal implementation on
+    `auto/lean-m0-m1`; the call-by-call evidence (controllers, client call sites, ambiguities)
+    is in `docs/api/console-calls.md`.
+
+    **Base.** Every API path is relative to `apiBase`, which the console shell injects as
+    `window.aincientChat.apiBase` (default `/atelier`). The chat and thread paths are currently
+    joined against the injected `endpoint` (the `/chat` route URL) instead — same prefix by
+    default (console-calls.md, ambiguity 4).
+
+    **Auth.** A Drupal session cookie (browser, `credentials: same-origin`) or HTTP Basic.
+    Every write (POST/PUT/PATCH/DELETE) from a cookie session must send the session's
+    `X-CSRF-Token` (`csrfToken` scheme; DECISIONS 0511), from `GET /session/token`, whose URL is
+    injected as `window.aincientChat.csrfTokenUrl`. HTTP Basic requests carry no session and
+    need no token. A missing or stale token is a 403 before the operation runs.
+
+    **Errors.** Controller errors are JSON (`Error` and the named variants below). A failed
+    route-level check (permission, studio switched off, `{node}`/`{media}` not found) is
+    Drupal's default **HTML** 403/404 page; rejected HTTP Basic credentials are an HTML 401.
+    Streaming endpoints always answer 200 and report
+    failure as an `error` frame followed by `done`.
+
+    **PHP empty-array caveat.** Where a field is a PHP associative array that can be empty, it
+    may serialise as `[]` instead of `{}`; such fields are typed `[object, array]`.
+  x-atelier-contract:
+    versioning: |
+      Semantic versioning on `info.version`. Additive changes — a new endpoint, a new optional
+      request field, a new response field, a new stream event type that clients may ignore — bump
+      the MINOR version. Clients MUST ignore unknown response fields and unknown stream events.
+      Breaking changes — removing or renaming a path, field or event; tightening a request; changing
+      a status code, media type or auth/CSRF requirement — bump the MAJOR version and ship under a
+      `/v2` path prefix on `apiBase` or behind an `X-Atelier-Contract: 2` request header, with v1
+      kept until clients move.
+    source: docs/api/console-calls.md
+    reservedStreamEvents: [token, tool_result]
+servers:
+  - url: '{origin}{apiBase}'
+    description: The console API base.
+    variables:
+      origin:
+        default: https://aincient.ddev.site
+        description: Scheme + host of the site.
+      apiBase:
+        default: /atelier
+        description: The injected `window.aincientChat.apiBase` (config `aincient_chat.settings:api_base`).
+security:
+  - drupalSession: []
+  - basicAuth: []
+tags:
+  - name: shell
+    description: Console shell and session helpers (site root, not apiBase).
+  - name: chat
+    description: Chat turns, the event stream, human-in-the-loop answers, threads.
+  - name: pages
+    description: Content studio — pages, global blocks, editorial workflow, editor lock.
+  - name: media
+    description: Media studio and the shared media/reference pickers.
+  - name: brand
+    description: Identity studio — design tokens, design-intent status, identity slice.
+
+paths:
+  # ───────────────────────────── shell ─────────────────────────────
+  /atelier:
+    servers:
+      - url: '{origin}'
+        variables:
+          origin:
+            default: https://aincient.ddev.site
+    get:
+      tags: [shell]
+      operationId: consoleShell
+      summary: The console SPA shell (route aincient_chat.console).
+      description: |
+        HTML page that boots the SPA and injects `window.aincientChat` (`endpoint`, `basePath`,
+        `apiBase`, `csrfTokenUrl`, studios, capabilities, …). Deep links
+        (`/atelier/{studio}`, `/atelier/{studio}/{node|block}/{nid}[/{langcode}]`,
+        `/atelier/media/image/{id|new}`, `/atelier/{studio}/draft[/{thread}]`) serve the same shell.
+        Permission `use aincient operator console`.
+      responses:
+        '200':
+          description: The shell.
+          content:
+            text/html:
+              schema: {type: string}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /session/token:
+    servers:
+      - url: '{origin}'
+        variables:
+          origin:
+            default: https://aincient.ddev.site
+    get:
+      tags: [shell]
+      operationId: sessionCsrfToken
+      summary: Drupal's session CSRF token (route system.csrftoken).
+      description: Source of the `X-CSRF-Token` value every cookie-session write must send (0511).
+      security: [{}]
+      responses:
+        '200':
+          description: The token as plain text.
+          content:
+            text/plain:
+              schema: {type: string}
+  /account:
+    get:
+      tags: [shell]
+      operationId: getAccount
+      summary: The signed-in user's account card (aincient_chat.account).
+      responses:
+        '200':
+          description: Account data.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Account'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+    post:
+      tags: [shell]
+      operationId: saveAccount
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Update the signed-in user's account (aincient_chat.account_save).
+      description: Used by the chat's name invite (`{name}` only) and the account pane.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccountSaveRequest'}
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountSaveResult'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+        '422':
+          description: Validation failed (or current password missing/incorrect).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FieldErrors'}
+
+  # ───────────────────────────── chat ─────────────────────────────
+  /chat:
+    post:
+      tags: [chat]
+      operationId: chatTurn
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Run one chat turn and stream its events (aincient_chat.chat).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChatTurnRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/ChatStream'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /chat/interrupt/{uuid}:
+    parameters:
+      - name: uuid
+        in: path
+        required: true
+        description: The interrupt id from an `interrupt` frame.
+        schema: {type: string}
+    post:
+      tags: [chat]
+      operationId: resolveInterrupt
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Answer a paused human-in-the-loop turn and stream the continuation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InterruptAnswerRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/ChatStream'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /chat/threads:
+    get:
+      tags: [chat]
+      operationId: listThreads
+      summary: The current user's threads, newest first.
+      responses:
+        '200':
+          description: Thread list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [threads]
+                properties:
+                  threads:
+                    type: array
+                    items: {$ref: '#/components/schemas/ThreadSummary'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /chat/thread/{thread_id}:
+    parameters:
+      - $ref: '#/components/parameters/ThreadId'
+    delete:
+      tags: [chat]
+      operationId: deleteThread
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Delete a thread and its turns.
+      responses:
+        '200':
+          description: Deleted (count 0 for an unknown or foreign thread).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [thread_id, deleted]
+                properties:
+                  thread_id: {type: string}
+                  deleted: {type: integer, description: Sessions deleted.}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /chat/thread/{thread_id}/events:
+    parameters:
+      - $ref: '#/components/parameters/ThreadId'
+    get:
+      tags: [chat]
+      operationId: threadEvents
+      summary: A window of a thread's persisted turns.
+      parameters:
+        - name: limit
+          in: query
+          description: Return only the newest N turns.
+          schema: {type: integer, minimum: 0}
+        - name: before
+          in: query
+          description: Anchor the window on turns older than this turn id.
+          schema: {type: string}
+      responses:
+        '200':
+          description: Turns (empty for an unknown or foreign thread).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ThreadPage'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /chat/thread/{thread_id}/archive:
+    parameters:
+      - $ref: '#/components/parameters/ThreadId'
+    post:
+      tags: [chat]
+      operationId: archiveThread
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Archive or unarchive a thread.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                archived: {type: boolean, default: true}
+      responses:
+        '200':
+          description: Result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [thread_id, archived, sessions]
+                properties:
+                  thread_id: {type: string}
+                  archived: {type: boolean}
+                  sessions: {type: integer}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /chat/thread/{thread_id}/lock:
+    parameters:
+      - $ref: '#/components/parameters/ThreadId'
+    post:
+      tags: [chat]
+      operationId: sealThread
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Seal (wrap up) or reopen a thread; legacy wire name "lock".
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                locked: {type: boolean, default: true}
+                page_url: {type: string}
+                page_node: {type: string}
+      responses:
+        '200':
+          description: Result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [thread_id, locked, sessions, workingNode]
+                properties:
+                  thread_id: {type: string}
+                  locked: {type: boolean}
+                  sessions: {type: integer}
+                  workingNode: {$ref: '#/components/schemas/WorkingNodeOrNull'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /chat/thread/{thread_id}/clear:
+    parameters:
+      - $ref: '#/components/parameters/ThreadId'
+    post:
+      tags: [chat]
+      operationId: clearThread
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Seal a thread for a fresh start on the same resource.
+      responses:
+        '200':
+          description: Result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [thread_id, sealed, memoryCleared, workingNode]
+                properties:
+                  thread_id: {type: string}
+                  sealed: {type: boolean}
+                  memoryCleared: {type: boolean}
+                  workingNode: {$ref: '#/components/schemas/WorkingNodeOrNull'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /chat/thread/{thread_id}/reset:
+    parameters:
+      - $ref: '#/components/parameters/ThreadId'
+    post:
+      tags: [chat]
+      operationId: resetThreadMemory
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Clear the agent's conversation memory, keeping the transcript.
+      responses:
+        '200':
+          description: Result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [thread_id, memoryCleared]
+                properties:
+                  thread_id: {type: string}
+                  memoryCleared: {type: boolean}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /chat/thread/{thread_id}/attach:
+    parameters:
+      - $ref: '#/components/parameters/ThreadId'
+    post:
+      tags: [chat]
+      operationId: attachContext
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Ingest one composer attachment (image or text document) into the context store.
+      description: The thread need not exist yet. The returned `ref` goes into the next turn's `context_refs`.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary, description: 'An image, or a .md/.markdown/.txt document.'}
+      responses:
+        '201':
+          description: Stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [item]
+                properties:
+                  item: {$ref: '#/components/schemas/ContextAttachment'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+
+  # ───────────────────────────── pages ─────────────────────────────
+  /page/manifest:
+    get:
+      tags: [pages]
+      operationId: pageManifest
+      summary: The component catalog + translation bootstrap for the page editor.
+      parameters:
+        - name: kind
+          in: query
+          description: Page kind to compile the palette for; unknown kinds degrade to landing.
+          schema: {type: string, default: landing}
+      responses:
+        '200':
+          description: Manifest.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PageManifest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /page/list:
+    get:
+      tags: [pages]
+      operationId: listPages
+      summary: Existing pages — the legacy quick feed, or a paged directory.
+      description: With none of `offset`, `limit`, `q` the response is the legacy capped feed; with any of them, the paged directory.
+      parameters:
+        - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 50}}
+        - {name: q, in: query, description: Case-insensitive title filter., schema: {type: string}}
+        - name: state
+          in: query
+          description: State facet (paged mode); anything else means no filter.
+          schema: {type: string, enum: [live, drafts]}
+      responses:
+        '200':
+          description: Pages.
+          content:
+            application/json:
+              schema:
+                # anyOf, not oneOf: a paged item is a superset of a legacy item, so a
+                # paged response also matches PageListLegacy.
+                anyOf:
+                  - {$ref: '#/components/schemas/PageListLegacy'}
+                  - {$ref: '#/components/schemas/PageDirectory'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /page/{node}/schema:
+    parameters:
+      - $ref: '#/components/parameters/Node'
+    get:
+      tags: [pages]
+      operationId: getPageSchema
+      summary: The latest-revision schema of a page, with its editorial envelope.
+      parameters:
+        - $ref: '#/components/parameters/LangcodeQuery'
+      responses:
+        '200':
+          description: The page.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PageDoc'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/DeniedEither'}
+        '404': {$ref: '#/components/responses/NotFoundEither'}
+  /page/apply:
+    post:
+      tags: [pages]
+      operationId: applyPageOps
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Apply agent ops to a draft schema (stateless; nothing stored).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PageApplyRequest'}
+      responses:
+        '200':
+          description: The new draft and any rejected ops.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PageApplyResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /page/preview:
+    post:
+      tags: [pages]
+      operationId: previewPage
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Render a draft schema to chrome-less HTML (stateless).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PagePreviewRequest'}
+      responses:
+        '200':
+          description: The rendered page, for an iframe `srcdoc`.
+          content:
+            text/html:
+              schema: {type: string}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /page/save:
+    post:
+      tags: [pages]
+      operationId: savePageDraft
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Save the working schema as a forward draft (create when no node_id).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PageSaveRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/PageWriteOk'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/DeniedEither'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/PageWriteConflict'}
+  /page/publish:
+    post:
+      tags: [pages]
+      operationId: publishPage
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Write the latest schema (if sent) and publish it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PagePublishRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/PageWriteOk'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/DeniedEither'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/PageWriteConflict'}
+  /page/submit-review:
+    post:
+      tags: [pages]
+      operationId: pageSubmitReview
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Transition submit_for_review (needs update access).
+      requestBody: {$ref: '#/components/requestBodies/Transition'}
+      responses: &pageTransitionResponses
+        '200': {$ref: '#/components/responses/PageWriteOk'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/DeniedEither'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/RevisionConflict'}
+  /page/approve:
+    post:
+      tags: [pages]
+      operationId: pageApprove
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Transition approve (reviewer; no update access needed).
+      requestBody: {$ref: '#/components/requestBodies/Transition'}
+      responses: *pageTransitionResponses
+  /page/reject:
+    post:
+      tags: [pages]
+      operationId: pageReject
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Transition reject.
+      requestBody: {$ref: '#/components/requestBodies/Transition'}
+      responses: *pageTransitionResponses
+  /page/archive:
+    post:
+      tags: [pages]
+      operationId: pageArchive
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Transition archive.
+      requestBody: {$ref: '#/components/requestBodies/Transition'}
+      responses: *pageTransitionResponses
+  /page/restore:
+    post:
+      tags: [pages]
+      operationId: pageRestore
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Transition restore.
+      requestBody: {$ref: '#/components/requestBodies/Transition'}
+      responses: *pageTransitionResponses
+  /page/transition:
+    post:
+      tags: [pages]
+      operationId: pageTransition
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Run any held transition of the page's workflow by id.
+      requestBody: {$ref: '#/components/requestBodies/NamedTransition'}
+      responses: *pageTransitionResponses
+  /page/{node}/diverge:
+    parameters:
+      - $ref: '#/components/parameters/Node'
+    post:
+      tags: [pages]
+      operationId: divergeTranslation
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Give a translation its own layout (copy-on-write).
+      description: Permission `diverge aincient page layout` (plus Content studio enabled).
+      requestBody: {$ref: '#/components/requestBodies/LayoutMode'}
+      responses: &modeResponses
+        '200':
+          description: The resulting mode.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LayoutModeResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+        '404': {$ref: '#/components/responses/NotFoundEither'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /page/{node}/converge:
+    parameters:
+      - $ref: '#/components/parameters/Node'
+    post:
+      tags: [pages]
+      operationId: convergeTranslation
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Re-inherit the source layout for a translation.
+      requestBody: {$ref: '#/components/requestBodies/LayoutMode'}
+      responses: *modeResponses
+  /block/{media}/schema:
+    parameters:
+      - $ref: '#/components/parameters/Media'
+    get:
+      tags: [pages]
+      operationId: getBlockSchema
+      summary: The latest-revision fragment of a global block.
+      parameters:
+        - $ref: '#/components/parameters/LangcodeQuery'
+      responses:
+        '200':
+          description: The block.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BlockDoc'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/DeniedEither'}
+        '404': {$ref: '#/components/responses/NotFoundEither'}
+  /block/save:
+    post:
+      tags: [pages]
+      operationId: saveBlockDraft
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Save a block fragment as a draft (create when no node_id). Not lock-fenced.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PageSaveRequest'}
+      responses: &blockWriteResponses
+        '200': {$ref: '#/components/responses/BlockWriteOk'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/DeniedEither'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/RevisionConflict'}
+  /block/publish:
+    post:
+      tags: [pages]
+      operationId: publishBlock
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Write the latest fragment (if sent) and publish the block.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PagePublishRequest'}
+      responses: *blockWriteResponses
+  /block/submit-review:
+    post:
+      tags: [pages]
+      operationId: blockSubmitReview
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Block transition submit_for_review.
+      requestBody: {$ref: '#/components/requestBodies/Transition'}
+      responses: *blockWriteResponses
+  /block/approve:
+    post:
+      tags: [pages]
+      operationId: blockApprove
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Block transition approve.
+      requestBody: {$ref: '#/components/requestBodies/Transition'}
+      responses: *blockWriteResponses
+  /block/reject:
+    post:
+      tags: [pages]
+      operationId: blockReject
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Block transition reject.
+      requestBody: {$ref: '#/components/requestBodies/Transition'}
+      responses: *blockWriteResponses
+  /block/archive:
+    post:
+      tags: [pages]
+      operationId: blockArchive
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Block transition archive.
+      requestBody: {$ref: '#/components/requestBodies/Transition'}
+      responses: *blockWriteResponses
+  /block/restore:
+    post:
+      tags: [pages]
+      operationId: blockRestore
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Block transition restore.
+      requestBody: {$ref: '#/components/requestBodies/Transition'}
+      responses: *blockWriteResponses
+  /block/transition:
+    post:
+      tags: [pages]
+      operationId: blockTransition
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Run any held transition of the block's workflow by id.
+      requestBody: {$ref: '#/components/requestBodies/NamedTransition'}
+      responses: *blockWriteResponses
+  /page/lock/acquire:
+    post:
+      tags: [pages]
+      operationId: acquirePageLock
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Take (or report) the single-writer editor lock for a page translation.
+      description: Permission `use aincient studio content` OR `use aincient studio checks`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LockAcquireRequest'}
+      responses:
+        '200':
+          description: Lock outcome.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LockAcquireResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/DeniedEither'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /page/lock/release:
+    post:
+      tags: [pages]
+      operationId: releasePageLock
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Release the editor lock (a non-matching token no-ops unless force).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LockReleaseRequest'}
+      responses:
+        '200':
+          description: Released or not.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [released]
+                properties:
+                  released: {type: boolean}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/DeniedEither'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /reference/search:
+    get:
+      tags: [media]
+      operationId: searchReferences
+      summary: Pickable references (media, pages, blocks, …).
+      description: Permission `use aincient studio content` (+ Content studio enabled) — also used by the Media library.
+      parameters:
+        - name: types
+          in: query
+          description: CSV of reference types (e.g. `media`, `node`, `block`); empty = all.
+          schema: {type: string}
+        - {name: q, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Matches.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/ReferenceDescriptor'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /reference/resolve:
+    get:
+      tags: [media]
+      operationId: resolveReference
+      summary: Describe one stored reference token.
+      parameters:
+        - name: token
+          in: query
+          required: true
+          description: e.g. `media:12`, `entity:node:4`, `media:12@card`.
+          schema: {type: string}
+      responses:
+        '200':
+          description: The descriptor, or null for a malformed/dangling token.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [item]
+                properties:
+                  item:
+                    oneOf:
+                      - {$ref: '#/components/schemas/ReferenceDescriptor'}
+                      - {type: 'null'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /media/upload:
+    post:
+      tags: [media]
+      operationId: uploadMedia
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Create an image-media item from an upload.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+                alt: {type: string}
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [item]
+                properties:
+                  item: {$ref: '#/components/schemas/MediaRow'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+  /media/url:
+    get:
+      tags: [media]
+      operationId: mediaStyleUrl
+      summary: A media token's file URL at a named image style.
+      parameters:
+        - {name: token, in: query, required: true, schema: {type: string}}
+        - {name: style, in: query, required: true, description: Image style machine name., schema: {type: string}}
+      responses:
+        '200':
+          description: The URL, or null for a non-media/dangling token.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url]
+                properties:
+                  url: {type: [string, 'null']}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /media/{media}/schema:
+    parameters:
+      - $ref: '#/components/parameters/Media'
+    get:
+      tags: [media]
+      operationId: getMediaDetail
+      summary: The editable detail of one image.
+      responses:
+        '200':
+          description: Detail.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaDetail'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/DeniedEither'}
+        '404': {$ref: '#/components/responses/NotFoundEither'}
+  /media/{media}:
+    parameters:
+      - $ref: '#/components/parameters/Media'
+    post:
+      tags: [media]
+      operationId: saveMediaMetadata
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Update an image's name and/or alt text (only keys present are written).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string, pattern: '[^\x00-\x20]', description: "Blank after trimming = 422."}
+                alt: {type: string}
+      responses: &mediaItemResponses
+        '200':
+          description: The fresh detail.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [item]
+                properties:
+                  item: {$ref: '#/components/schemas/MediaDetail'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/DeniedEither'}
+        '404': {$ref: '#/components/responses/NotFoundEither'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+  /media/{media}/file:
+    parameters:
+      - $ref: '#/components/parameters/Media'
+    post:
+      tags: [media]
+      operationId: replaceMediaFile
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Swap the image file, keeping the media token.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses: *mediaItemResponses
+  /media/{media}/replace-from:
+    parameters:
+      - $ref: '#/components/parameters/Media'
+    post:
+      tags: [media]
+      operationId: replaceMediaFrom
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Overwrite this image with another item's bytes, keeping this token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from]
+              properties:
+                from: {type: string, pattern: '^media:\d+$'}
+      responses: *mediaItemResponses
+  /media/{media}/delete:
+    parameters:
+      - $ref: '#/components/parameters/Media'
+    post:
+      tags: [media]
+      operationId: deleteMedia
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Delete an image-media item.
+      responses:
+        '200':
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted: {const: true}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/DeniedEither'}
+        '404': {$ref: '#/components/responses/NotFoundEither'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+
+  # ───────────────────────────── brand ─────────────────────────────
+  /brand/manifest:
+    get:
+      tags: [brand]
+      operationId: brandManifest
+      summary: Every editable design token with its current value, plus presets and status.
+      responses:
+        '200':
+          description: Manifest.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BrandManifest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /brand/save:
+    post:
+      tags: [brand]
+      operationId: publishBrand
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Publish the working token diff (the brand's one global write).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BrandSaveRequest'}
+      responses:
+        '200':
+          description: Applied.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BrandSaveResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+        '422':
+          description: No valid token changes.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BrandRejected'}
+  /brand/status:
+    post:
+      tags: [brand]
+      operationId: setBrandStatus
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Persist the design-intent status (stage + lock) immediately.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                stage: {$ref: '#/components/schemas/BrandStage'}
+                locked: {type: boolean}
+      responses:
+        '200':
+          description: The persisted status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {$ref: '#/components/schemas/BrandStatus'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+        '422':
+          description: Unknown stage.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BrandStageInvalid'}
+  /chrome/manifest:
+    get:
+      tags: [brand]
+      operationId: chromeManifest
+      summary: Site chrome, identity, privacy and menus (read by Identity and Content's add-to-menu).
+      description: Permission `use aincient studio globals` OR `design_system` OR `settings`.
+      responses:
+        '200':
+          description: Manifest.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChromeManifest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /chrome/save:
+    post:
+      tags: [brand]
+      operationId: saveChrome
+      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      summary: Persist the provided chrome/identity/menus/privacy keys (merge by key).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChromeSaveRequest'}
+      responses:
+        '200':
+          description: The saved state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChromeSaveResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /demo/brand:
+    servers:
+      - url: '{origin}'
+        variables:
+          origin:
+            default: https://aincient.ddev.site
+    get:
+      tags: [brand]
+      operationId: brandDemoPage
+      summary: The brand preview page the Identity studio iframes and reskins client-side.
+      security: [{}]
+      responses:
+        '200':
+          description: HTML.
+          content:
+            text/html:
+              schema: {type: string}
+
+components:
+  securitySchemes:
+    drupalSession:
+      type: apiKey
+      in: cookie
+      name: SESS
+      description: |
+        Drupal session cookie. The real name is `SESS<hash>` (HTTP) or `SSESS<hash>` (HTTPS),
+        derived from the site; a client gets it by logging in (`POST /user/login`) and sends it
+        with `credentials: same-origin`. Cookie is `SameSite=Lax`.
+    basicAuth:
+      type: http
+      scheme: basic
+      description: "Drupal `basic_auth` (every route declares `_auth: [cookie, basic_auth]`). For integrations and tests."
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: |
+        Drupal's session CSRF token: `GET /session/token` (text/plain), URL injected as
+        `window.aincientChat.csrfTokenUrl`. Bound to the session cookie. **Required on every
+        write from a cookie session** (DECISIONS 0511); not needed with HTTP Basic.
+
+  parameters:
+    ThreadId:
+      name: thread_id
+      in: path
+      required: true
+      description: Console thread id (client-minted, `thr_…`).
+      schema: {type: string}
+    Node:
+      name: node
+      in: path
+      required: true
+      description: |
+        An `aincient_page` node id (upcast; unknown id = HTML 404). Entity ids are PostgreSQL
+        `int4` serials. An id that doesn't fit (1–999,999,999 in a path) matches no route: 404 (KI-1 fixed).
+      schema: {type: integer, minimum: 1, maximum: 2147483647}
+    Media:
+      name: media
+      in: path
+      required: true
+      description: |
+        A media entity id (upcast; unknown id = HTML 404). `int4` range, as `Node`.
+      schema: {type: integer, minimum: 1, maximum: 2147483647}
+    LangcodeQuery:
+      name: langcode
+      in: query
+      description: A translation's langcode; absent = the source language.
+      schema: {type: string}
+
+  requestBodies:
+    Transition:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/TransitionRequest'}
+    NamedTransition:
+      required: true
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/TransitionRequest'}
+              - type: object
+                required: [transition]
+                properties:
+                  transition:
+                    type: string
+                    pattern: '^[a-z0-9_]+$'
+                    description: Any transition id except `publish` / `create_new_draft` (400).
+    LayoutMode:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [langcode]
+            properties:
+              langcode: {type: string, minLength: 1, description: Empty or missing = 400.}
+
+  responses:
+    ChatStream:
+      description: |
+        Server-Sent Events. Each frame is `event: <type>` + `data: <json>` + blank line; no
+        `id`/`retry`. Always 200 — failures are an `error` frame then `done`. Frame payloads:
+        `ChatStreamFrame` (see `x-atelier-stream-frame`). `thread_title` may follow `done`.
+      headers:
+        Cache-Control:
+          schema: {type: string, example: 'no-cache, must-revalidate'}
+        X-Accel-Buffering:
+          schema: {type: string, example: 'no'}
+      content:
+        text/event-stream:
+          schema:
+            type: string
+            description: 'A sequence of SSE frames, e.g. `event: result\ndata: {"text":"Done."}\n\n`.'
+          x-atelier-stream-frame:
+            $ref: '#/components/schemas/ChatStreamFrame'
+    AuthFailed:
+      description: HTTP Basic credentials were sent and rejected (`basic_auth`) — Drupal's HTML 401 page.
+      content:
+        text/html:
+          schema: {type: string}
+    RouteDenied:
+      description: Route-level denial (permission, or the studio is switched off) — Drupal's HTML 403 page.
+      content:
+        text/html:
+          schema: {type: string}
+    DeniedEither:
+      description: Route-level denial (HTML) or a per-entity access denial from the controller (JSON).
+      content:
+        text/html:
+          schema: {type: string}
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    NotFound:
+      description: The target doesn't exist (controller, JSON).
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    NotFoundEither:
+      description: Param conversion failed (HTML) or the controller found no usable target (JSON).
+      content:
+        text/html:
+          schema: {type: string}
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    BadRequest:
+      description: Malformed or missing input.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unprocessable:
+      description: The input was well-formed but rejected (validation, store failure).
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Conflict:
+      description: The change is not possible in the current state.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    RevisionConflict:
+      description: Stale `base_vid` — the doc advanced since it was loaded.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RevisionConflict'}
+    PageWriteConflict:
+      description: Lost editor lock (`lock_conflict`) or stale `base_vid` (`conflict`).
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - {$ref: '#/components/schemas/LockConflict'}
+              - {$ref: '#/components/schemas/RevisionConflict'}
+    PageWriteOk:
+      description: The post-write editorial envelope.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/PageWriteResult'}
+    BlockWriteOk:
+      description: The post-write editorial envelope for a block.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/BlockWriteResult'}
+
+  schemas:
+    # ── errors ──
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+    LockConflict:
+      type: object
+      required: [error, lock_conflict, holder]
+      properties:
+        error: {type: string}
+        lock_conflict: {const: true}
+        holder: {$ref: '#/components/schemas/LockHolderOrNull'}
+    RevisionConflict:
+      type: object
+      required: [error, conflict, base_vid, current_vid]
+      properties:
+        error: {type: string}
+        conflict: {const: true}
+        base_vid: {type: [integer, 'null']}
+        current_vid: {type: [integer, 'null']}
+    BrandRejected:
+      type: object
+      required: [error, rejected]
+      properties:
+        error: {type: string}
+        rejected: {type: array, items: {type: string}}
+    BrandStageInvalid:
+      type: object
+      required: [error, allowed]
+      properties:
+        error: {type: string}
+        allowed: {type: array, items: {$ref: '#/components/schemas/BrandStage'}}
+    FieldErrors:
+      type: object
+      required: [errors]
+      properties:
+        errors:
+          type: object
+          additionalProperties: {type: string}
+
+    # ── shell ──
+    Account:
+      type: object
+      required: [name, mail, timezone]
+      properties:
+        name: {type: string}
+        mail: {type: [string, 'null']}
+        timezone: {type: [string, 'null']}
+        timezones: {}
+        viewer: {type: object}
+    AccountSaveRequest:
+      type: object
+      properties:
+        name: {type: string}
+        mail: {type: string}
+        timezone: {type: string}
+        newPass: {type: string}
+        currentPass: {type: string, description: Required when changing mail or password.}
+    AccountSaveResult:
+      type: object
+      required: [ok]
+      properties:
+        ok: {const: true}
+        name: {type: string}
+        mail: {type: [string, 'null']}
+        timezone: {type: [string, 'null']}
+        viewer: {type: object}
+
+    # ── chat ──
+    ChatTurnRequest:
+      type: object
+      required: [message]
+      properties:
+        message: {type: string, description: Empty → `error` frame "Empty message.".}
+        thread_id: {type: string, description: Server mints `thr_…` when absent; the console always sends one.}
+        flow:
+          type: string
+          enum: [operator, flowdrop]
+          description: Slash-prefix lane (`/op`, `/choose`).
+        workflow: {type: string, description: Workflow pick for a NEW thread; ids not in the exposed catalog are dropped.}
+        brand_context:
+          type: object
+          description: Identity studio's unsaved preview draft.
+          properties:
+            overrides: {type: object, additionalProperties: {type: string}}
+            fonts: {type: array, items: {type: string}}
+        page_context:
+          type: object
+          description: Content/Checks live draft.
+          properties:
+            schema: {$ref: '#/components/schemas/PageSchema'}
+            langcode: {type: string}
+            mode: {type: string, enum: [symmetric, asymmetric]}
+        chrome_context: {type: object, description: Globals working draft (ChromeDraft).}
+        media_context: {type: string, description: 'The open image token, `media:<id>`.'}
+        site_context: {const: true}
+        working_node:
+          type: object
+          required: [nid]
+          properties:
+            nid: {type: [integer, string]}
+            langcode: {type: string}
+        context_refs:
+          type: array
+          items: {type: string, pattern: '^context:\d+$'}
+    InterruptAnswerRequest:
+      type: object
+      required: [response, thread_id]
+      properties:
+        response:
+          description: The chosen value(s); empty → `error` frame "No answer provided.".
+          oneOf:
+            - {type: string}
+            - {type: array, items: {type: string}}
+            - {type: boolean}
+        thread_id: {type: string}
+    WorkingNode:
+      type: object
+      required: [nid, langcode]
+      properties:
+        nid: {type: integer}
+        langcode: {type: [string, 'null']}
+        title: {type: string}
+    WorkingNodeOrNull:
+      oneOf:
+        - {$ref: '#/components/schemas/WorkingNode'}
+        - {type: 'null'}
+    ThreadSummary:
+      type: object
+      required: [remoteId, title, lastActivity, status, locked, published, workingNode, editorialState, workflow]
+      properties:
+        remoteId: {type: string}
+        title: {type: string}
+        lastActivity: {type: integer, description: Unix seconds.}
+        status: {type: string, enum: [regular, archived]}
+        locked: {type: boolean, description: Sealed (wrapped up).}
+        published:
+          oneOf:
+            - type: object
+              properties:
+                url: {type: string}
+                node: {type: string}
+            - {type: 'null'}
+        workingNode: {$ref: '#/components/schemas/WorkingNodeOrNull'}
+        editorialState:
+          oneOf:
+            - type: object
+              required: [state, label, live]
+              properties:
+                state: {type: string}
+                label: {type: string}
+                live: {type: boolean}
+            - {type: 'null'}
+        workflow:
+          type: object
+          required: [id, label]
+          properties:
+            id: {type: string}
+            label: {type: string}
+    ThreadTurn:
+      type: object
+      required: [id, role, text, status, created]
+      properties:
+        id: {type: [integer, string], description: 'Sequence number, or `hitl-<n>` / `hitl-<n>-answer`.'}
+        role: {type: string, enum: [user, assistant]}
+        text: {type: string}
+        status: {type: string}
+        routed_to: {type: [string, 'null']}
+        created: {type: integer}
+        widgets:
+          type: array
+          items:
+            type: object
+            required: [widget, payload]
+            properties:
+              widget: {type: string}
+              payload: {type: [object, array]}
+        interrupt:
+          type: object
+          required: [uuid, prompt, schema, status, resolved]
+          properties:
+            uuid: {type: string}
+            prompt: {type: string}
+            schema: {type: [object, array]}
+            status: {type: string}
+            resolved: {type: boolean}
+            answer: {}
+        kind: {const: hitl_answer}
+        verb: {type: string}
+        by: {type: string}
+    ThreadPage:
+      type: object
+      required: [thread_id, turns, has_more]
+      properties:
+        thread_id: {type: string}
+        turns:
+          type: array
+          items: {$ref: '#/components/schemas/ThreadTurn'}
+        has_more: {type: boolean}
+    ContextAttachment:
+      oneOf:
+        - type: object
+          required: [id, ref, filename, kind, thumb, width, height]
+          properties:
+            id: {type: integer}
+            ref: {type: string}
+            filename: {type: string}
+            kind: {const: image}
+            thumb: {type: string}
+            width: {type: integer}
+            height: {type: integer}
+        - type: object
+          required: [id, ref, filename, kind, size, mime]
+          properties:
+            id: {type: integer}
+            ref: {type: string}
+            filename: {type: string}
+            kind: {const: document}
+            size: {type: integer}
+            mime: {type: string}
+      discriminator:
+        propertyName: kind
+
+    # ── the stream ──
+    ChatStreamFrame:
+      description: |
+        One SSE frame, modelled as `{event, data}` (`event:` line + JSON `data:` line).
+        Emitted types: status, node, usage, preview, tool_call, interrupt, result, error, done,
+        thread_title (10). `token` and `tool_result` exist in ChatEventType but are never emitted
+        (reserved; clients must tolerate them and any unknown type).
+      oneOf:
+        - {$ref: '#/components/schemas/StatusEvent'}
+        - {$ref: '#/components/schemas/NodeEvent'}
+        - {$ref: '#/components/schemas/UsageEvent'}
+        - {$ref: '#/components/schemas/PreviewEvent'}
+        - {$ref: '#/components/schemas/ToolCallEvent'}
+        - {$ref: '#/components/schemas/InterruptEvent'}
+        - {$ref: '#/components/schemas/ResultEvent'}
+        - {$ref: '#/components/schemas/ErrorEvent'}
+        - {$ref: '#/components/schemas/DoneEvent'}
+        - {$ref: '#/components/schemas/ThreadTitleEvent'}
+      discriminator:
+        propertyName: event
+        mapping:
+          status: '#/components/schemas/StatusEvent'
+          node: '#/components/schemas/NodeEvent'
+          usage: '#/components/schemas/UsageEvent'
+          preview: '#/components/schemas/PreviewEvent'
+          tool_call: '#/components/schemas/ToolCallEvent'
+          interrupt: '#/components/schemas/InterruptEvent'
+          result: '#/components/schemas/ResultEvent'
+          error: '#/components/schemas/ErrorEvent'
+          done: '#/components/schemas/DoneEvent'
+          thread_title: '#/components/schemas/ThreadTitleEvent'
+    StatusEvent:
+      type: object
+      required: [event, data]
+      properties:
+        event: {const: status}
+        data:
+          type: object
+          required: [message]
+          properties:
+            message: {type: string}
+            debug: {const: true, description: Engine detail; hidden unless technical detail is on.}
+            thread_id: {type: string}
+            flow: {type: [string, 'null']}
+            provider: {type: string}
+            model: {type: string}
+            role: {type: string}
+    NodeEvent:
+      type: object
+      required: [event, data]
+      properties:
+        event: {const: node}
+        data:
+          type: object
+          required: [node_id, label, status]
+          properties:
+            node_id: {type: string}
+            label: {type: string}
+            status: {type: string, description: 'Job status: completed, failed, interrupted, …'}
+            node_type_id: {type: string}
+            elapsed_ms: {type: integer}
+            tool: {const: true}
+            error: {type: string}
+            error_kind: {type: string, description: Provider failure kind (ProviderCall::KIND_*).}
+            error_action: {}
+            error_retry: {const: true}
+            error_note: {type: string}
+    UsageEvent:
+      type: object
+      required: [event, data]
+      properties:
+        event: {const: usage}
+        data:
+          type: object
+          required: [input, output, cached, cost_usd, model, provider]
+          properties:
+            input: {type: integer}
+            output: {type: integer}
+            cached: {type: integer}
+            cost_usd: {type: [number, 'null']}
+            model: {type: string}
+            provider: {type: string}
+    PreviewEvent:
+      type: object
+      required: [event, data]
+      properties:
+        event: {const: preview}
+        data:
+          type: object
+          required: [name, arguments]
+          properties:
+            name: {type: string, description: Widget name (brand_preview today).}
+            arguments: {type: [object, array]}
+    ToolCallEvent:
+      type: object
+      required: [event, data]
+      properties:
+        event: {const: tool_call}
+        data:
+          type: object
+          required: [name, arguments]
+          properties:
+            name: {type: string, description: 'Generative-UI widget, e.g. page_preview, brand_preview.'}
+            arguments: {type: [object, array]}
+    InterruptEvent:
+      type: object
+      required: [event, data]
+      properties:
+        event: {const: interrupt}
+        data:
+          type: object
+          required: [uuid, prompt, schema]
+          properties:
+            uuid: {type: string}
+            prompt: {type: string}
+            schema: {type: [object, array], description: 'JSON Schema of the choice (enum/enumLabels, multiple).'}
+            session_id: {type: integer}
+            flow: {type: [string, 'null']}
+    ResultEvent:
+      type: object
+      required: [event, data]
+      properties:
+        event: {const: result}
+        data:
+          type: object
+          required: [text]
+          properties:
+            text: {type: string}
+    ErrorEvent:
+      type: object
+      required: [event, data]
+      properties:
+        event: {const: error}
+        data:
+          type: object
+          required: [message]
+          properties:
+            message: {type: string}
+    DoneEvent:
+      type: object
+      required: [event, data]
+      properties:
+        event: {const: done}
+        data:
+          type: object
+          required: [thread_id]
+          properties:
+            thread_id: {type: string}
+    ThreadTitleEvent:
+      type: object
+      required: [event, data]
+      properties:
+        event: {const: thread_title}
+        data:
+          type: object
+          required: [thread_id, title]
+          properties:
+            thread_id: {type: string}
+            title: {type: string}
+
+    # ── pages ──
+    EntityIdRef:
+      description: |
+        An entity id in a JSON body — the console sends the string form it read back. Empty or
+        missing = 400. `int4` range; a larger id is a 400.
+      oneOf:
+        - {type: integer, minimum: 1, maximum: 2147483647}
+        - {type: string, pattern: '^[1-9][0-9]{0,8}$'}
+    PageSection:
+      type: object
+      required: [component, props]
+      properties:
+        id: {type: string}
+        component: {type: string}
+        props: {type: [object, array]}
+    PageMeta:
+      type: object
+      properties:
+        description: {type: string}
+        canonical_url: {type: string}
+        og_title: {type: string}
+        og_description: {type: string}
+        og_image: {type: string, description: The only raw-URL image in a page schema.}
+    PageTeaser:
+      type: object
+      properties:
+        title: {type: string}
+        description: {type: string}
+        image: {type: string, description: '`media:<id>` token.'}
+    PageSchema:
+      type: object
+      required: [type, title]
+      description: A page (or block fragment) schema. Blog kinds carry flat body fields (category, lead, author, author_bio, date, cover, body_md).
+      properties:
+        type: {type: string, description: 'Page kind, e.g. landing, blog.'}
+        title: {type: string}
+        sections:
+          type: array
+          items: {$ref: '#/components/schemas/PageSection'}
+        meta: {$ref: '#/components/schemas/PageMeta'}
+        teaser: {$ref: '#/components/schemas/PageTeaser'}
+      additionalProperties: true
+    WritableSchema:
+      description: A schema sent to a page write. An absent title defaults; a blank one is a 400.
+      allOf:
+        - {$ref: '#/components/schemas/PageSchema'}
+        - type: object
+          properties:
+            title: {type: string, pattern: '\S'}
+    PageOp:
+      type: object
+      required: [op]
+      description: One agent op; the remaining keys depend on `op`.
+      properties:
+        op:
+          type: string
+          enum: [set_meta, set_teaser, set_content, add_section, update_section, remove_section, reorder]
+      additionalProperties: true
+    Transition:
+      type: object
+      required: [id, label, to, to_label]
+      properties:
+        id: {type: string}
+        label: {type: string}
+        to: {type: string}
+        to_label: {type: string}
+        weight: {type: integer}
+        to_weight: {type: integer}
+        to_published: {type: boolean}
+        to_default_revision: {type: boolean}
+    Moderation:
+      type: object
+      description: Editorial envelope (NodeModeration::legibility). TS reads it into `Moderation`.
+      required: [moderation_state, state_label, state_weight, state_published, has_pending_draft, can_edit, transitions, base_vid]
+      properties:
+        moderation_state: {type: string}
+        state_label: {type: string}
+        state_weight: {type: integer}
+        state_published: {type: boolean}
+        has_pending_draft: {type: boolean}
+        can_edit: {type: boolean}
+        transitions:
+          type: array
+          items: {$ref: '#/components/schemas/Transition'}
+        base_vid: {type: integer}
+    PageDoc:
+      allOf:
+        - {$ref: '#/components/schemas/Moderation'}
+        - type: object
+          required: [node_id, langcode, schema, url, layout_mode, translations]
+          properties:
+            node_id: {type: string}
+            langcode: {type: [string, 'null']}
+            schema: {$ref: '#/components/schemas/PageSchema'}
+            url: {type: string}
+            layout_mode: {type: [string, 'null'], enum: [symmetric, asymmetric, null]}
+            translations: {type: array, items: {type: string}}
+    BlockDoc:
+      allOf:
+        - {$ref: '#/components/schemas/Moderation'}
+        - type: object
+          required: [node_id, langcode, schema, layout_mode, translations]
+          properties:
+            node_id: {type: string}
+            langcode: {type: [string, 'null']}
+            schema: {$ref: '#/components/schemas/PageSchema'}
+            layout_mode: {type: [string, 'null'], enum: [symmetric, null]}
+            translations: {type: array, items: {type: string}}
+    PageWriteResult:
+      allOf:
+        - {$ref: '#/components/schemas/Moderation'}
+        - type: object
+          required: [node_id, url]
+          properties:
+            node_id: {type: string}
+            url: {type: string}
+    BlockWriteResult:
+      allOf:
+        - {$ref: '#/components/schemas/Moderation'}
+        - type: object
+          required: [node_id]
+          properties:
+            node_id: {type: string}
+    PageApplyRequest:
+      type: object
+      required: [ops]
+      properties:
+        schema: {$ref: '#/components/schemas/PageSchema'}
+        ops:
+          type: array
+          items: {$ref: '#/components/schemas/PageOp'}
+        node_id:
+          description: Present = an existing page; its type is locked.
+          oneOf:
+            - {$ref: '#/components/schemas/EntityIdRef'}
+            - {type: 'null'}
+    PageApplyResult:
+      type: object
+      required: [schema, rejected]
+      properties:
+        schema: {$ref: '#/components/schemas/PageSchema'}
+        rejected:
+          type: array
+          items:
+            type: object
+            required: [op, reason]
+            properties:
+              op: {type: string}
+              reason: {type: string}
+    PagePreviewRequest:
+      type: object
+      properties:
+        schema: {$ref: '#/components/schemas/PageSchema'}
+        langcode: {type: [string, 'null']}
+        doc:
+          type: object
+          properties:
+            kind: {type: string, enum: [page, block]}
+            id: {type: [string, integer, 'null']}
+    WriteMeta:
+      type: object
+      properties:
+        token: {type: string, description: Editor-lock fencing token (page writes).}
+        studio: {type: string, description: Co-author studio key.}
+        agent: {type: string, description: "Co-author agent id (accepted; the console never sends it)."}
+        thread: {type: string}
+        origin:
+          type: object
+          description: Who staged which field path since the baseline.
+          properties:
+            agent: {type: array, items: {type: string}}
+            user: {type: array, items: {type: string}}
+    PageSaveRequest:
+      allOf:
+        - {$ref: '#/components/schemas/WriteMeta'}
+        - type: object
+          required: [schema]
+          properties:
+            schema: {$ref: '#/components/schemas/WritableSchema'}
+            node_id: {$ref: '#/components/schemas/EntityIdRef'}
+            langcode: {type: string}
+            base_vid: {type: integer, minimum: 1, maximum: 2147483647, description: "Revision the edit started from (int4; larger = 400)."}
+    PagePublishRequest:
+      allOf:
+        - {$ref: '#/components/schemas/WriteMeta'}
+        - type: object
+          required: [node_id]
+          properties:
+            node_id: {$ref: '#/components/schemas/EntityIdRef'}
+            schema: {$ref: '#/components/schemas/WritableSchema'}
+            langcode: {type: string}
+            base_vid: {type: integer, minimum: 1, maximum: 2147483647}
+    TransitionRequest:
+      type: object
+      required: [node_id]
+      properties:
+        node_id: {$ref: '#/components/schemas/EntityIdRef'}
+        base_vid: {type: integer, minimum: 1, maximum: 2147483647}
+        langcode: {type: string}
+        studio: {type: string}
+    LayoutModeResult:
+      type: object
+      required: [node_id, langcode, layout_mode]
+      properties:
+        node_id: {type: string}
+        langcode: {type: string}
+        layout_mode: {type: [string, 'null'], enum: [symmetric, asymmetric, null]}
+    ManifestProp:
+      type: object
+      required: [name, meaning]
+      properties:
+        name: {type: string}
+        meaning: {type: string}
+        image: {const: true}
+        link: {const: true}
+        embed: {const: true}
+        block: {const: true}
+        multiline: {const: true}
+        boolean: {const: true}
+        panels: {const: true}
+        enum: {type: array, items: {type: string}}
+        shape: {type: string}
+    ManifestEntry:
+      type: object
+      required: [component, use, props]
+      properties:
+        component: {type: string}
+        use: {type: string}
+        props:
+          type: array
+          items: {$ref: '#/components/schemas/ManifestProp'}
+        icon: {type: string}
+        tier: {type: string}
+        provider: {type: string}
+        retired: {const: true}
+    TranslationContext:
+      type: object
+      required: [languages, multilingual, allow_divergence]
+      properties:
+        languages:
+          type: array
+          items:
+            type: object
+            required: [id, label, default]
+            properties:
+              id: {type: string}
+              label: {type: string}
+              default: {type: boolean}
+        multilingual: {type: boolean}
+        allow_divergence: {type: boolean}
+    PageManifest:
+      type: object
+      required: [kind, kinds, sections, layout, reference, retired, tones, variants, prop_vocab, translation]
+      properties:
+        kind: {type: string}
+        kinds: {type: [object, array]}
+        sections: {type: array, items: {$ref: '#/components/schemas/ManifestEntry'}}
+        layout: {type: array, items: {$ref: '#/components/schemas/ManifestEntry'}}
+        reference: {type: array, items: {$ref: '#/components/schemas/ManifestEntry'}}
+        retired: {type: array, items: {$ref: '#/components/schemas/ManifestEntry'}}
+        discovered_variants: {type: [object, array]}
+        tones: {type: [object, array]}
+        hero_variants: {type: array}
+        variants: {type: [object, array]}
+        prop_vocab: {type: [object, array]}
+        image_props: {type: array, items: {type: string}}
+        link_props: {type: array, items: {type: string}}
+        accordion_blocks: {type: array, items: {type: string}}
+        translation: {$ref: '#/components/schemas/TranslationContext'}
+    PageListItem:
+      type: object
+      required: [id, title, changed, url]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        changed: {type: integer}
+        url: {type: string}
+    PageListLegacy:
+      type: object
+      required: [pages]
+      properties:
+        pages: {type: array, items: {$ref: '#/components/schemas/PageListItem'}}
+    PageDirectory:
+      type: object
+      required: [pages, total, offset, limit]
+      properties:
+        pages:
+          type: array
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/PageListItem'}
+              - type: object
+                required: [sections, state, state_label, has_pending_draft]
+                properties:
+                  sections: {type: integer}
+                  state: {type: string}
+                  state_label: {type: string}
+                  has_pending_draft: {type: boolean}
+        total: {type: integer}
+        offset: {type: integer}
+        limit: {type: integer}
+    LockHolder:
+      type: object
+      required: [uid, name, studio, acquired_at, mine]
+      properties:
+        uid: {type: integer}
+        name: {type: string}
+        studio: {type: string}
+        acquired_at: {type: integer}
+        mine: {type: boolean}
+    LockHolderOrNull:
+      oneOf:
+        - {$ref: '#/components/schemas/LockHolder'}
+        - {type: 'null'}
+    LockAcquireRequest:
+      type: object
+      required: [node_id]
+      properties:
+        node_id: {$ref: '#/components/schemas/EntityIdRef'}
+        langcode: {type: string, pattern: '^[A-Za-z0-9-]{0,12}$', description: 'Empty = source. Anything else outside the pattern = 400.'}
+        studio: {type: string, pattern: '^[a-z0-9_]{0,32}$', default: content, description: Empty = content. Outside the pattern = 400.}
+        token: {type: string, description: A token this session already holds (handover).}
+        force: {type: boolean, description: Explicit take-over.}
+    LockAcquireResult:
+      type: object
+      required: [status, token, holder]
+      properties:
+        status: {type: string, enum: [acquired, held_self, held_other]}
+        token: {type: [string, 'null']}
+        holder: {$ref: '#/components/schemas/LockHolderOrNull'}
+    LockReleaseRequest:
+      type: object
+      required: [node_id]
+      properties:
+        node_id: {$ref: '#/components/schemas/EntityIdRef'}
+        langcode: {type: string}
+        token: {type: string}
+        force: {type: boolean}
+
+    # ── media ──
+    ReferenceDescriptor:
+      type: object
+      required: [token, type, label, description, thumb, status, edit_url, meta]
+      properties:
+        token: {type: string}
+        type: {type: string}
+        label: {type: string}
+        description: {type: string}
+        thumb: {type: [string, 'null']}
+        status: {type: [string, 'null'], enum: [published, unpublished, null]}
+        edit_url: {type: [string, 'null']}
+        meta: {type: [object, array]}
+    MediaRow:
+      type: object
+      required: [id, token, name, thumb, alt]
+      properties:
+        id: {type: string}
+        token: {type: string}
+        name: {type: string}
+        thumb: {type: string}
+        alt: {type: string}
+    MediaDetail:
+      allOf:
+        - {$ref: '#/components/schemas/MediaRow'}
+        - type: object
+          required: [preview, mime, width, height, status]
+          properties:
+            preview: {type: string}
+            mime: {type: string}
+            width: {type: integer}
+            height: {type: integer}
+            status: {type: string, enum: [published, unpublished]}
+
+    # ── brand ──
+    BrandStage:
+      type: string
+      enum: [ideating, guided, polish]
+    BrandStatus:
+      type: object
+      required: [stage, locked]
+      properties:
+        stage: {$ref: '#/components/schemas/BrandStage'}
+        locked: {type: boolean}
+    BrandToken:
+      type: object
+      required: [name, css_var, type, tier, category, label, default, current]
+      properties:
+        name: {type: string}
+        css_var: {type: string}
+        type: {type: string}
+        tier: {type: string}
+        category: {type: string}
+        component: {type: [string, 'null']}
+        internal: {type: boolean}
+        advanced: {type: boolean}
+        raw_color: {type: boolean}
+        'on': {type: [string, 'null']}
+        label: {type: string}
+        description: {type: string}
+        enum: {type: [array, 'null']}
+        enum_labels: {type: [array, 'null']}
+        default: {type: string}
+        current: {type: string}
+    BrandManifest:
+      type: object
+      required: [tokens, palette, referable, font_pairings, presets, fonts, contrast, accent_contrast, status]
+      properties:
+        tokens: {type: array, items: {$ref: '#/components/schemas/BrandToken'}}
+        palette: {type: [array, object]}
+        referable: {type: [object, array]}
+        font_pairings: {type: array}
+        presets: {type: [array, object]}
+        fonts: {type: array}
+        contrast: {type: [array, object]}
+        accent_contrast: {type: [array, object]}
+        status: {$ref: '#/components/schemas/BrandStatus'}
+    BrandSaveRequest:
+      type: object
+      required: [tokens]
+      properties:
+        tokens:
+          type: object
+          minProperties: 1
+          description: Token name → value. Names outside the live token registry or invalid values are rejected; none valid = 422.
+          additionalProperties: {type: string}
+        fonts: {type: array, items: {type: string}}
+    BrandSaveResult:
+      type: object
+      required: [applied, rejected, tokens, contrast_warnings, accent_warnings]
+      properties:
+        applied: {}
+        rejected: {type: array, items: {type: string}}
+        tokens: {type: [object, array]}
+        contrast_warnings: {type: array}
+        accent_warnings: {type: array}
+    ChromeIdentity:
+      type: object
+      properties:
+        guidelines:
+          type: object
+          properties:
+            name: {type: string}
+            tagline: {type: string}
+            description: {type: string}
+            tone: {type: string}
+            imagery_style: {type: string}
+            imagery_avoid: {type: string}
+        footer_note: {type: string}
+        logo: {type: string, description: '`media:<id>` or empty.'}
+        favicon: {type: string}
+        site:
+          type: object
+          properties:
+            mail: {type: string}
+            front: {type: string}
+            page_403: {type: string}
+            page_404: {type: string}
+    ChromeManifest:
+      type: object
+      required: [chrome, registry, identity, privacy, menus]
+      properties:
+        chrome: {type: [object, array]}
+        registry: {type: [object, array]}
+        identity: {$ref: '#/components/schemas/ChromeIdentity'}
+        privacy:
+          type: object
+          properties:
+            font_delivery: {type: string}
+            options: {type: array, items: {type: string}}
+            banner_active: {type: boolean}
+        menus:
+          type: object
+          properties:
+            main: {type: array}
+            footer: {type: array}
+    ChromeSaveRequest:
+      type: object
+      properties:
+        identity: {$ref: '#/components/schemas/ChromeIdentity'}
+        chrome:
+          type: object
+          properties:
+            header: {type: object}
+            footer: {type: object}
+        menus:
+          type: object
+          properties:
+            main: {type: array}
+            footer: {type: array}
+        privacy:
+          type: object
+          properties:
+            font_delivery: {type: string}
+    ChromeSaveResult:
+      type: object
+      required: [applied, chrome, identity, privacy, menus]
+      properties:
+        applied: {type: array, items: {type: string}}
+        chrome: {type: [object, array]}
+        identity: {$ref: '#/components/schemas/ChromeIdentity'}
+        privacy: {type: object}
+        menus: {type: object}

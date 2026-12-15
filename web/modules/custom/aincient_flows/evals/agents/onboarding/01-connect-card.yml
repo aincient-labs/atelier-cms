@@ -1,0 +1,9 @@
+# Smoke: the wizard flow is deterministic (no model call): any first message
+# renders the connect-AI card. It saves nothing; provider keys and role
+# bindings are untouched because only the card's own save route writes them.
+name: connect-card
+workflow: aincient_onboarding
+turns:
+  - ask: 'Hello, I want to get started.'
+expect:
+  tools: [onboarding]

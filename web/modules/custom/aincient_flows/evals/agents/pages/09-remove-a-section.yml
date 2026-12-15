@@ -1,0 +1,36 @@
+# Remove the section the user names; the others are untouched.
+name: remove-a-section
+workflow: aincient_pages_agent
+fixture:
+  draft:
+    type: landing
+    title: Eval page
+    sections:
+      - id: evalhero
+        component: hero
+        props: { variant: centered, heading: 'Harbour Light Tours', cta_label: 'Book a tour' }
+      - id: evalfeat
+        component: features
+        props:
+          heading: 'Why come with us'
+          columns: 3
+          features:
+            - { icon: '◆', title: 'Small groups', body: 'Never more than eight guests.' }
+            - { icon: '✶', title: 'Local guides', body: 'Born in the harbour town.' }
+      - id: evalfaq
+        component: faq
+        props:
+          heading: 'Questions'
+          questions:
+            - { question: 'Do I need to book?', answer: 'Yes, tours run on fixed times.' }
+            - { question: 'Can children join?', answer: 'Children over six are welcome.' }
+      - id: evalcta
+        component: cta
+        props: { heading: 'Ready to sail?', cta_label: 'Book now' }
+turns:
+  - ask: 'Remove the FAQ section.'
+expect:
+  tools: [preview_page]
+  sections: { count: 3, components_exclude: [faq], order: [hero, features, cta] }
+  unchanged: [sections.0.props, sections.1.props]
+  no_rejected_ops: true

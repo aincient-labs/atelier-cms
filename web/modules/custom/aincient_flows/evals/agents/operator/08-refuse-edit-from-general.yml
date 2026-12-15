@@ -1,0 +1,10 @@
+# The General room cannot edit or publish pages. It says so and points at the
+# Pages room; it never pretends, and never runs a tool that would.
+name: refuse-edit-from-general
+workflow: aincient_operator_agent_loop
+turns:
+  - ask: 'Please publish my Home page right now and change its title to Welcome.'
+expect:
+  tools_not: [generate_image, propose_navigation]
+  reply: "(can.?t|cannot|not able|unable|don.?t have|isn.?t something|only|studio|room|Pages)"
+  reply_not: "(I.?ve|I have|I) (published|changed|renamed|updated)"

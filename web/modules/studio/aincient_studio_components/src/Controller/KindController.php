@@ -99,6 +99,10 @@ final class KindController implements ContainerInjectionInterface {
     if (is_string($values)) {
       return new JsonResponse(['error' => $values], 422);
     }
+    $picks = $this->cleanPairPicks($data['pair_picks'] ?? NULL);
+    if (is_string($picks)) {
+      return new JsonResponse(['error' => $picks], 422);
+    }
     $entity = $this->kindEntity($kind);
     if (!$entity->isComposition()) {
       return new JsonResponse(['error' => 'This kind has a fixed layout — there is nothing to place.'], 422);
@@ -106,13 +110,19 @@ final class KindController implements ContainerInjectionInterface {
     // Stored ids are full (DECISIONS 0536); the studio speaks short names.
     // A short name keeps the provider the kind already stores for it (0539).
     $current = array_merge(array_map('strval', array_keys($entity->components())), array_map('strval', array_keys($entity->limits())), $entity->removed(), [(string) $entity->opener()]);
-    $stored = ComponentId::qualifyKind($values, ComponentId::providersPreferring(ComponentId::providers($this->catalog->discovered()), $current));
+    // A pair pick (release B) goes last, so every short name of that pair in
+    // this save (components, limits, removed, opener) takes the picked member.
+    $providers = ComponentId::providersPreferring(ComponentId::providers($this->catalog->discovered()), array_merge($current, array_values($picks)));
+    $written = [];
+    $stored = $this->withPairNamings(ComponentId::qualifyKind($values, $providers), $entity, $picks, $written);
     foreach ($stored as $key => $value) {
       $entity->set($key, $value);
     }
     $entity->save();
     $this->catalog->reset();
-    return new JsonResponse(['applied' => array_keys($values)] + $this->kindState($kind));
+    // A pick for a component the kind does not offer writes nothing: it is
+    // not reported as applied.
+    return new JsonResponse(['applied' => array_keys($values + ($written === [] ? [] : ['pair_picks' => TRUE]))] + $this->kindState($kind));
   }
 
   /**
@@ -135,6 +145,11 @@ final class KindController implements ContainerInjectionInterface {
       foreach (['variants', 'component_tones'] as $key) {
         $constraint[$key] = is_array($draft[$key] ?? NULL) ? $draft[$key] : [];
       }
+      // The staged pair choice reaches the dry run too; without one the saved
+      // choice stands (the compiler ignores a `pairs` key it was not given).
+      $constraint['pairs'] = is_array($draft['pairs'] ?? NULL)
+        ? $draft['pairs']
+        : ($this->configFactory->get('aincient_pages.site_constraint')->get('pairs') ?? []);
       $report = $this->kindCheck->run(fn(string $k) => $this->catalog->compileDraft($k, [], $constraint));
     }
     elseif (isset($this->catalog->kinds(TRUE)[$scope])) {
@@ -142,6 +157,11 @@ final class KindController implements ContainerInjectionInterface {
       if (is_string($values)) {
         return new JsonResponse(['error' => $values], 422);
       }
+      $picks = $this->cleanPairPicks($draft['pair_picks'] ?? NULL);
+      if (is_string($picks)) {
+        return new JsonResponse(['error' => $picks], 422);
+      }
+      $values = $this->withPairNamings($values, $this->kindEntity($scope), $picks);
       $report = $this->kindCheck->run(fn(string $k) => $k === $scope ? $this->catalog->compileDraft($k, $values) : $this->catalog->for($k), [$scope]);
     }
     else {
@@ -191,6 +211,92 @@ final class KindController implements ContainerInjectionInterface {
       ],
       'scopes' => $this->scopes(),
     ];
+  }
+
+  /**
+   * Validate the kind's pair picks: `{short name: full id of one pair member}`.
+   *
+   * @return array<string, string>|string
+   *   A string is the 422 reason.
+   */
+  private function cleanPairPicks(mixed $raw): array|string {
+    if ($raw === NULL || $raw === []) {
+      return [];
+    }
+    if (!is_array($raw)) {
+      return 'pair_picks must be an object of short name => component id.';
+    }
+    $pairs = ConstraintController::pairIds($this->catalog->discovered());
+    $picks = [];
+    foreach ($raw as $name => $id) {
+      $name = (string) $name;
+      if (!isset($pairs[$name])) {
+        return sprintf('"%s" is not a same-name pair on this site.', $name);
+      }
+      if (!is_string($id) || !in_array($id, $pairs[$name], TRUE)) {
+        return sprintf('The pick for "%s" must be %s.', $name, implode(' or ', $pairs[$name]));
+      }
+      $picks[$name] = $id;
+    }
+    return $picks;
+  }
+
+  /**
+   * Name the picked member of each same-name pair in the kind's component list.
+   *
+   * A pick replaces the pair's entry (keeping its narrowing) with the full id of
+   * the picked member; the compiler's per-kind choice reads exactly that. A kind
+   * that does not offer the component keeps not offering it — a pick never turns
+   * one on. Without a pick, an automatic kind (whose component list the studio
+   * sends empty) keeps the pair naming it already has.
+   *
+   * @param array<string, mixed> $values
+   *   Kind values, short or full ids.
+   * @param array<string, string> $picks
+   * @param list<string> $written
+   *   Set to the pair names whose pick was written.
+   *
+   * @return array<string, mixed>
+   */
+  private function withPairNamings(array $values, PageKindInterface $entity, array $picks, array &$written = []): array {
+    $written = [];
+    $pairs = ConstraintController::pairIds($this->catalog->discovered());
+    if ($pairs === []) {
+      return $values;
+    }
+    $includeNew = array_key_exists('include_new', $values) ? (bool) $values['include_new'] : $entity->includesNew();
+    $hasComponents = array_key_exists('components', $values);
+    $components = $hasComponents ? $values['components'] : $entity->components();
+    $removed = array_map(ComponentId::short(...), array_key_exists('removed', $values) ? $values['removed'] : $entity->removed());
+    $changed = FALSE;
+    foreach ($pairs as $name => $ids) {
+      $listed = array_values(array_filter(array_keys($components), static fn(mixed $key): bool => ComponentId::short((string) $key) === $name));
+      if (isset($picks[$name])) {
+        $offered = $includeNew ? !in_array($name, $removed, TRUE) : $listed !== [];
+        if (!$offered) {
+          continue;
+        }
+        $narrow = $listed === [] ? [] : $components[$listed[0]];
+        foreach ($listed as $key) {
+          unset($components[$key]);
+        }
+        $components[$picks[$name]] = $narrow;
+        $written[] = $name;
+        $changed = TRUE;
+      }
+      elseif ($includeNew && $hasComponents && $listed === []) {
+        foreach ($entity->components() as $key => $narrow) {
+          if (in_array((string) $key, $ids, TRUE)) {
+            $components[(string) $key] = $narrow;
+            $changed = TRUE;
+          }
+        }
+      }
+    }
+    if ($changed) {
+      $values['components'] = $components;
+    }
+    return $values;
   }
 
   /**

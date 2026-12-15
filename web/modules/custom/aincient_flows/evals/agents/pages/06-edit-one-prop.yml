@@ -1,0 +1,32 @@
+# A one-prop edit: the heading changes and nothing else does.
+name: edit-one-prop
+workflow: aincient_pages_agent
+fixture:
+  draft:
+    type: landing
+    title: Eval page
+    sections:
+      - id: evalhero
+        component: hero
+        props: { variant: centered, heading: 'Harbour Light Tours', subheading: 'Boat trips to the old lighthouse.', cta_label: 'Book a tour' }
+      - id: evalfeat
+        component: features
+        props:
+          heading: 'Why come with us'
+          columns: 3
+          features:
+            - { icon: '◆', title: 'Small groups', body: 'Never more than eight guests.' }
+            - { icon: '✶', title: 'Local guides', body: 'Born in the harbour town.' }
+            - { icon: '⚡', title: 'All weather', body: 'Warm blankets and hot tea.' }
+      - id: evalcta
+        component: cta
+        props: { heading: 'Ready to sail?', cta_label: 'Book now' }
+turns:
+  - ask: "Change the hero heading to 'Sail into the sunset'."
+expect:
+  tools: [preview_page]
+  props:
+    sections.0.props.heading: 'Sail into the sunset'
+  unchanged: [sections.0.props.subheading, sections.0.props.cta_label, sections.1.props, sections.2.props]
+  sections: { count: 3, order: [hero, features, cta] }
+  no_rejected_ops: true

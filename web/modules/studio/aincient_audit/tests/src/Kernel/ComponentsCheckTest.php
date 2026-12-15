@@ -116,6 +116,7 @@ final class ComponentsCheckTest extends KernelTestBase {
     $this->assertSame(['components.switch.testimonials'], array_column($findings, 'id'));
     $this->assertSame('1 section uses the older testimonials', $findings[0]['title']);
     $this->assertStringContainsString('holds atelier:testimonials, but its kind now offers atelier_test_pair_pack:testimonials', $findings[0]['detail']);
+    $this->assertStringContainsString('ask the assistant to switch them, or swap every page at once in the Components studio.', $findings[0]['detail']);
   }
 
   /**

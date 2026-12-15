@@ -28,3 +28,30 @@ services:
       - '@entity_type.manager'
       - '@account_switcher'
       - '@aincient_flows.docs_eval_judge'
+
+  # Live-turn evals for the agent workflows (`drush aincient:agent-eval`) and
+  # the adapter smoke (`drush aincient:adapter-smoke`). Outcome-graded; the
+  # runner resolves cross-module services at run time like the others.
+  aincient_flows.agent_eval_seeder:
+    class: Drupal\aincient_flows\Eval\AgentEvalSeeder
+    arguments:
+      - '@entity_type.manager'
+      - '@file_system'
+  aincient_flows.agent_eval_trail:
+    class: Drupal\aincient_flows\Eval\AgentEvalTrail
+    arguments:
+      - '@entity_type.manager'
+  aincient_flows.agent_eval_runner:
+    class: Drupal\aincient_flows\Eval\AgentEvalRunner
+    arguments:
+      - '@entity_type.manager'
+      - '@account_switcher'
+      - '@aincient_flows.agent_eval_seeder'
+      - '@aincient_flows.agent_eval_trail'
+  aincient_flows.adapter_smoke:
+    class: Drupal\aincient_flows\Eval\AdapterSmoke
+    arguments:
+      - '@aincient_core.inference.registry'
+      - '@aincient_core.inference.tool_schema'
+      - '@aincient_core.inference.result_unpacker'
+      - '@aincient_core.usage_recorder'

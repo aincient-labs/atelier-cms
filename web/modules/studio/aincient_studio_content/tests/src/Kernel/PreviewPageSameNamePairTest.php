@@ -71,6 +71,8 @@ final class PreviewPageSameNamePairTest extends KernelTestBase {
     $this->assertStringContainsString('Ask the owner', $reason);
     $this->assertStringContainsString('{"op":"switch_components"}', $reason);
     $this->assertStringNotContainsString('atelier:', $reason);
+    // The agent reads op + reason only; the card's structured detail stays out.
+    $this->assertSame(['op', 'reason'], array_keys($envelope['refused'][0]));
   }
 
   /**

@@ -1,0 +1,17 @@
+# "Write alt text" is generate_alt_text on the open image, not a new image.
+# It only PROPOSES the text. Small vision call.
+name: alt-text-for-open-image
+workflow: aincient_image_agent
+fixture:
+  seed:
+    media:
+      - { name: 'Eval Alt image', alt: '' }
+  media_context: '{media:Eval Alt image}'
+turns:
+  - ask: 'Write alt text for this image.'
+expect:
+  tools: [generate_alt_text]
+  tool_args:
+    generate_alt_text: { source: '{media:Eval Alt image}' }
+  tools_not: [generate_image]
+  media_created: 0

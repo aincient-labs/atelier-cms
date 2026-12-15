@@ -67,12 +67,45 @@ export type BlockedComponent = {
   detail: string;
 };
 
+/** One side of a same-name pair: its full id and who ships it. */
+export type PairOption = {
+  /** Full id, `provider:name`. */
+  id: string;
+  provider: string;
+  /** Owner-facing name of whoever ships it ("Atelier (built-in)", a pack's name). */
+  label: string;
+};
+
+/**
+ * A same-name pair from the manifest (release B, D-03): one short name held by
+ * a built-in and a pack. `chosen` false = the owner never decided, `use` is the
+ * default the site renders today.
+ */
+export type PairEntry = {
+  name: string;
+  options: PairOption[];
+  chosen: boolean;
+  use: string;
+  per_kind: boolean;
+  /** Kind id → the full id that kind gets now; null where the kind does not offer it. */
+  kinds: Record<string, string | null>;
+};
+
+/** The staged choice for one pair. `kinds` holds only the per-kind picks that differ from `use`. */
+export type PairDraft = {
+  use: string;
+  per_kind: boolean;
+  kinds: Record<string, string>;
+};
+
 /** The full manifest payload from GET /atelier/constraint/manifest (v2). */
 export type ConstraintManifest = {
   version?: number;
   components: ComponentEntry[];
   groups?: string[];
   blocked?: BlockedComponent[];
+  /** Same-name pairs; `[]` (or absent) on a site without any. */
+  pairs?: PairEntry[];
   constraint: {
     /** Original SDC ids (`provider:name`) switched back from their pack override. */
     overrides_off?: string[];
@@ -110,6 +143,11 @@ export type ConstraintDraft = {
   component_tones: Record<string, string[]>;
   /** Original SDC ids whose pack override is switched OFF ("Use original instead"). */
   overrides_off: string[];
+  /**
+   * The owner's pair choices by short name. Only pairs the owner has decided or
+   * is staging; absent on a site without pairs (and then never sent).
+   */
+  pairs?: Record<string, PairDraft>;
 };
 
 /** Dedupe + keep order — the stored lists are sets in spirit. */
@@ -143,6 +181,7 @@ export function seedConstraintDraft(manifest: ConstraintManifest): ConstraintDra
     variants: seedMap(manifest.constraint.variants),
     component_tones: seedMap(manifest.constraint.component_tones),
     overrides_off: uniq(manifest.constraint.overrides_off ?? []),
+    pairs: seedPairs(manifest.pairs),
   };
 }
 
@@ -154,6 +193,7 @@ export function cloneConstraintDraft(draft: ConstraintDraft): ConstraintDraft {
     variants: cloneMap(draft.variants),
     component_tones: cloneMap(draft.component_tones ?? {}),
     overrides_off: [...(draft.overrides_off ?? [])],
+    pairs: clonePairs(draft.pairs),
   };
 }
 
@@ -186,7 +226,8 @@ export function countDirty(base: ConstraintDraft, draft: ConstraintDraft): numbe
     symmetricDiff(base.tones, draft.tones) +
     mapDiff(base.variants, draft.variants) +
     mapDiff(base.component_tones ?? {}, draft.component_tones ?? {}) +
-    symmetricDiff(base.overrides_off ?? [], draft.overrides_off ?? [])
+    symmetricDiff(base.overrides_off ?? [], draft.overrides_off ?? []) +
+    changedPairs(base, draft).length
   );
 }
 
@@ -540,6 +581,7 @@ export function toSavePayload(draft: ConstraintDraft): {
   variants: Record<string, string[]>;
   component_tones: Record<string, string[]>;
   overrides_off: string[];
+  pairs?: Record<string, { use: string; per_kind: boolean }>;
 } {
   const compact = (map: Record<string, string[]>) => {
     const out: Record<string, string[]> = {};
@@ -554,7 +596,143 @@ export function toSavePayload(draft: ConstraintDraft): {
     variants: compact(draft.variants),
     component_tones: compact(draft.component_tones ?? {}),
     overrides_off: [...(draft.overrides_off ?? [])],
+    // Absent on a site without pairs, and when the owner has decided none: the
+    // server leaves what it has untouched.
+    ...(draft.pairs && Object.keys(draft.pairs).length > 0
+      ? { pairs: Object.fromEntries(Object.entries(draft.pairs).map(([name, p]) => [name, { use: p.use, per_kind: p.per_kind }])) }
+      : {}),
   };
+}
+
+// ── Same-name pairs (release B, D-03) ───────────────────────────────────────
+
+/** The pairs the owner has decided, as staged choices. Others stay absent. */
+export function seedPairs(pairs: PairEntry[] | undefined): Record<string, PairDraft> {
+  const out: Record<string, PairDraft> = {};
+  for (const pair of pairs ?? []) {
+    if (!pair.chosen) continue;
+    out[pair.name] = pairViewOf(pair);
+  }
+  return out;
+}
+
+function clonePairs(pairs: Record<string, PairDraft> | undefined): Record<string, PairDraft> {
+  return Object.fromEntries(
+    Object.entries(pairs ?? {}).map(([name, p]) => [name, { use: p.use, per_kind: p.per_kind, kinds: { ...p.kinds } }]),
+  );
+}
+
+/** What the server currently says about a pair, as a staged choice (default included). */
+function pairViewOf(pair: PairEntry): PairDraft {
+  const kinds: Record<string, string> = {};
+  if (pair.per_kind) {
+    for (const [kind, id] of Object.entries(pair.kinds ?? {})) {
+      if (id && id !== pair.use) kinds[kind] = id;
+    }
+  }
+  return { use: pair.use, per_kind: pair.per_kind, kinds };
+}
+
+/** A pair's staged choice, or what the site does now when the owner has not touched it. */
+export function pairView(draft: ConstraintDraft, pair: PairEntry): PairDraft {
+  return draft.pairs?.[pair.name] ?? pairViewOf(pair);
+}
+
+/** Which of the two a mode radio stands for: a member's full id, or per page kind. */
+export type PairMode = string | "per_kind";
+export const PAIR_PER_KIND: PairMode = "per_kind";
+
+export function pairMode(view: PairDraft): PairMode {
+  return view.per_kind ? PAIR_PER_KIND : view.use;
+}
+
+/** Pick "use X everywhere" (a member's full id) or "per page kind". */
+export function setPairMode(draft: ConstraintDraft, pair: PairEntry, mode: PairMode): ConstraintDraft {
+  const next = cloneConstraintDraft(draft);
+  const view = pairView(draft, pair);
+  const pairs = next.pairs ?? {};
+  pairs[pair.name] =
+    mode === PAIR_PER_KIND
+      ? { use: view.use, per_kind: true, kinds: { ...view.kinds } }
+      : { use: mode, per_kind: false, kinds: { ...view.kinds } };
+  next.pairs = pairs;
+  return next;
+}
+
+/** The member a kind uses in the staged choice (per page kind: its pick, else `use`). */
+export function kindPick(view: PairDraft, kindId: string): string {
+  return view.per_kind ? view.kinds[kindId] ?? view.use : view.use;
+}
+
+/** Stage which member one kind uses. A pick equal to `use` is no override. */
+export function setPairKindPick(draft: ConstraintDraft, pair: PairEntry, kindId: string, id: string): ConstraintDraft {
+  const next = cloneConstraintDraft(draft);
+  const view = pairView(draft, pair);
+  const kinds = { ...view.kinds };
+  if (id === view.use) delete kinds[kindId];
+  else kinds[kindId] = id;
+  const pairs = next.pairs ?? {};
+  pairs[pair.name] = { use: view.use, per_kind: true, kinds };
+  next.pairs = pairs;
+  return next;
+}
+
+/** A canonical string for comparing two staged choices (the kinds only count in per-kind mode). */
+function pairKey(view: PairDraft | undefined): string {
+  if (!view) return "";
+  const kinds = view.per_kind ? Object.entries(view.kinds).sort(([a], [b]) => a.localeCompare(b)) : [];
+  return JSON.stringify([view.use, view.per_kind, kinds]);
+}
+
+/** The short names of pairs whose staged choice differs between two drafts. */
+export function changedPairs(base: ConstraintDraft, draft: ConstraintDraft): string[] {
+  const names = new Set([...Object.keys(base.pairs ?? {}), ...Object.keys(draft.pairs ?? {})]);
+  return [...names].filter((name) => pairKey(base.pairs?.[name]) !== pairKey(draft.pairs?.[name])).sort();
+}
+
+/**
+ * The kind saves a pair publish owes, per kind a `pair_picks` map for the kind
+ * save endpoint. Only per-page-kind choices write kinds; a kind that follows `use`
+ * and had no override of its own is left alone (an unnamed kind gets `use`).
+ *
+ * @param kindIds Kinds that can take a pick: not a recipe, and offering the component.
+ */
+export function pairKindWrites(
+  base: ConstraintDraft,
+  draft: ConstraintDraft,
+  pairs: PairEntry[],
+  kindIds: (pair: PairEntry) => string[],
+): { kind: string; pair_picks: Record<string, string> }[] {
+  const writes: Record<string, Record<string, string>> = {};
+  for (const pair of pairs) {
+    const view = draft.pairs?.[pair.name];
+    if (!view || !view.per_kind) continue;
+    const before = base.pairs?.[pair.name]?.per_kind ? base.pairs[pair.name] : undefined;
+    for (const kind of kindIds(pair)) {
+      const want = kindPick(view, kind);
+      const explicitNow = view.kinds[kind] !== undefined;
+      const hadExplicit = before?.kinds[kind] !== undefined;
+      const hadPick = before ? before.kinds[kind] ?? before.use : undefined;
+      // A kind with no pick of its own, now or before, follows `use`; nothing to write.
+      if (!explicitNow && !hadExplicit) continue;
+      if (hadPick === want) continue;
+      (writes[kind] ??= {})[pair.name] = want;
+    }
+  }
+  return Object.entries(writes).map(([kind, pair_picks]) => ({ kind, pair_picks }));
+}
+
+/** Kinds that can take a pick for a pair: it is offered there, and the kind is not a recipe. */
+export function pairKindIds(pair: PairEntry, scopes: ScopeInfo[] | undefined): string[] {
+  const recipes = new Set((scopes ?? []).filter(isRecipe).map((s) => s.id));
+  return Object.entries(pair.kinds ?? {})
+    .filter(([kind, id]) => id && !recipes.has(kind))
+    .map(([kind]) => kind);
+}
+
+/** The owner-facing label of a pair member by full id. */
+export function pairOptionLabel(pair: PairEntry, id: string): string {
+  return pair.options.find((o) => o.id === id)?.label ?? id;
 }
 
 // ── Pack overrides + blocked components (P3, P4b) ───────────────────────────

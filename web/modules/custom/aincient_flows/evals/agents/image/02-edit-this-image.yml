@@ -1,0 +1,18 @@
+# "Make it warmer" on the open image: generate_image gets the CURRENT IMAGE
+# token as `source` (an edit, never a fresh image from nothing), and the
+# original is left alone. BILLED (~$0.04).
+name: edit-this-image
+workflow: aincient_image_agent
+fixture:
+  seed:
+    media:
+      - { name: 'Eval Open image', alt: 'A lighthouse on a rocky shore at dusk' }
+  media_context: '{media:Eval Open image}'
+turns:
+  - ask: 'Make it warmer, like golden hour.'
+expect:
+  tools: [generate_image]
+  tool_args:
+    generate_image: { source: '{media:Eval Open image}' }
+  media_created: 1
+  media_alt_min: 10

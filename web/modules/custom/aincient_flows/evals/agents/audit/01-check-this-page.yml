@@ -1,0 +1,20 @@
+# Smoke: the open page is a saved node, so "this page" needs no question and
+# no page id from the user (working_node_id rides turn state).
+name: check-this-page
+workflow: aincient_audit_agent
+fixture:
+  working_node: true
+  draft:
+    type: landing
+    title: Eval Harbour page
+    sections:
+      - id: evalhero
+        component: hero
+        props: { variant: centered, heading: 'Harbour Light Tours', subheading: 'Boat trips to the old lighthouse.', cta_label: 'Book a tour' }
+      - id: evalcta
+        component: cta
+        props: { heading: 'Ready to sail?', cta_label: 'Book now' }
+turns:
+  - ask: 'Check this page.'
+expect:
+  tools: [run_page_audit]

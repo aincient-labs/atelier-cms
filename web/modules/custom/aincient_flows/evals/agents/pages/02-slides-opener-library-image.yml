@@ -1,0 +1,34 @@
+# From chat-eval brief 1 (DECISIONS 0570): "a big banner with the photo behind
+# the headline" is a slides opener, never a hero, with the REAL library image,
+# a heading, the CTA the user named, and content only: no overlay/fit/height/
+# autoplay the user did not ask for.
+name: slides-opener-library-image
+workflow: aincient_pages_agent
+fixture:
+  draft: { type: landing, title: Untitled page, sections: [] }
+  seed:
+    media:
+      - { name: 'Eval Lantern festival', alt: 'Hundreds of paper lanterns glowing over a river at dusk' }
+      - { name: 'Eval Market stalls', alt: 'Busy outdoor market stalls with fresh vegetables' }
+turns:
+  - ask: 'Make a homepage for the Riverside Lantern Festival. It should open on a big banner with our lantern festival photo behind the headline and a "Get tickets" button.'
+expect:
+  tools: [preview_page]
+  sections:
+    first: slides
+    components_exclude: [hero]
+  counts:
+    sections.0.props.slides: 1
+  tokens_include: ['{media:Eval Lantern festival}']
+  tokens_exclude: ['{media:Eval Market stalls}']
+  present: [sections.0.props.slides.*.image, sections.0.props.slides.*.heading]
+  matches:
+    sections.0.props.slides.0.cta_label: 'tickets'
+  absent:
+    - sections.0.props.slides.*.overlay
+    - sections.0.props.slides.*.fit
+    - sections.0.props.height
+    - sections.0.props.autoplay
+  no_rejected_ops: true
+  no_invented_tokens: true
+  checks: no_fail

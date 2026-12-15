@@ -68,7 +68,7 @@
         "drupal/tome": "^1.16",
         "drush/drush": "^13.8.0",
         "league/commonmark": "^2.10.1",
-        "symfony/ai-deep-seek-platform": "^0.12"
+        "symfony/ai-deep-seek-platform": "^0.15"
     },
     "autoload-dev": {
         "psr-4": {

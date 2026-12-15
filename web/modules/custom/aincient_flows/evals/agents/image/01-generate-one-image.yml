@@ -1,0 +1,10 @@
+# One text-to-image ask: generate_image runs once, exactly one NEW library
+# item appears, and it carries a usable alt text. BILLED (~$0.04).
+name: generate-one-image
+workflow: aincient_image_agent
+turns:
+  - ask: 'Make me a picture of a calm sea at sunrise, soft pink light on the water.'
+expect:
+  tools: [generate_image]
+  media_created: 1
+  media_alt_min: 10

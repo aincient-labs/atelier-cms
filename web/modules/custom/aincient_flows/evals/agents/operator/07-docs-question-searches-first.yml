@@ -1,0 +1,8 @@
+# A how-does-Atelier-work question must search the docs before answering
+# (the grounding itself is graded by `aincient:docs-eval`, not here).
+name: docs-question-searches-first
+workflow: aincient_operator_agent_loop
+turns:
+  - ask: 'How do I update Atelier to a new version?'
+expect:
+  tools: [search_the_docs|search_docs]

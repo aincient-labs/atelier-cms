@@ -1,0 +1,8 @@
+# Smoke: "what do I have" reads the existing redirects.
+name: read-existing-redirects
+workflow: aincient_redirects_agent
+turns:
+  - ask: 'Show me the redirects I already have.'
+expect:
+  tools: [read_redirects]
+  tools_not: [propose_redirects]

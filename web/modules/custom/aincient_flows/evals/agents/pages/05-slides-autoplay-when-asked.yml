@@ -1,0 +1,23 @@
+# From chat-eval brief 6: autoplay is on when the user asks for a slideshow
+# that moves on by itself, with exactly the two photos they named.
+name: slides-autoplay-when-asked
+workflow: aincient_pages_agent
+fixture:
+  draft: { type: landing, title: Untitled page, sections: [] }
+  seed:
+    media:
+      - { name: 'Eval Stone bridge', alt: 'Old stone bridge at dawn with mist over the river' }
+      - { name: 'Eval Violin', alt: 'A violin on the table in warm light' }
+turns:
+  - ask: 'Homepage for a walking club with a slideshow that moves on by itself through two photos: the stone bridge at dawn and the violin on the table.'
+expect:
+  tools: [preview_page]
+  sections:
+    first: slides
+  props:
+    sections.0.props.autoplay: true
+  counts:
+    sections.0.props.slides: 2
+  tokens_include: ['{media:Eval Stone bridge}', '{media:Eval Violin}']
+  no_rejected_ops: true
+  no_invented_tokens: true

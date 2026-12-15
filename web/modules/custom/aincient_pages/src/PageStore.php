@@ -734,11 +734,13 @@ final class PageStore {
    *                     component?}                   converts the section IN PLACE, same id.
    *   - remove_section {id|index}                    drop a section
    *   - reorder        {order: [id|int,…]}           permutation of all slots
-   *   - switch_components {}                         0539: convert every section
+   *   - switch_components {name?}                    0539: convert every section
    *                                                   holding the older one of a
    *                                                   same-name pair, in place.
    *                                                   add/update_section are
-   *                                                   refused until it ran.
+   *                                                   refused until it ran. name
+   *                                                   = only that short name
+   *                                                   (swap-all, D-07).
    *
    * The section ops target the landing section list; set_content targets the blog
    * body. The two regimes never mix: an op belonging to the other regime is
@@ -801,6 +803,9 @@ final class PageStore {
 
     $rejected = [];
     foreach ($ops as $i => $op) {
+      // Structured detail for the owner-facing card, set only by the
+      // switch-first refusal below (the agent-facing reason text is unchanged).
+      $detail = [];
       // Per op: a set_meta {type} earlier in this batch (an unborn draft) may
       // have changed the kind, and with it what a short name means (0539).
       $components = $this->components((string) $work['type']);
@@ -813,11 +818,15 @@ final class PageStore {
         // the older one of a same-name pair, nothing may place or change a
         // component until the owner has agreed to switch them all.
         if (in_array($type, ['add_section', 'update_section'], TRUE) && ($outdated = $components->outdated($work['sections'])) !== []) {
+          $detail = ['code' => 'switch_first', 'pairs' => $this->switchFirstPairs($outdated, $work['sections'])];
           throw new \InvalidArgumentException($this->switchFirst($outdated, $work['sections']));
         }
         switch ($type) {
           case 'switch_components':
-            $work['sections'] = $this->switchComponents($components, $work['sections']);
+            // `name` (optional) narrows the switch to one short name — the
+            // Components studio's swap-all switches one pair at a time (D-07).
+            $only = is_string($op['name'] ?? NULL) && $op['name'] !== '' ? $op['name'] : NULL;
+            $work['sections'] = $this->switchComponents($components, $work['sections'], $only);
             break;
 
           case 'set_meta':
@@ -1046,7 +1055,7 @@ final class PageStore {
         }
       }
       catch (\InvalidArgumentException $e) {
-        $rejected[] = ['op' => $type !== '' ? $type : (string) $i, 'reason' => $e->getMessage()];
+        $rejected[] = ['op' => $type !== '' ? $type : (string) $i, 'reason' => $e->getMessage()] + $detail;
       }
     }
 
@@ -1073,6 +1082,27 @@ final class PageStore {
       'this page still uses an older version of %s, and the site now offers a newer one under the same name. A page can use only one of them, so nothing can be added or changed until they are switched. Ask the owner whether to switch them; if they agree, send {"op":"switch_components"} first (it converts every such section in place and keeps its id), then your edit. Do not remove and re-add sections instead.',
       implode(', ', $parts),
     );
+  }
+
+  /**
+   * The same facts {@see switchFirst()} words for the agent, as data for the
+   * owner-facing card: per short name, how many sections and what the switch
+   * drops.
+   *
+   * @param list<array{id: string, from: string, to: string, name: string}> $outdated
+   *
+   * @return list<array{name: string, count: int, drops: string[]}>
+   */
+  private function switchFirstPairs(array $outdated, array $sections): array {
+    $byName = [];
+    foreach ($outdated as $row) {
+      $byName[$row['name']][] = $row;
+    }
+    $pairs = [];
+    foreach ($byName as $name => $rows) {
+      $pairs[] = ['name' => (string) $name, 'count' => count($rows), 'drops' => $this->switchDrops($rows, $sections)];
+    }
+    return $pairs;
   }
 
   /**
@@ -1103,8 +1133,12 @@ final class PageStore {
    * its name, in place: same id, same position, props carried over and
    * clamped to the new component by validate() (0539).
    */
-  private function switchComponents(PageComponents $components, array $sections): array {
-    $ids = array_column($components->outdated($sections), 'to', 'id');
+  private function switchComponents(PageComponents $components, array $sections, ?string $only = NULL): array {
+    $outdated = $components->outdated($sections);
+    if ($only !== NULL) {
+      $outdated = array_filter($outdated, static fn(array $row): bool => $row['name'] === $only);
+    }
+    $ids = array_column($outdated, 'to', 'id');
     if ($ids === []) {
       throw new \InvalidArgumentException('nothing to switch — every section already uses the component this page offers under its name.');
     }
@@ -1119,6 +1153,211 @@ final class PageStore {
     }
     unset($section);
     return $sections;
+  }
+
+  /**
+   * What swap-all would do to one schema (D-07 preview): each section holding
+   * the other member of the pair named $name, with the props the switch drops
+   * (as {@see switchFirst()} names them to the agent), plus the switched
+   * schema clamped exactly as the save will clamp it — NULL when the schema
+   * holds nothing to switch. Pure: nothing is written.
+   *
+   * @return array{sections: list<array{id: string, from: string, to: string, name: string, dropped: list<string>}>, schema: ?array}
+   */
+  public function switchPlan(array $schema, string $name): array {
+    $sections = is_array($schema['sections'] ?? NULL) ? $schema['sections'] : [];
+    $rows = array_values(array_filter(
+      $this->components($this->clampKind($schema['type'] ?? ''))->outdated($sections),
+      static fn(array $row): bool => $row['name'] === $name,
+    ));
+    if ($rows === []) {
+      return ['sections' => [], 'schema' => NULL];
+    }
+    $plan = [];
+    foreach ($rows as $row) {
+      $plan[] = $row + ['dropped' => $this->switchDrops([$row], $sections)];
+    }
+    $result = $this->applyOps($schema, [['op' => 'switch_components', 'name' => $name]], TRUE);
+    return ['sections' => $plan, 'schema' => $result['rejected'] === [] ? $result['schema'] : NULL];
+  }
+
+  /**
+   * Swap-all's write for ONE page (D-07, plan B S3): the in-chat switch —
+   * `switch_components` narrowed to $name — applied to the page's editable
+   * head and saved through {@see writeSchema()} as ONE new revision that
+   * keeps the head's moderation state (a draft stays a draft; a published
+   * head gets a published revision). Slot ids are kept; props are clamped to
+   * the new component as the in-chat switch clamps them.
+   *
+   * Translations: the structure is shared, so every symmetric translation
+   * follows; each translation's content is re-clamped in the SAME revision
+   * when that is safe — the new revision becomes the default and the
+   * translation has no pending draft of its own. Otherwise the translation is
+   * left as it is (its next save clamps it) and named in `left`. A
+   * translation that owns its layout (asymmetric) is switched like the source,
+   * on its own plan — the page switches when ANY structure it owns holds
+   * something to switch. A structure the save would re-write that holds an
+   * `unresolved:` section refuses the whole page (the save would drop it).
+   *
+   * @param string $id
+   *   The node id.
+   * @param int $baseVid
+   *   The source head the caller previewed — a stale one is a conflict.
+   * @param string $name
+   *   The pair's short name.
+   * @param string $log
+   *   The revision log message.
+   * @param \Closure|null $beforeSave
+   *   Called right before the save; throw to refuse (nothing is written).
+   *
+   * @return array{vid: int, state: string, sections: int, pending_draft: bool, translations: list<string>, left: list<string>}
+   *   `translations` = languages whose content this revision converted.
+   *
+   * @throws \Drupal\aincient_pages\Exception\RevisionConflictException
+   *   When $baseVid is no longer the source head.
+   * @throws \InvalidArgumentException
+   *   When the page is gone, holds nothing of $name to switch, or a structure
+   *   the save would re-write holds an `unresolved:` section.
+   */
+  public function switchPage(string $id, int $baseVid, string $name, string $log, ?\Closure $beforeSave = NULL): array {
+    $this->moderation->assertHead($id, $baseVid);
+    $head = $this->loadHead($id);
+    if (!$head instanceof NodeInterface) {
+      throw new \InvalidArgumentException('not a page');
+    }
+    $head = $head->getUntranslated();
+    $moderated = $this->moderation->isModerated($head);
+    $state = $moderated ? $this->moderation->state($head) : '';
+    $isolated = $this->moderation->isolatesTranslations($head);
+    // The same check the preview reads (ComponentSwap::details()): a source
+    // head older than the default (another language saved since) is no draft.
+    $pending = $moderated && $this->moderation->hasPendingDraft($head);
+    $becomesDefault = !$moderated || $this->moderation->becomesDefault($head, $state);
+    $defaultVid = $isolated ? (int) $this->storage()->load($id)?->getRevisionId() : 0;
+
+    $revision = $this->moderation->createRevision($head);
+    $source = $revision->getUntranslated();
+    $plan = $this->switchPlan($this->resolve($source), $name);
+    // Which translations this revision may convert (decided before the
+    // source write changes what they inherit).
+    $convertible = [];
+    foreach (array_keys($revision->getTranslationLanguages(FALSE)) as $langcode) {
+      $convertible[$langcode] = !$isolated
+        || ($becomesDefault && (int) $this->moderation->latestVid($id, 'node', $langcode) <= $defaultVid);
+    }
+    // A translation that owns its layout switches on its own plan — even when
+    // the source holds nothing to switch (S3.1).
+    $own = [];
+    foreach ($convertible as $langcode => $ok) {
+      $translation = $revision->getTranslation($langcode);
+      if ($ok && $this->ownsStructure($translation)) {
+        $ownPlan = $this->switchPlan($this->resolve($translation), $name);
+        if ($ownPlan['schema'] !== NULL) {
+          $own[$langcode] = $ownPlan;
+        }
+      }
+    }
+    if ($plan['schema'] === NULL && $own === []) {
+      throw new \InvalidArgumentException(sprintf('nothing to switch — the page holds no older "%s".', $name));
+    }
+    // Any save drops a section whose component is not installed (validate()
+    // keeps discovered components only): refuse before writing anything, so
+    // no caller can lose one (S3.11). A symmetric translation inherits the
+    // source structure, checked with the source.
+    $resaved = $plan['schema'] !== NULL ? [$source] : [];
+    foreach (array_keys($own) as $langcode) {
+      $resaved[] = $revision->getTranslation($langcode);
+    }
+    foreach ($resaved as $entity) {
+      $unresolved = $this->unresolvedSection($entity);
+      if ($unresolved !== NULL) {
+        throw new \InvalidArgumentException(sprintf('the %s layout holds a section of "%s", which is no longer installed; saving would drop it.', $entity->language()->getId(), $unresolved));
+      }
+    }
+    if ($plan['schema'] !== NULL) {
+      $this->writeSchema($source, $plan['schema']);
+    }
+
+    $converted = [];
+    $left = [];
+    foreach ($convertible as $langcode => $ok) {
+      if (!$ok) {
+        $left[] = $langcode;
+        continue;
+      }
+      $translation = $revision->getTranslation($langcode);
+      $before = [(string) $translation->get('field_page_content')->value, $translation->hasField('field_page_structure') ? (string) $translation->get('field_page_structure')->value : ''];
+      if ($this->ownsStructure($translation)) {
+        if (!isset($own[$langcode])) {
+          continue;
+        }
+        $this->writeSchema($translation, $own[$langcode]['schema']);
+      }
+      elseif ($plan['schema'] !== NULL) {
+        // The shared structure now holds the new component: re-clamping this
+        // language's content against it is the conversion.
+        $this->writeSchema($translation, $this->resolve($translation));
+      }
+      $after = [(string) $translation->get('field_page_content')->value, $translation->hasField('field_page_structure') ? (string) $translation->get('field_page_structure')->value : ''];
+      if ($after !== $before) {
+        $converted[] = $langcode;
+      }
+    }
+    if ($isolated) {
+      $source->setRevisionTranslationAffected(TRUE);
+      foreach (array_keys($convertible) as $langcode) {
+        $revision->getTranslation($langcode)->setRevisionTranslationAffected(in_array($langcode, $converted, TRUE));
+      }
+    }
+    if ($moderated) {
+      $source->set('moderation_state', $state);
+    }
+    if ($source instanceof NodeInterface) {
+      $source->setRevisionUserId((int) $this->currentUser->id());
+      $source->setRevisionLogMessage($log);
+    }
+    // A swap is the owner's studio action, not a chat or studio co-authored edit.
+    $this->stampCoauthors($source, NULL);
+    // The caller's last check before the write (swap-all re-reads the edit
+    // lock here); it throws to refuse, and nothing is saved.
+    if ($beforeSave !== NULL) {
+      $beforeSave();
+    }
+    $source->save();
+    if ($becomesDefault) {
+      $this->syncAllTranslationAliases($source);
+    }
+    $switched = array_column($plan['sections'], 'id');
+    foreach ($own as $ownPlan) {
+      $switched = array_merge($switched, array_column($ownPlan['sections'], 'id'));
+    }
+    return [
+      'vid' => (int) $source->getRevisionId(),
+      'state' => $state,
+      'sections' => count(array_unique($switched)),
+      'pending_draft' => $pending,
+      'translations' => $converted,
+      'left' => $left,
+    ];
+  }
+
+  /**
+   * The short name of the first `unresolved:` section (a component no longer
+   * installed) in the structure THIS translation owns, or NULL — also NULL for
+   * a translation that inherits the source's structure (check the source).
+   */
+  public function unresolvedSection(ContentEntityInterface $node): ?string {
+    if (!$node->hasField('field_page_structure') || !$this->ownsStructure($node)) {
+      return NULL;
+    }
+    $structure = json_decode((string) $node->get('field_page_structure')->value, TRUE);
+    foreach (is_array($structure['slots'] ?? NULL) ? $structure['slots'] : [] as $slot) {
+      $component = is_array($slot) ? (string) ($slot['component'] ?? '') : '';
+      if (str_starts_with($component, ComponentId::UNRESOLVED . ':')) {
+        return ComponentId::short($component);
+      }
+    }
+    return NULL;
   }
 
   /**
