@@ -65,8 +65,8 @@
                   {% if slide.body %}<p class="mt-5 text-lg sm:text-xl">{{ slide.body|inline_md }}</p>{% endif %}
                   {% if slide.cta_label or slide.secondary_label %}
                     <div class="mt-8 flex flex-wrap gap-3">
-                      {% if slide.cta_label %}<a href="{{ slide.cta_url|default('#') }}" class="{{ btn_primary }}">{{ slide.cta_label }}</a>{% endif %}
-                      {% if slide.secondary_label %}<a href="{{ slide.secondary_url|default('#') }}" class="{{ btn_ghost }}">{{ slide.secondary_label }}</a>{% endif %}
+                      {% if slide.cta_label %}<{{ slide.cta_url ? 'a' : 'span' }}{% if slide.cta_url %} href="{{ slide.cta_url }}"{% endif %} class="{{ btn_primary }}">{{ slide.cta_label }}</{{ slide.cta_url ? 'a' : 'span' }}>{% endif %}
+                      {% if slide.secondary_label %}<{{ slide.secondary_url ? 'a' : 'span' }}{% if slide.secondary_url %} href="{{ slide.secondary_url }}"{% endif %} class="{{ btn_ghost }}">{{ slide.secondary_label }}</{{ slide.secondary_url ? 'a' : 'span' }}>{% endif %}
                     </div>
                   {% endif %}
                 </div>

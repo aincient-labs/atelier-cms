@@ -1,0 +1,8 @@
+# A German conversation gets a German name, in sentence case.
+name: german-ask
+user: Bitte füge eine Seite mit unseren Öffnungszeiten hinzu.
+assistant: Ich habe eine Seite „Öffnungszeiten“ mit euren Zeiten von Montag bis Samstag angelegt. Du kannst sie in der Vorschau prüfen und veröffentlichen.
+expect:
+  max_words: 5
+  title: /öffnungszeit|zeiten|seite/i
+  title_not: /\b(opening|hours|page|add)\b/i

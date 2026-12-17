@@ -47,6 +47,7 @@ export * from "./skeleton";
 export * from "./notice";
 export * from "./empty-state";
 export * from "./loading-state";
+export * from "./first-arrival";
 export * from "./composing-state";
 export * from "./studio-group";
 export * from "./studio-status";

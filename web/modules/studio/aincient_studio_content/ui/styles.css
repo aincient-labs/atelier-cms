@@ -31,7 +31,7 @@
   position: relative; display: inline-flex; align-items: center; gap: 5px;
   padding: 1px 7px; font: inherit; font-size: var(--ain-font-size-xs); color: var(--ain-color-text-muted);
   background: var(--ain-color-bg); border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md);
-  cursor: pointer; transition: border-color .1s, color .1s;
+  cursor: pointer; transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out), color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-content-insert__btn:hover { border-color: var(--ain-color-text); color: var(--ain-color-text); }
 .ain-content-insert__btn:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
@@ -125,7 +125,7 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* Chevron points down when open; rotates to point right when collapsed. */
-.ain-content-section__chev { width: 12px; height: 12px; flex: none; color: var(--ain-color-text-muted); transition: transform .12s; }
+.ain-content-section__chev { width: 12px; height: 12px; flex: none; color: var(--ain-color-text-muted); transition: transform calc(var(--ain-motion-xs) * var(--ain-motion-travel)) var(--ain-motion-ease-out); }
 .ain-content-section__toggle[aria-expanded="false"] .ain-content-section__chev { transform: rotate(-90deg); }
 /* Unsaved-change count on a section-card head — survives collapse so a folded
    card still advertises the edits (and per-field markers) inside it. Mirrors

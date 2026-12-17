@@ -114,6 +114,15 @@ final class GenerateImage extends CapabilityBase implements ExecutableCapability
       return;
     }
     $source = trim((string) ($this->getContextValue('source') ?? ''));
+    // A source that isn't even SHAPED like a media reference is refused before
+    // anything else — before the provider's edit-mode check, whose "describe it
+    // and I'll generate a fresh one" remedy would steer the agent into inventing
+    // an image. The case this catches is the agent passing a prompt placeholder
+    // ("CURRENT IMAGE") when no image is open: the remedy is to ask the user.
+    if ($source !== '' && !$this->media->isSourceReference($source)) {
+      $this->result = sprintf('Error: source "%s" is not an image reference — source takes a `media:<id>` token. If no image is open in this conversation and the user hasn\'t named one, ask the user which image to edit; or omit source to generate a new image.', $source);
+      return;
+    }
 
     // Deterministic routing: the explicit image-role binding, never the op-default.
     // The two failure states have DIFFERENT remedies, so they stay separate.
@@ -188,7 +197,7 @@ final class GenerateImage extends CapabilityBase implements ExecutableCapability
   private function editImage(string $prompt, string $source): ?string {
     $bytes = $this->media->sourceBytes($source);
     if ($bytes === NULL) {
-      $this->result = sprintf('Error: "%s" isn\'t a usable image to edit. Pass the CURRENT IMAGE token, or use find_reference to get one.', $source);
+      $this->result = sprintf('Error: "%s" isn\'t a usable image to edit — no image in the Library has that token. Use the token of the image the user has open or named, or find_reference to look one up; if you can\'t tell which image they mean, ask them.', $source);
       return NULL;
     }
     return $this->ai->generateImage(

@@ -1,0 +1,14 @@
+# Smoke: an identity change is preview_chrome with identity_json (keys from the tool).
+name: rename-site
+workflow: aincient_chrome_agent
+fixture:
+  live_chrome_state: |-
+    - identity.name = Harbour Light Tours
+    - identity.tagline = Boat trips on the Elbe
+    - layout.header.logo_position = left
+turns:
+  - ask: 'Call the site Lumen, with the tagline "Light, organised", and set the footer line to © 2026 Lumen.'
+expect:
+  tools: [preview_chrome]
+  tool_args:
+    preview_chrome: { identity_json: '~(?s)"name"\s*:\s*"Lumen".*"footer_note"|"footer_note".*"name"\s*:\s*"Lumen"' }

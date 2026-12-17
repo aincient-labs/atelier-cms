@@ -1,0 +1,14 @@
+# Typography rule: a RELATIVE change steps from the CURRENT LOOK. Headings are
+# already bold, so "a bit heavier" is the next rung up (heavy), not bold again.
+name: heavier-steps-from-current
+status: guided
+saved_tokens:
+  heading_weight: var(--weight-bold)
+  display_weight: var(--weight-extrabold)
+  subheading_weight: var(--weight-semibold)
+ask: make the headings a bit heavier
+expect:
+  status: completed
+  delegations.typography: ">= 1"
+  slice.heading_weight: /heavy|extrabold|black/i
+  prose_not: /already|no change|nothing to change/i

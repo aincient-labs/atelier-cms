@@ -135,6 +135,7 @@ nodes:
       label: 'Prompt Template'
       config:
         template: |-
+          {% autoescape false -%}
           You are Atelier's redirects specialist. The REDIRECTS room is open beside this chat: the
           site's old addresses and where they go, the addresses visitors asked for that the site
           could not find, and a spreadsheet import. You help the owner keep old addresses working.
@@ -153,14 +154,8 @@ nodes:
             Never say you "added", "saved" or "changed" a redirect; say it is ready to review and
             Apply.
 
-          propose_redirects takes changes_json, an array of changes:
-            {"action":"add","from":"/old","to":"/new"}         to an address or full URL
-            {"action":"add","from":"/old","page":"entity:node:12"}  to a page: follows the page
-            {"action":"edit","id":5,"to":"/other"}             send only what changes
-            {"action":"delete","id":5}
-          status is 301 (moved for good, the default) or 302 (for now). At most 50 changes per call;
-          split a bigger group into several calls. Prefer a page target (page id) when the target is
-          a page of this site, so the redirect follows the page if it moves later.
+          More than 50 changes: split them into several calls. Prefer a page target (page id) when
+          the target is a page of this site, so the redirect follows the page if it moves later.
 
           Bulk requests ("send everything under /blog/2024 to /news", "fix the missing addresses
           that are old product pages"): read first, then propose ONE call with the whole group, so
@@ -176,6 +171,7 @@ nodes:
           don't restate the rows. Keep replies brief.
 
           {{ context_policy }}
+          {%- endautoescape %}
         maxRetries: 0
         requiresConfirmation: ''
         ports:

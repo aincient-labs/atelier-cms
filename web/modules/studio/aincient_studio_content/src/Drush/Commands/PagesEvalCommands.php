@@ -69,6 +69,9 @@ final class PagesEvalCommands extends DrushCommands {
         $cost += (float) ($o['cost_usd'] ?? 0);
         $this->io()->writeln(sprintf('   run %d: %s · tools %s · $%s · %ss', $i, $pass ? '<info>PASS</info>' : '<error>FAIL</error>', implode(', ', $o['tools']) ?: 'none', $o['cost_usd'] ?? '?', $o['seconds']));
         $this->io()->writeln('     props: ' . json_encode($o['props'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        foreach ((array) ($o['calls'] ?? []) as $call) {
+          $this->io()->writeln(sprintf('     → %s %s', $call['name'], json_encode($call['args'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)));
+        }
         foreach ($o['warnings'] as $w) {
           $this->io()->writeln('     ⚠ ' . $w);
         }

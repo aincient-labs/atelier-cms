@@ -24,6 +24,7 @@
   padding: 7px 10px; border-radius: var(--ain-radius-md);
 }
 .ain-menu__item:hover { background: var(--ain-color-surface-raised); }
+.ain-menu__item:not(:disabled):not([data-disabled]):active { background: var(--ain-color-border); }
 .ain-menu__item svg { font-size: var(--ain-size-icon-md); color: var(--ain-color-text-muted); }
 .ain-menu__item--danger svg { color: inherit; }
 .ain-menu__item--danger { color: var(--ain-color-danger); }

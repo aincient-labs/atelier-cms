@@ -1,14 +1,23 @@
 suite: components
-timestamp: '2026-12-15T01:41:16+01:00'
-cms_head: f1753faac01936c9ca15d43a58b2e6991635357e
+timestamp: '2026-12-17T12:04:08+01:00'
+cms_head: 8a5688d8a6ec7d43ee96fe57ffebc318007d55d5
 symfony_ai_platform: v0.15.0
 runs_per_case: 3
-cost_usd: 0.0395
-cost_per_run_usd: 0.0066
+cost_usd: 0.0069
+cost_per_run_usd: 0.0005
 cases:
   01-switch-off-a-component:
     pass: 3/3
-    cost_usd: 0.0252
+    cost_usd: 0.0014
   02-cannot-create-a-component:
     pass: 3/3
-    cost_usd: 0.0143
+    cost_usd: 0.0007
+  03-review-is-advice:
+    pass: 3/3
+    cost_usd: 0.003
+  04-landing-opener:
+    pass: 3/3
+    cost_usd: 0.0008
+  05-staged-not-saved:
+    pass: 3/3
+    cost_usd: 0.001

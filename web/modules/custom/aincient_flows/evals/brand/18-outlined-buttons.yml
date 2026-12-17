@@ -1,0 +1,12 @@
+# Shape rule: a bordered button needs BOTH a width and a colour, and a border
+# colour is a palette reference, never a raw value; nothing is rejected.
+name: outlined-buttons
+status: guided
+saved_tokens: {}
+ask: give the buttons a thin outline
+expect:
+  status: completed
+  delegations.shape: ">= 1"
+  slice.button_border_width: present
+  slice.button_border_color: /^var\(--[a-z0-9-]+\)$/
+  rejected: []

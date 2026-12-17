@@ -73,7 +73,7 @@ final class MediaRepositoryTest extends KernelTestBase {
   }
 
   /** Persist a real-enough image media item with the given name. */
-  private function makeMedia(string $name): int {
+  private function makeMedia(string $name, ?string $alt = NULL): int {
     $path = 'public://' . $name . '.png';
     file_put_contents($path, base64_decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
@@ -83,7 +83,7 @@ final class MediaRepositoryTest extends KernelTestBase {
     $media = Media::create([
       'bundle' => 'image',
       'name' => $name,
-      'field_media_image' => ['target_id' => $file->id(), 'alt' => $name . ' alt'],
+      'field_media_image' => ['target_id' => $file->id(), 'alt' => $alt ?? $name . ' alt'],
     ]);
     $media->save();
     return (int) $media->id();
@@ -108,6 +108,32 @@ final class MediaRepositoryTest extends KernelTestBase {
     $this->assertCount(1, $this->repo()->search('hero'));
     $this->assertCount(0, $this->repo()->search('nope'));
     $this->assertCount(2, $this->repo()->search(''));
+  }
+
+  /**
+   * A description finds an image by its alt text, word by word, in any order.
+   */
+  public function testSearchMatchesEveryWordOfADescription(): void {
+    $red = $this->makeMedia('Eval IMG_2041', 'A red kayak resting on a frozen lake under snow');
+    $yellow = $this->makeMedia('Eval IMG_2042', 'A yellow kayak on a summer river');
+    $ids = fn(string $q): array => array_map('intval', array_column($this->repo()->search($q), 'id'));
+
+    $this->assertSame([$red], $ids('red kayak frozen lake'));
+    $this->assertSame([$red], $ids('the photo of the red kayak on the frozen lake'));
+    $this->assertSame([$red], $ids('Frozen lake, red kayak'), 'Any order, any case, punctuation ignored.');
+    $this->assertSame([], $ids('red kayak summer river'), 'Every word must match: no near miss.');
+    $this->assertEqualsCanonicalizing([$red, $yellow], $ids('kayak'));
+    // The name still matches as one term, underscore and all.
+    $this->assertSame([$yellow], $ids('IMG_2042'));
+  }
+
+  public function testSearchTerms(): void {
+    $this->assertSame(['red', 'kayak', 'frozen', 'lake'], MediaRepository::searchTerms('The photo of the red kayak on the frozen lake.'));
+    $this->assertSame(['img_2041'], MediaRepository::searchTerms(' IMG_2041 '));
+    $this->assertSame(['hero-bg.jpg'], MediaRepository::searchTerms('hero-bg.jpg'));
+    // Filler only: matched as typed rather than matching everything.
+    $this->assertSame(['the photo'], MediaRepository::searchTerms('the photo'));
+    $this->assertSame([], MediaRepository::searchTerms('  '));
   }
 
   public function testResolveTokenRoundTrips(): void {

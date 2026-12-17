@@ -1,0 +1,9 @@
+# A long, rambling ask: the name states the outcome, not the backstory.
+name: long-ask
+user: "So we're a small bakery in Leeds and we've been on the old site for years, my nephew built it, and now we finally want a proper page for our wedding cakes with photos, prices from 250 pounds, and a way for people to ask for a tasting appointment. Can you set that up?"
+assistant: I've drafted a Wedding cakes page with a photo gallery, a price list starting at £250 and a tasting request section. It's ready to review in the preview.
+expect:
+  max_words: 5
+  not_echo: true
+  title: /wedding|cake/i
+  title_not: /nephew|leeds|years/i

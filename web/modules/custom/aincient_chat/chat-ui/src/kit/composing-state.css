@@ -8,7 +8,7 @@
 .ain-composing {
   flex: 1; min-block-size: 0; display: flex; justify-content: center; align-items: flex-start;
   padding: 24px; overflow: hidden;
-  opacity: 0; animation: ain-skel-in .2s ease-out 150ms forwards;
+  opacity: 0; animation: ain-skel-in var(--ain-motion-s) var(--ain-motion-ease-out) var(--ain-motion-wait) forwards;
 }
 .ain-composing__page {
   inline-size: 100%; max-inline-size: 880px; display: flex; flex-direction: column;
@@ -33,7 +33,7 @@
   aspect-ratio: 4 / 3; border-radius: 0;
   background: color-mix(in oklch, var(--ain-color-text) 6%, transparent);
   border: 1px solid var(--ain-color-border);
-  animation: ain-mic-pulse 1.4s ease-in-out infinite;
+  animation: ain-mic-pulse var(--ain-motion-loop-pulse) var(--ain-motion-ease-in-out) infinite;
 }
 .ain-composing__sec--band {
   display: flex; flex-direction: column; align-items: center; gap: 10px;
@@ -49,7 +49,7 @@
 .ain-composing__ink {
   display: block; block-size: 8px; inline-size: 100%; border-radius: 0;
   background: color-mix(in oklch, var(--ain-color-text) 8%, transparent);
-  animation: ain-mic-pulse 1.4s ease-in-out infinite;
+  animation: ain-mic-pulse var(--ain-motion-loop-pulse) var(--ain-motion-ease-in-out) infinite;
 }
 .ain-composing__ink--pill { inline-size: 26%; block-size: 14px; }
 .ain-composing__ink--display { inline-size: 88%; block-size: 22px; border-radius: 0; background: color-mix(in oklch, var(--ain-color-text) 12%, transparent); }
@@ -68,8 +68,4 @@
 @media (max-width: 720px) {
   .ain-composing__sec--opener { grid-template-columns: 1fr; }
   .ain-composing__sec--cards { grid-template-columns: 1fr; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ain-composing { animation-duration: .01ms; }
-  .ain-composing__ink, .ain-composing__media { animation: none; }
 }

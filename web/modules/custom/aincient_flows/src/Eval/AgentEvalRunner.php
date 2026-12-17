@@ -40,6 +40,19 @@ final class AgentEvalRunner {
     if (!$this->entityTypeManager->getStorage('flowdrop_workflow')->load($case->workflow)) {
       return 'Workflow ' . $case->workflow . ' is not installed.';
     }
+    // A switched-off studio refuses its own tools server-side, and a refused
+    // call still counts for `tools`: the 2026-12-17 audit suite "passed" on
+    // nothing but refusals. Refuse to run rather than grade that (0581).
+    if (\Drupal::hasService('plugin.manager.aincient.studios') && \Drupal::hasService('aincient_chat.studio_switch')) {
+      $studios = \Drupal::service('plugin.manager.aincient.studios');
+      $switch = \Drupal::service('aincient_chat.studio_switch');
+      foreach (array_keys($studios->getDefinitions()) as $id) {
+        $studio = $studios->createInstance($id);
+        if (in_array($case->workflow, $studio->flows(), TRUE) && !$switch->isEnabled($studio->id())) {
+          return sprintf('The %s studio is switched off on this site, so its tools would all be refused. Switch it on first: drush atelier:studio-enable %s', $studio->label(), $studio->id());
+        }
+      }
+    }
     $gateway = \Drupal::service('aincient_core.inference.gateway');
     if ($case->workflow !== 'aincient_onboarding' && !$gateway->canText('reasoning')) {
       return 'The reasoning role is unbound — connect a provider before running evals.';
@@ -210,7 +223,8 @@ final class AgentEvalRunner {
    * Save the built draft as a page and audit it, as Publish-time Checks do.
    *
    * @return array<string, mixed>|null
-   *   `{summary, fail, not_pass}`, or NULL when there is no page to audit.
+   *   `{summary, fail, not_pass, fail_detail?}`, or NULL when there is no page
+   *   to audit.
    */
   private function runChecks(array $draft, AgentEvalContext $ctx): ?array {
     if (($draft['sections'] ?? []) === []) {
@@ -237,6 +251,7 @@ final class AgentEvalRunner {
     $report = \Drupal::service('aincient_audit.engine')->audit($node, 'draft');
     $fail = [];
     $notPass = [];
+    $failDetail = [];
     foreach ($report['checks'] as $check) {
       foreach ($check['findings'] as $f) {
         if ($f['severity'] === 'pass') {
@@ -246,10 +261,13 @@ final class AgentEvalRunner {
         $notPass[] = $f['severity'] . ' ' . $line;
         if ($f['severity'] === 'fail') {
           $fail[] = $line;
+          // What failed, not only its title: a flaky Checks failure is then
+          // diagnosable from the saved dump.
+          $failDetail[] = ['finding' => $line, 'detail' => (string) ($f['detail'] ?? ''), 'remediation' => $f['remediation'] ?? NULL];
         }
       }
     }
-    return ['summary' => $report['summary'], 'fail' => $fail, 'not_pass' => $notPass];
+    return ['summary' => $report['summary'], 'fail' => $fail, 'not_pass' => $notPass] + ($failDetail === [] ? [] : ['fail_detail' => $failDetail]);
   }
 
   /**

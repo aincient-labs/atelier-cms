@@ -186,7 +186,7 @@
   display: grid; place-items: center; aspect-ratio: 1;
   border: 1px solid var(--ain-color-border); background: var(--ain-color-surface);
   font-size: var(--ain-font-size-md); line-height: 1; color: var(--ain-color-text-muted);
-  transition: background .1s, color .1s, border-color .1s;
+  transition: background var(--ain-motion-xs) var(--ain-motion-ease-out), color var(--ain-motion-xs) var(--ain-motion-ease-out), border-color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-design-system-dirpad__cell:hover .ain-design-system-dirpad__btn { background: var(--ain-color-surface-raised); color: var(--ain-color-text); }
 .ain-design-system-dirpad__radio:checked + .ain-design-system-dirpad__btn {
@@ -202,7 +202,7 @@
 .ain-design-system-fp {
   display: flex; flex-direction: column; gap: 5px; padding: 9px 10px; text-align: left;
   border: 0; border-bottom: var(--ain-rule-row); background: none; cursor: pointer;
-  font: inherit; color: inherit; transition: background .1s;
+  font: inherit; color: inherit; transition: background var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-design-system-fp:hover { background: var(--ain-color-surface-raised); }
 .ain-design-system-fp:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: -2px; }
@@ -220,7 +220,7 @@
   font-family: var(--ain-font-body); font-size: var(--ain-font-size-md); font-weight: 500; color: var(--ain-color-text-muted);
 }
 .ain-design-system-adv__toggle:hover { color: var(--ain-color-text); }
-.ain-design-system-adv__chev { width: 11px; height: 11px; flex: none; transition: transform .12s; }
+.ain-design-system-adv__chev { width: 11px; height: 11px; flex: none; transition: transform calc(var(--ain-motion-xs) * var(--ain-motion-travel)) var(--ain-motion-ease-out); }
 .ain-design-system-adv__toggle[aria-expanded="false"] .ain-design-system-adv__chev { transform: rotate(-90deg); }
 .ain-design-system-adv__body { padding-top: 8px; }
 /* Unsaved-change count on an Advanced fold — surfaces edits hiding in the
@@ -253,7 +253,7 @@
 .ain-design-system-swatchbtn {
   flex: none; width: 28px; height: 28px; padding: 0; cursor: pointer;
   border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md);
-  transition: border-color .08s;
+  transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-design-system-swatchbtn:hover { border-color: var(--ain-color-text); }
 .ain-design-system-swatchbtn:focus-visible,
@@ -300,7 +300,7 @@
   flex: none; display: inline-flex; align-items: center; justify-content: center;
   width: var(--ain-size-control-sm); height: var(--ain-size-control-sm); padding: 0; cursor: pointer; color: var(--ain-color-text-muted);
   background: none; border: 1px solid transparent; border-radius: var(--ain-radius-md);
-  transition: color .1s, background .1s, border-color .1s;
+  transition: color var(--ain-motion-xs) var(--ain-motion-ease-out), background var(--ain-motion-xs) var(--ain-motion-ease-out), border-color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-design-system-pop__close:hover { color: var(--ain-color-text); border-color: var(--ain-color-border); }
 .ain-design-system-pop__close:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
@@ -335,7 +335,7 @@
 /* 22px cell, 24px hit area (N5, WCAG 2.5.8): the ::after reaches 1px into the 3px gap. */
 .ain-design-system-sw {
   position: relative; width: 22px; height: 22px; padding: 0; cursor: pointer;
-  border: 1px solid var(--ain-color-border); border-radius: 0; transition: border-color .06s;
+  border: 1px solid var(--ain-color-border); border-radius: 0; transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-design-system-sw::after { content: ""; position: absolute; inset: -2px; }
 .ain-design-system-sw:hover { border-color: var(--ain-color-text); }
@@ -351,7 +351,7 @@
   width: 30px; height: 30px; padding: 0; cursor: pointer;
   font-family: var(--ain-font-display); font-size: var(--ain-font-size-md); line-height: 1; color: var(--ain-color-text-muted);
   background: none; border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md);
-  transition: color .1s, border-color .1s;
+  transition: color var(--ain-motion-xs) var(--ain-motion-ease-out), border-color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-design-system-fontpick__btn:hover { color: var(--ain-color-text); border-color: var(--ain-color-text); }
 .ain-design-system-fontpick__btn:focus-visible,
@@ -363,7 +363,7 @@
   display: flex; align-items: baseline; justify-content: space-between; gap: 10px; cursor: pointer;
   padding: 7px 9px; font: inherit; text-align: left; color: var(--ain-color-text-muted);
   background: none; border: 0; border-bottom: var(--ain-rule-row);
-  transition: background .1s, color .1s;
+  transition: background var(--ain-motion-xs) var(--ain-motion-ease-out), color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-design-system-fontopt:hover { background: var(--ain-color-surface-raised); color: var(--ain-color-text); }
 .ain-design-system-fontopt:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }

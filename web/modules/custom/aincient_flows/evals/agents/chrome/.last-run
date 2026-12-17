@@ -1,17 +1,23 @@
 suite: chrome
-timestamp: '2026-12-15T01:40:37+01:00'
-cms_head: f1753faac01936c9ca15d43a58b2e6991635357e
+timestamp: '2026-12-17T12:27:04+01:00'
+cms_head: 168e1844f99d2adbd8d89fc8e53b1936f53b1bea
 symfony_ai_platform: v0.15.0
 runs_per_case: 3
-cost_usd: 0.0623
-cost_per_run_usd: 0.0069
+cost_usd: 0.0055
+cost_per_run_usd: 0.0004
 cases:
   01-stop-sticky-header:
     pass: 3/3
-    cost_usd: 0.0193
+    cost_usd: 0.0009
   02-add-header-link:
     pass: 3/3
-    cost_usd: 0.03
+    cost_usd: 0.0015
   03-out-of-scope:
     pass: 3/3
-    cost_usd: 0.013
+    cost_usd: 0.0007
+  04-rename-site:
+    pass: 3/3
+    cost_usd: 0.0009
+  05-move-a-page:
+    pass: 3/3
+    cost_usd: 0.0015

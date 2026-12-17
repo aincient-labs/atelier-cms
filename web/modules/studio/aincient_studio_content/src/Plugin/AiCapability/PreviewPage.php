@@ -6,7 +6,10 @@ namespace Drupal\aincient_studio_content\Plugin\AiCapability;
 
 use Aincient\PageModel\Catalog\ComponentCatalogInterface;
 use Aincient\PageModel\Catalog\EffectiveCatalog;
+use Aincient\PageModel\ComponentCatalog;
 use Aincient\PageModel\ComponentId;
+use Drupal\aincient_audit\Check\InternalLinkCheck;
+use Drupal\aincient_pages\LinkTarget;
 use Drupal\aincient_pages\PageRef;
 use Drupal\aincient_pages\PageStore;
 use Aincient\PageModel\SchemaLinter;
@@ -14,6 +17,7 @@ use Drupal\aincient_pages\Reference\ReferenceCatalog;
 use Drupal\aincient_core\Attribute\Capability;
 use Drupal\aincient_core\Capability\CapabilityBase;
 use Drupal\aincient_core\Capability\ExecutableCapabilityInterface;
+use Drupal\Component\Uuid\UuidInterface;
 use Drupal\Core\Plugin\Context\ContextDefinition;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
@@ -86,6 +90,16 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
       description: new TranslatableMarkup('Wired from the workflow, not authored by the model.'),
       required: FALSE,
     ),
+    // GRAPH-supplied too: the turn's chat message, wired from chat_input. A
+    // site path the user typed themselves is kept even when no page answers it
+    // yet (they may create it later); one the model made up is not written
+    // (DECISIONS 0576).
+    'user_message' => new ContextDefinition(
+      data_type: 'string',
+      label: new TranslatableMarkup('User message'),
+      description: new TranslatableMarkup('Wired from the workflow, not authored by the model.'),
+      required: FALSE,
+    ),
   ],
 )]
 final class PreviewPage extends CapabilityBase implements ExecutableCapabilityInterface {
@@ -127,6 +141,32 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
   protected PageRef $pageRef;
 
   /**
+   * Mints the ids pinned on new sections.
+   */
+  protected UuidInterface $uuid;
+
+  /**
+   * The Checks studio's links check, or NULL while that studio is off.
+   *
+   * Optional on purpose: preview_page works without Checks; with it, the dry-run
+   * draft is graded by the SAME check Checks runs after the save, so a link
+   * this call wrote that Checks would fail comes back as a warning now.
+   */
+  protected ?InternalLinkCheck $linkCheck = NULL;
+
+  /**
+   * Does a link go somewhere on this site (0576).
+   */
+  protected LinkTarget $linkTarget;
+
+  /**
+   * The link values already on the wired draft (the owner's), as a set.
+   *
+   * @var array<string, true>
+   */
+  private array $draftLinks = [];
+
+  /**
    * Per-request dry-run results, keyed by the turn's injected page state.
    *
    * The injected state is the draft as the turn STARTED, but a second
@@ -148,6 +188,11 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
     $instance->store = $container->get('aincient_pages.store');
     $instance->references = $container->get('aincient_pages.reference_catalog');
     $instance->pageRef = $container->get('aincient_pages.page_ref');
+    $instance->uuid = $container->get('uuid');
+    $instance->linkTarget = $container->get('aincient_pages.link_target');
+    if ($container->has('aincient_audit.check.internal_links')) {
+      $instance->linkCheck = $container->get('aincient_audit.check.internal_links');
+    }
     return $instance;
   }
 
@@ -176,6 +221,11 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
 
     $valid = [];
     $rejected = [];
+    $deadLinks = [];
+    // Links already on the draft are the owner's: an edit that sends one back
+    // keeps it, dead or not (Checks reports it to them).
+    $wired = $this->wiredDraft();
+    $this->draftLinks = self::linkValues($wired['base'] ?? []);
     foreach ($decoded as $op) {
       // Repair a stringified `props` object BEFORE validating or linting: the
       // repaired op is what travels in the payload and comes back to
@@ -186,6 +236,10 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
         // follows the page when its address changes (0563 m5).
         if (is_array($op['props'] ?? NULL)) {
           $op['props'] = SchemaLinter::normalizeLinks($op['props'], $this->pageToken(...));
+          // A site path no page answers, which the user never typed, is not
+          // written: the link is left empty and the agent is told to ask
+          // (0576). Whatever the model samples, an invented address never lands.
+          $op['props'] = $this->dropDeadLinks($op['props'], (string) ($op['component'] ?? $op['id'] ?? 'section'), $deadLinks);
         }
       }
       $reason = $this->structuralError($op);
@@ -231,11 +285,24 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
       }
     }
 
+    // Pin an id on every new section BEFORE the dry run, so the dry run and
+    // the studio's apply (which receives these same ops in the payload) store
+    // the section under the same id. Without it each applyOps minted its own
+    // random id: the agent was told one in sections_now, the page got another,
+    // and a second call's update_section {id} was refused ("no section with
+    // id …").
+    $valid = $this->pinNewSectionIds($valid, $wired['base'] ?? []);
+
     // Dry-run the usable ops against the live draft (when the workflow wires
     // it) through the SAME PageStore::applyOps the studio's apply endpoint runs,
     // so the result says what actually landed. Without the wire the outcome is
     // honestly "unverified" rather than a claimed success.
-    $outcome = $this->dryRun($valid);
+    $outcome = $this->dryRun($valid, $wired);
+    // The links Checks would fail on the page as it now stands — only those this
+    // call wrote, so an owner's existing link is never the agent's to "fix".
+    if ($outcome !== NULL) {
+      $warnings = array_merge($warnings, $this->linkWarnings($outcome['schema'], $valid));
+    }
     $refused = array_merge(
       array_map(static fn(string $reason): array => ['op' => 'invalid', 'reason' => $reason], $rejected),
       $outcome['refused'] ?? [],
@@ -260,10 +327,135 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
       'refused_count' => count($refused),
       'refused' => $refused,
       'sections_now' => $outcome['sections'] ?? NULL,
-      'note' => in_array($status, ['refused', 'partially_applied'], TRUE)
-        ? 'Tell the user which change was refused and why, and what the page looks like now (sections_now). Do not report a refused change as done.'
-        : NULL,
+      'links_left_empty' => $deadLinks === [] ? NULL : $deadLinks,
+      'note' => self::note($status, $deadLinks),
     ], static fn($v): bool => $v !== NULL));
+  }
+
+  /**
+   * The model-facing instruction for this result, or NULL.
+   *
+   * @param list<array{href: string, at: string}> $deadLinks
+   */
+  public static function note(string $status, array $deadLinks): ?string {
+    $lines = [];
+    if (in_array($status, ['refused', 'partially_applied'], TRUE)) {
+      $lines[] = 'Tell the user which change was refused and why, and what the page looks like now (sections_now). Do not report a refused change as done.';
+    }
+    if ($deadLinks !== []) {
+      $hrefs = implode(', ', array_unique(array_map(static fn(array $d): string => '"' . $d['href'] . '"', $deadLinks)));
+      $lines[] = sprintf('No page on this site answers %s, so that link was left empty (links_left_empty). Do not write another made-up address.', $hrefs);
+      $suggested = array_filter($deadLinks, static fn(array $d): bool => !empty($d['pages_that_may_fit']));
+      $lines[] = $suggested !== []
+        ? 'links_left_empty lists pages_that_may_fit: if one is clearly the page the button is for, link its token in another preview_page call and tell the user which page you linked; if none fits or it is unclear, ask.'
+        : 'If the user named the page, find it with find_reference and link its token.';
+      $lines[] = 'Otherwise tell the user the button has no destination yet and ask where it should go: a page on this site, an outside web address, or a section on this page.';
+    }
+    return $lines === [] ? NULL : implode(' ', $lines);
+  }
+
+  /**
+   * Empty every link prop that holds a dead site path the user did not type.
+   *
+   * @param array $props
+   *   An op's props (already page-token-normalized).
+   * @param string $where
+   *   The section's component or id, for the report.
+   * @param list<array{href: string, at: string}> $dead
+   *   Collects what was left empty.
+   */
+  private function dropDeadLinks(array $props, string $where, array &$dead, string $prefix = ''): array {
+    foreach ($props as $key => $value) {
+      $at = $prefix === '' ? (string) $key : $prefix . '.' . $key;
+      if (is_array($value)) {
+        $props[$key] = $this->dropDeadLinks($value, $where, $dead, $at);
+        continue;
+      }
+      if (!is_string($key) || !is_string($value) || !ComponentCatalog::isLinkProp($key)) {
+        continue;
+      }
+      if ($this->linkTarget->isDeadInternal($value) && !$this->userTyped($value) && !isset($this->draftLinks[trim($value)])) {
+        $dead[] = array_filter([
+          'href' => trim($value),
+          'at' => $where . '.' . $at,
+          'pages_that_may_fit' => $this->pagesLike(trim($value)),
+        ]);
+        $props[$key] = '';
+      }
+    }
+    return $props;
+  }
+
+  /**
+   * Pages whose title or address carries the words of a dead path ("/buy-
+   * tickets" → "buy", "tickets"), at most three — offered, never linked: which
+   * one the button means is the user's call.
+   *
+   * @return list<array{token: string, title: string, address: string}>
+   */
+  private function pagesLike(string $href): array {
+    $path = (string) $this->linkTarget->internalPath($href);
+    $words = array_filter(
+      preg_split('~[/\s_.-]+~', strtolower($path)) ?: [],
+      static fn(string $w): bool => mb_strlen($w) >= 3,
+    );
+    $found = [];
+    foreach (array_slice(array_unique($words), 0, 4) as $word) {
+      try {
+        $hits = $this->references->search(['node'], $word, 3);
+      }
+      catch (\Throwable) {
+        $hits = [];
+      }
+      foreach ($hits as $hit) {
+        $token = (string) ($hit['token'] ?? '');
+        if ($token !== '' && !isset($found[$token])) {
+          $found[$token] = ['token' => $token, 'title' => (string) ($hit['label'] ?? ''), 'address' => (string) ($hit['meta']['address'] ?? '')];
+        }
+      }
+    }
+    return array_slice(array_values($found), 0, 3);
+  }
+
+  /**
+   * Every link-prop value in a schema, as a set.
+   *
+   * @return array<string, true>
+   */
+  public static function linkValues(array $tree): array {
+    $out = [];
+    array_walk_recursive($tree, static function ($value, $key) use (&$out): void {
+      if (is_string($key) && is_string($value) && trim($value) !== '' && ComponentCatalog::isLinkProp($key)) {
+        $out[trim($value)] = TRUE;
+      }
+    });
+    return $out;
+  }
+
+  /**
+   * TRUE when the turn's own message contains this link's path.
+   */
+  private function userTyped(string $href): bool {
+    if (!isset($this->context['user_message'])) {
+      return FALSE;
+    }
+    $message = $this->getContextValue('user_message');
+    if (!is_string($message) || trim($message) === '') {
+      return FALSE;
+    }
+    $path = $this->linkTarget->internalPath($href);
+    return self::mentions($message, trim($href)) || ($path !== NULL && self::mentions($message, $path));
+  }
+
+  /**
+   * TRUE when $text holds $path as a whole path (not as the start of a longer
+   * one: "/tickets" is not in "/tickets-2026").
+   */
+  public static function mentions(string $text, string $path): bool {
+    if ($path === '' || $path === '/') {
+      return FALSE;
+    }
+    return (bool) preg_match('~(?<![\w/.-])' . preg_quote($path, '~') . '(?![\w/-])~iu', $text);
   }
 
   /**
@@ -341,16 +533,47 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
   }
 
   /**
-   * Dry-run the ops against the wired live draft.
+   * Give each new section (add_section without `replaces`) its slot id now.
+   *
+   * The id travels on the op, so every applyOps that replays it — this call's
+   * dry run and the studio's /atelier/page/apply — keeps it (PageStore keeps a
+   * valid, unused op id). The model's own add_section never carries an id (the
+   * op grammar refuses one), so this only ever fills the gap.
    *
    * @param array $ops
    *   The structurally valid ops.
-   *
-   * @return array{refused: array<int, array{op: string, reason: string}>, sections: array}|null
-   *   What PageStore refused and the resulting section order, or NULL when no
-   *   page state was wired (nothing to verify against).
+   * @param array $base
+   *   The draft the ops land on (the chained one when wired), to avoid its ids.
    */
-  private function dryRun(array $ops): ?array {
+  private function pinNewSectionIds(array $ops, array $base): array {
+    $taken = [];
+    foreach ($base['sections'] ?? [] as $section) {
+      if (is_array($section) && is_string($section['id'] ?? NULL)) {
+        $taken[$section['id']] = TRUE;
+      }
+    }
+    foreach ($ops as $i => $op) {
+      if (($op['op'] ?? '') !== 'add_section' || isset($op['id'])
+        || (($op['replaces'] ?? NULL) !== NULL && $op['replaces'] !== '')) {
+        continue;
+      }
+      do {
+        $id = substr(str_replace('-', '', $this->uuid->generate()), 0, 8);
+      } while (isset($taken[$id]));
+      $taken[$id] = TRUE;
+      $ops[$i]['id'] = $id;
+    }
+    return $ops;
+  }
+
+  /**
+   * The wired live draft this call's ops land on, or NULL when none is wired.
+   *
+   * @return array{key: string, base: array, locked: bool}|null
+   *   `base` is the draft after this turn's earlier calls (the chain), keyed
+   *   by the turn's starting state.
+   */
+  private function wiredDraft(): ?array {
     // Only a value the graph actually supplied counts: an unset optional map
     // context can read back as an empty map, which would masquerade as "a
     // fresh, empty draft" and dry-run against the wrong page.
@@ -376,9 +599,27 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
     $locked = !empty($state['working_node_id']);
 
     $key = md5((string) json_encode([$schema, $locked]));
-    $base = self::$chained[$key] ?? $schema;
-    $result = $this->store->applyOps($base, $ops, $locked);
-    self::$chained[$key] = $result['schema'];
+    return ['key' => $key, 'base' => self::$chained[$key] ?? $schema, 'locked' => $locked];
+  }
+
+  /**
+   * Dry-run the ops against the wired live draft.
+   *
+   * @param array $ops
+   *   The structurally valid ops.
+   * @param array{key: string, base: array, locked: bool}|null $wired
+   *   The wired draft ({@see self::wiredDraft()}).
+   *
+   * @return array{refused: array<int, array{op: string, reason: string}>, sections: array, schema: array}|null
+   *   What PageStore refused and the resulting section order, or NULL when no
+   *   page state was wired (nothing to verify against).
+   */
+  private function dryRun(array $ops, ?array $wired): ?array {
+    if ($wired === NULL) {
+      return NULL;
+    }
+    $result = $this->store->applyOps($wired['base'], $ops, $wired['locked']);
+    self::$chained[$wired['key']] = $result['schema'];
 
     return [
       // The agent reads these: only op + reason. Structured detail (`code`,
@@ -388,7 +629,148 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
         array_values($result['rejected']),
       ),
       'sections' => self::sectionList($result['schema']['sections'] ?? []),
+      // The draft as it now stands — for the links check, never sent out.
+      'schema' => $result['schema'],
     ];
+  }
+
+  /**
+   * Warnings for the links this call wrote that the Checks links check fails.
+   *
+   * A same-page `#x` no section anchor or heading carries, and a site path no
+   * route or alias resolves — the two findings Checks reports as "Dangling
+   * in-page link" and "Broken internal link". Advisory only: the op still
+   * applies and the link is kept as written (the owner may create the page
+   * later). The page renders only when this call wrote such a link.
+   *
+   * @param array $schema
+   *   The dry-run draft.
+   * @param array $ops
+   *   The ops this call sent.
+   *
+   * @return list<string>
+   */
+  private function linkWarnings(array $schema, array $ops): array {
+    if ($this->linkCheck === NULL) {
+      return [];
+    }
+    $written = self::writtenLinks($ops);
+    if ($written['fragments'] === []) {
+      return [];
+    }
+    try {
+      $findings = $this->linkCheck->evaluateSchema($schema);
+    }
+    catch (\Throwable) {
+      // Advisory: a render failure never breaks a preview.
+      return [];
+    }
+
+    $components = [];
+    $anchors = [];
+    foreach ($schema['sections'] ?? [] as $section) {
+      if (!is_array($section)) {
+        continue;
+      }
+      $components[(string) ($section['id'] ?? '')] = ComponentId::short((string) ($section['component'] ?? ''));
+      $anchor = $section['props']['anchor'] ?? NULL;
+      if (is_string($anchor) && $anchor !== '') {
+        $anchors[] = '#' . $anchor;
+      }
+    }
+
+    $warnings = [];
+    foreach ($findings as $finding) {
+      if (($finding['severity'] ?? '') !== 'fail') {
+        continue;
+      }
+      $id = (string) ($finding['id'] ?? '');
+      $target = $finding['remediation']['target'] ?? [];
+      $where = self::where($target['locations'] ?? [], $components);
+      if (str_starts_with($id, 'links.fragment:')) {
+        $fragment = substr($id, strlen('links.fragment:'));
+        if (!isset($written['fragments'][$fragment])) {
+          continue;
+        }
+        $warnings[] = sprintf(
+          'Link "#%s"%s jumps to nothing: no section anchor or heading on the page is "%s" (%s). Set it on the section the link should land on — update_section {id, props:{anchor:"%s"}} — or change the link.',
+          $fragment, $where, $fragment,
+          $anchors === [] ? 'the page has no section anchors yet' : 'section anchors now: ' . implode(', ', $anchors),
+          $fragment,
+        );
+      }
+      // A path no page answers ("Broken internal link") is not warned here:
+      // dropDeadLinks() already left an invented one empty (0576), and one the
+      // user typed is theirs to keep — Checks reports it until the page exists.
+    }
+    return $warnings;
+  }
+
+  /**
+   * " (hero [a1b2].cta_url)" — where the schema writes a link, or ''.
+   *
+   * @param array $locations
+   *   The finding's `{section, prop, href}` locations.
+   * @param array<string, string> $components
+   *   Section id → short component name.
+   */
+  private static function where(array $locations, array $components): string {
+    $at = [];
+    foreach (array_slice($locations, 0, 3) as $location) {
+      $section = (string) ($location['section'] ?? '');
+      $at[] = ($components[$section] ?? 'section') . ' [' . $section . '].' . (string) ($location['prop'] ?? '');
+    }
+    return $at === [] ? '' : ' (' . implode(', ', $at) . ')';
+  }
+
+  /**
+   * The same-page fragments and site paths the ops write.
+   *
+   * Link props by value, and Markdown / HTML link targets inside any text
+   * (a markdown section, a blog body). Page tokens, external URLs, mailto: and
+   * the like are not collected: the reference lint covers tokens, and Checks
+   * does not fetch the outside web.
+   *
+   * @return array{fragments: array<string, true>, paths: array<string, true>}
+   */
+  public static function writtenLinks(array $ops): array {
+    $out = ['fragments' => [], 'paths' => []];
+    $add = static function (string $href) use (&$out): void {
+      $href = trim($href);
+      if (strlen($href) > 1 && $href[0] === '#') {
+        $out['fragments'][substr($href, 1)] = TRUE;
+      }
+      elseif (str_starts_with($href, '/') && !str_starts_with($href, '//')) {
+        $path = parse_url($href, PHP_URL_PATH);
+        if (is_string($path) && $path !== '') {
+          $out['paths'][$path] = TRUE;
+        }
+      }
+    };
+    $walk = static function (array $values) use (&$walk, $add): void {
+      foreach ($values as $key => $value) {
+        if (is_array($value)) {
+          $walk($value);
+          continue;
+        }
+        if (!is_string($value) || $key === 'op') {
+          continue;
+        }
+        if (is_string($key) && ComponentCatalog::isLinkProp($key)) {
+          $add($value);
+          continue;
+        }
+        if (preg_match_all('/\]\(\s*<?([^)\s>]+)|href="([^"]+)"/', $value, $m)) {
+          foreach (array_merge($m[1], $m[2]) as $href) {
+            if ($href !== '') {
+              $add($href);
+            }
+          }
+        }
+      }
+    };
+    $walk($ops);
+    return $out;
   }
 
   /**

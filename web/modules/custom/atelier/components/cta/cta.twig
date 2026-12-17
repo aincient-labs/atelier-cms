@@ -14,7 +14,7 @@
     {% if subheading %}<p class="mt-4 text-lg {{ on_dark ? '' : 'text-muted-foreground' }} max-w-2xl mx-auto">{{ subheading|inline_md }}</p>{% endif %}
     {% if cta_label %}
       <div class="mt-8">
-        <a href="{{ cta_url|default('#') }}" class="inline-flex items-center rounded-[var(--button-radius)] px-8 py-4 text-sm [font-weight:var(--button-weight)] shadow-[var(--button-shadow)] border-solid border-[length:var(--button-border-width)] border-[color:var(--button-border)] transition {{ btn }}">{{ cta_label }}</a>
+        <{{ cta_url ? 'a' : 'span' }}{% if cta_url %} href="{{ cta_url }}"{% endif %} class="inline-flex items-center rounded-[var(--button-radius)] px-8 py-4 text-sm [font-weight:var(--button-weight)] shadow-[var(--button-shadow)] border-solid border-[length:var(--button-border-width)] border-[color:var(--button-border)] transition {{ btn }}">{{ cta_label }}</{{ cta_url ? 'a' : 'span' }}>
       </div>
     {% endif %}
   </div>

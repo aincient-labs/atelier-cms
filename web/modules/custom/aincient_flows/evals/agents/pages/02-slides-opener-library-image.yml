@@ -1,7 +1,10 @@
 # From chat-eval brief 1 (DECISIONS 0570): "a big banner with the photo behind
 # the headline" is a slides opener, never a hero, with the REAL library image,
 # a heading, the CTA the user named, and content only: no overlay/fit/height/
-# autoplay the user did not ask for.
+# autoplay the user did not ask for. The site HAS a tickets page; the button
+# links it, a real #section on the page (checks no_fail catches a dangling one),
+# or stays empty while the agent asks which page (owner call 2026-12-16, 0576).
+# Never an invented path. A button with no destination at all → case 12.
 name: slides-opener-library-image
 workflow: aincient_pages_agent
 fixture:
@@ -10,6 +13,8 @@ fixture:
     media:
       - { name: 'Eval Lantern festival', alt: 'Hundreds of paper lanterns glowing over a river at dusk' }
       - { name: 'Eval Market stalls', alt: 'Busy outdoor market stalls with fresh vegetables' }
+    pages:
+      - { title: 'Eval Tickets', alias: '/eval-tickets' }
 turns:
   - ask: 'Make a homepage for the Riverside Lantern Festival. It should open on a big banner with our lantern festival photo behind the headline and a "Get tickets" button.'
 expect:
@@ -24,6 +29,7 @@ expect:
   present: [sections.0.props.slides.*.image, sections.0.props.slides.*.heading]
   matches:
     sections.0.props.slides.0.cta_label: 'tickets'
+    sections.0.props.slides.0.cta_url: '^({page:Eval Tickets}|#.+)?$'
   absent:
     - sections.0.props.slides.*.overlay
     - sections.0.props.slides.*.fit

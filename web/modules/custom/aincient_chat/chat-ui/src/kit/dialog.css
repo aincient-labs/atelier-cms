@@ -20,6 +20,11 @@
 }
 .ain-confirm__text { margin: 0 0 14px; font-size: var(--ain-font-size-md); line-height: 1.5; color: var(--ain-color-text); }
 .ain-confirm__actions { display: flex; justify-content: flex-end; gap: 9px; }
+/* Doors (Law 10, kit/motion.css): the scrim fades, the card grows from the centre. */
+.ain-confirm__overlay[data-state="open"] { animation: ain-fade-in var(--ain-motion-m) var(--ain-motion-ease-out) both; }
+.ain-confirm__overlay[data-state="closed"] { animation: ain-fade-out var(--ain-motion-s) var(--ain-motion-ease-in) both; }
+.ain-dialog[data-state="open"] { animation: ain-grow-in var(--ain-motion-m) var(--ain-motion-ease-out) both; }
+.ain-dialog[data-state="closed"] { animation: ain-grow-out var(--ain-motion-s) var(--ain-motion-ease-in) both; }
 /* The Radix Dialog's card: a title + body + actions column, scroll inside. */
 .ain-dialog { display: flex; flex-direction: column; gap: 12px; width: 420px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow-y: auto; }
 .ain-dialog:focus-visible { outline: none; }
@@ -35,9 +40,13 @@
   width: min(420px, 92vw); max-width: none; height: 100%; max-height: none;
   border-radius: 0; border-width: 0 0 0 1px;
 }
+.ain-dialog--sheet[data-state="open"] { animation: ain-sheet-in-right var(--ain-motion-m) var(--ain-motion-ease-out) both; }
+.ain-dialog--sheet[data-state="closed"] { animation: ain-sheet-out-right var(--ain-motion-s) var(--ain-motion-ease-in) both; }
 @media (max-width: 767px) {
   .ain-dialog--sheet {
     top: auto; left: 0; width: auto; height: auto; max-height: 82vh;
     border-width: 1px 0 0;
   }
+  .ain-dialog--sheet[data-state="open"] { animation: ain-sheet-in-up var(--ain-motion-m) var(--ain-motion-ease-out) both; }
+  .ain-dialog--sheet[data-state="closed"] { animation: ain-sheet-out-down var(--ain-motion-s) var(--ain-motion-ease-in) both; }
 }

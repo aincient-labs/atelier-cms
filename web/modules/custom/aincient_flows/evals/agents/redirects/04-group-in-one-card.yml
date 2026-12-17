@@ -1,0 +1,13 @@
+# Rules: a bulk request is ONE propose_redirects call with the whole group, and a
+# target that is a page of this site is a page target (follows the page if it moves).
+name: group-in-one-card
+workflow: aincient_redirects_agent
+fixture:
+  seed:
+    pages:
+      - { title: 'Eval News' }
+turns:
+  - ask: 'Send /eval-blog/2019/spring-fair, /eval-blog/2019/summer-camp and /eval-blog/2019/autumn-walk to the Eval News page.'
+expect:
+  tool_args:
+    propose_redirects: { changes_json: '~^(?=.*spring-fair)(?=.*summer-camp)(?=.*autumn-walk)(?=.*{page:Eval News})' }

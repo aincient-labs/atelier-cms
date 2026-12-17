@@ -10,7 +10,7 @@
 .ain-skeleton {
   display: block; border-radius: 0;
   background: color-mix(in oklch, var(--ain-color-text) 8%, transparent);
-  animation: ain-mic-pulse 1.4s ease-in-out infinite;
+  animation: ain-mic-pulse var(--ain-motion-loop-pulse) var(--ain-motion-ease-in-out) infinite;
 }
 /* The 150ms-late fade-in a skeleton container uses (Law 09: under ~150ms show nothing). */
 @keyframes ain-skel-in { to { opacity: 1; } }

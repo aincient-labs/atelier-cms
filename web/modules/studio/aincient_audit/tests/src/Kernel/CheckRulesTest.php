@@ -167,6 +167,30 @@ final class CheckRulesTest extends KernelTestBase {
   }
 
   /**
+   * (b1) A button with a label and no destination is a WARN (0576), named by
+   * its label, found in nested rows too; a linked button is not reported.
+   */
+  public function testButtonWithoutDestinationWarns(): void {
+    $node = $this->makePage([
+      ['component' => 'hero', 'props' => ['heading' => 'Lanterns', 'cta_label' => 'Get tickets', 'cta_url' => '', 'secondary_label' => 'About', 'secondary_url' => '/user/login']],
+      ['component' => 'pricing', 'props' => ['heading' => 'Plans', 'tiers' => [['name' => 'Day', 'price' => '10', 'cta_label' => 'Buy']]]],
+    ]);
+
+    $findings = $this->byId($this->container->get('aincient_audit.check.internal_links')->evaluate($node));
+
+    $this->assertArrayHasKey('links.no_destination', $findings);
+    $f = $findings['links.no_destination'];
+    $this->assertSame('warn', $f['severity']);
+    $this->assertSame('Buttons without a destination', $f['title']);
+    $this->assertStringContainsString('“Get tickets”', $f['detail']);
+    $this->assertStringContainsString('“Buy”', $f['detail']);
+    $this->assertStringNotContainsString('About', $f['detail']);
+    $props = array_column($f['remediation']['target']['locations'], 'prop');
+    $this->assertSame(['cta_url', 'tiers.0.cta_url'], $props);
+    $this->assertFalse($f['remediation']['aiFixable'], 'Only the person knows where it should go.');
+  }
+
+  /**
    * (b2) A broken path linked from several places is ONE finding (0453 S4):
    * it names every place the schema writes it — nested props and Markdown
    * link targets included — and counts the links on the rendered page.

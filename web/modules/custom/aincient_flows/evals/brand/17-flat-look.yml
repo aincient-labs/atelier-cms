@@ -1,0 +1,10 @@
+# Shape recipe: flat ⇒ shadow_strength "0".
+name: flat-look
+status: guided
+saved_tokens:
+  shadow_strength: '0.3'
+ask: remove all shadows, I want a completely flat look
+expect:
+  status: completed
+  delegations.shape: ">= 1"
+  slice.shadow_strength: /^0(\.0+)?$/

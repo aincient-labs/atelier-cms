@@ -20,6 +20,11 @@
 #                          previous release (the newest v* tag before this candidate, its image in
 #                          this repo's registry; LANE_UPGRADE_FROM overrides) upgrades onto an image
 #                          built from the candidate. No earlier release = nothing to upgrade from.
+#   floor                  tools/lane/floor.sh: the upgrade floor (0566, 0578). Every site that may
+#                          reach this candidate (released floor..previous release) can: the floor
+#                          never goes down, every extension installed in such a release still has
+#                          code in the candidate (listed from a --no-dev install), and every deleted
+#                          update ships in the floor release. No earlier release = skipped.
 #   contract               the console API contract suite (scripts/contract-suite.sh, Schemathesis)
 #                          against a fresh appliance built from the candidate; no model calls.
 #
@@ -364,6 +369,43 @@ job_upgrade() {
   DOCKER_BUILDKIT=1 docker build "${secret[@]}" -f docker/Dockerfile -t "$UPGRADE_IMAGE" . >/dev/null
   extra --arg from "$from" --arg old "$old" '. + {upgrade: {from: $from, image: $old}}'
   OLD_IMAGE="$old" NEW_IMAGE="$UPGRADE_IMAGE" bash docker/tests/upgrade-from-released.sh
+}
+
+# The upgrade floor (0566, 0578). Needs the history and tags, which the shared checkout has
+# (lane-gate.yml fetch-depth: 0); floor.sh refuses a shallow clone rather than skip. Rule 2 needs
+# the extensions the candidate IMAGE carries: the image is a `composer install --no-dev` with every
+# tests/ dir deleted (docker/Dockerfile), so the same install, read without tests/, is that list.
+# LANE_FLOOR_INVENTORY (a file, one extension per line) skips the install (tests).
+floor_inventory() {   # $1 = output file
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    COMPOSER_AUTH="$(jq -cn --arg t "$GITHUB_TOKEN" '{"github-oauth": {"github.com": $t}}')"
+    export COMPOSER_AUTH
+  fi
+  local try ok=0
+  for try in 1 2 3; do
+    say "composer install --no-dev (try $try/3)"
+    if composer install --no-dev --no-interaction --no-progress --prefer-dist --ignore-platform-reqs; then ok=1; break; fi
+    [ "$try" -lt 3 ] && sleep $((try * 20))
+  done
+  [ "$ok" = 1 ] || return 1
+  find web/core web/modules web/themes web/profiles -name '*.info.yml' \
+      -not -path '*/tests/*' -not -path '*/node_modules/*' 2>/dev/null \
+    | sed -E 's#.*/([^/]+)\.info\.yml$#\1#' | sort -u >"$1"
+  say "extension inventory: $(wc -l <"$1") extensions"
+  [ -s "$1" ]
+}
+job_floor() {
+  local f inv rc=0
+  f="$(mktemp)"; echo '{}' >"$f"
+  inv="${LANE_FLOOR_INVENTORY:-}"
+  if [ -z "$inv" ]; then
+    inv="$WORK/floor-inventory.txt"; mkdir -p "$WORK"
+    floor_inventory "$inv" || { jq '. + {error: "could not install the candidate to list its extensions"}' "$f" >"$f.t" && mv "$f.t" "$f"; rc=1; }
+  fi
+  [ "$rc" -ne 0 ] || LANE_FLOOR_INVENTORY="$inv" bash "$LANE/floor.sh" --json "$f" || rc=$?
+  extra --slurpfile f "$f" '. + {floor: $f[0]}'
+  rm -f "$f"
+  return "$rc"
 }
 
 # The console API contract (lean m1-3): Schemathesis against a fresh appliance built from the

@@ -32,10 +32,12 @@
   cursor: pointer; text-decoration: none; font: inherit; font-size: var(--ain-font-size-md); line-height: 16px;
   color: var(--ain-color-text); background: transparent; border: 1px solid var(--ain-color-border);
   border-radius: var(--ain-radius-md); padding: 0 12px;
-  transition: border-color .12s, background .12s, color .12s;
+  transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out), background var(--ain-motion-xs) var(--ain-motion-ease-out), color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 /* Hover darkens the hairline to ink — no ground, no lift. */
 .ain-topbtn:not(:disabled):hover { border-color: var(--ain-color-text); }
+/* Press (0579, call 2): colour only, within xs — no squash, no spring. */
+.ain-topbtn:not(:disabled):active { border-color: var(--ain-color-text); background: var(--ain-color-border); }
 .ain-topbtn:disabled {
   opacity: 1; background: var(--ain-color-surface-raised); border-color: var(--ain-color-border);
   color: var(--ain-color-text-faint);
@@ -59,6 +61,7 @@
    would multiply into a control panel. */
 .ain-topbtn--quiet { border-color: transparent; background: transparent; color: var(--ain-color-text-muted); }
 .ain-topbtn--quiet:not(:disabled):hover { background: transparent; border-color: transparent; color: var(--ain-color-text); }
+.ain-topbtn--quiet:not(:disabled):active { background: var(--ain-color-border); border-color: transparent; color: var(--ain-color-text); }
 .ain-topbtn--quiet:disabled { background: transparent; border-color: transparent; }
 /* Armed/on state for toggle buttons (e.g. Compare) — the well + an ink rule,
    never the primary fill: a toggle is a state, not the screen's one promise. */
@@ -75,9 +78,10 @@
   display: inline-grid; place-items: center; min-width: var(--ain-size-control-md); height: var(--ain-size-control-md); padding: 0 7px; box-sizing: border-box;
   cursor: pointer; color: var(--ain-color-text-muted); background: transparent;
   border: 1px solid transparent; border-radius: var(--ain-radius-md); font: inherit; font-size: var(--ain-size-icon-md);
-  transition: color .12s, background .12s, border-color .12s;
+  transition: color var(--ain-motion-xs) var(--ain-motion-ease-out), background var(--ain-motion-xs) var(--ain-motion-ease-out), border-color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-iconbtn:not(:disabled):hover { color: var(--ain-color-text); border-color: var(--ain-color-border); }
+.ain-iconbtn:not(:disabled):active { color: var(--ain-color-text); border-color: var(--ain-color-border-strong); background: var(--ain-color-border); }
 .ain-iconbtn--on { color: var(--ain-color-text); background: var(--ain-color-accent-tint); }
 /* The CONFIRM step of a destructive flow: brick text and a brick hairline on a
    clear ground, NEVER a fill — the fill means one thing, the primary. Hover
@@ -88,7 +92,8 @@
   background: transparent;
   color: var(--ain-color-danger);
 }
-.ain-topbtn--danger:not(:disabled):hover {
+.ain-topbtn--danger:not(:disabled):hover,
+.ain-topbtn--danger:not(:disabled):active {
   border-color: var(--ain-color-danger);
   box-shadow: inset 0 0 0 1px var(--ain-color-danger);
 }

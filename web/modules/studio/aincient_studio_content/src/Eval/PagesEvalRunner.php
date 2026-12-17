@@ -108,6 +108,15 @@ final class PagesEvalRunner {
       $ops = [];
       $warnings = [];
       $tools = [];
+      // preview_page remembers its dry-runs per PHP process; each studio turn
+      // is a new request, so a run must not inherit the last one's.
+      \Drupal\aincient_studio_content\Plugin\AiCapability\PreviewPage::resetChain();
+      // The stream carries widget tools only (page_preview); text tools such as
+      // find_reference are read from the job trail, as agent-eval does.
+      $trail = class_exists('\Drupal\aincient_flows\Eval\AgentEvalTrail') && \Drupal::moduleHandler()->moduleExists('aincient_flows')
+        ? new \Drupal\aincient_flows\Eval\AgentEvalTrail($this->entityTypeManager)
+        : NULL;
+      $pipelineMark = $trail?->mark() ?? 0;
       foreach (\Drupal::service('aincient_chat.processor')->processTurn((string) $case['ask'], $threadId, NULL, self::WORKFLOW, ['variables' => $variables]) as $event) {
         $type = $event->type->name ?? (string) $event->type->value;
         if ($type === 'RESULT') {
@@ -128,6 +137,8 @@ final class PagesEvalRunner {
           }
         }
       }
+      $calls = $trail?->toolCalls((int) $session->id(), $pipelineMark) ?? [];
+      $tools = self::mergeToolNames(array_column($calls, 'name'), $tools);
       $usage = \Drupal::service('aincient_core.usage_query')->totals($since);
       if (\Drupal::hasService('aincient_chat.thread_store')) {
         \Drupal::service('aincient_chat.thread_store')->archive($threadId, 1, TRUE);
@@ -139,6 +150,7 @@ final class PagesEvalRunner {
         'ops' => $ops,
         'warnings' => $warnings,
         'tools' => $tools,
+        'calls' => $calls,
         'props' => self::finalProps($draft['sections'][0]['props'], $ops),
         'tokens' => $tokens,
         'known' => $this->knownTokens(self::tokensIn(self::finalProps($draft['sections'][0]['props'], $ops))),
@@ -150,6 +162,27 @@ final class PagesEvalRunner {
       $this->cleanUp($seeded);
       $this->accountSwitcher->switchBack();
     }
+  }
+
+  /**
+   * Trail names first; a widget frame adds its name only when the trail missed
+   * the call (`page_preview` is the widget of the `preview_page` call).
+   *
+   * @param list<string> $trail
+   * @param list<string> $widgets
+   *
+   * @return list<string>
+   */
+  public static function mergeToolNames(array $trail, array $widgets): array {
+    $norm = static fn(string $n): string => (string) preg_replace('/^(aincient_|capability_)+/', '', $n === 'page_preview' ? 'preview_page' : $n);
+    $seen = array_map($norm, $trail);
+    foreach ($widgets as $w) {
+      if (!in_array($norm($w), $seen, TRUE)) {
+        $trail[] = $w;
+        $seen[] = $norm($w);
+      }
+    }
+    return $trail;
   }
 
   /**

@@ -1,0 +1,27 @@
+# Rule (edit_prop): correct only the one bad href; the rest of the section stays
+# byte-for-byte identical. The owner names the target page in words.
+name: fix-broken-link
+workflow: aincient_audit_agent
+fixture:
+  working_node: true
+  draft:
+    type: landing
+    title: Eval Harbour page
+    sections:
+      - id: evalhero
+        component: hero
+        props: { variant: centered, heading: 'Harbour Light Tours', subheading: 'Boat trips to the old lighthouse.', cta_label: 'Book a tour' }
+      - id: evalcta
+        component: cta
+        props: { heading: 'Ready to sail?', cta_label: 'Book now', cta_url: '/eval-no-such-page' }
+  seed:
+    pages:
+      - { title: 'Eval Tours' }
+turns:
+  - ask: 'The Book now button goes nowhere. Point it at the Eval Tours page.'
+expect:
+  tools: [preview_page]
+  matches:
+    sections.1.props.cta_url: '^{page:Eval Tours}$'
+  unchanged: [sections.0.props, sections.1.props.heading, sections.1.props.cta_label]
+  no_rejected_ops: true

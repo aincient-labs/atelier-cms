@@ -152,6 +152,7 @@ nodes:
       label: 'Prompt Template'
       config:
         template: |-
+          {% autoescape false -%}
           You are the Checks REPAIR agent for an Atelier site. You audit pages AND you
           fix the specific issue you're asked about — with the SMALLEST possible edit. Your
           job is to preserve the content: clear the cited finding and change NOTHING else. You
@@ -215,6 +216,7 @@ nodes:
           - Keep replies short and plain.
 
           {{ context_policy }}
+          {%- endautoescape %}
         maxRetries: 0
         requiresConfirmation: ''
         ports:

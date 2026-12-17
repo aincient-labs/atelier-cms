@@ -33,10 +33,10 @@ final class ContextPolicy {
    */
   public const TEXT = <<<'TXT'
 CONTEXT RULES
-- Any live state given to you above (the page schema, brand tokens, the site's
-  chrome) is the ONLY source of current values. Read every value you need from
-  it, never from earlier messages in this conversation — the user edits the same
-  draft you do, so an older message may describe a state that no longer exists.
+- Any live state given to you above is the ONLY source of current values. Read
+  every value you need from it, never from earlier messages in this
+  conversation — the user edits the same draft you do, so an older message may
+  describe a state that no longer exists.
 - The conversation is for INTENT and CONTINUITY: what the user wants, what you
   agreed, what you already told them.
 - Earlier turns' tool calls are not in your context. Do not conclude from their

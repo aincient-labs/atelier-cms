@@ -27,7 +27,7 @@
 # Bumped only on a BREAKING shape change. A client that doesn't understand the
 # value ignores the whole document and keeps its bundled copy.
 schema: 1
-updated: '2026-11-28'
+updated: '2026-12-17'
 
 # ---------------------------------------------------------------------------
 # Quality labels — which providers and models we back.
@@ -94,8 +94,10 @@ models:
   openai:
     recommended: []
     tested: []
-    # 2026-11-28: OpenAI lists gpt-5.4-nano as deprecated (no date); moved down on that
-    # fact alone. The profiles' fast tier moved to gpt-5.6-luna.
+    # 2026-11-28: OpenAI lists gpt-5.4-nano as deprecated; moved down on that fact alone.
+    # 2026-12-16: dated — gpt-5.4-nano shuts down 2027-04-01, gpt-4.1/-mini and gpt-4o/-mini
+    # 2027-01-14 (all → gpt-6-luna). The profiles moved to the GPT-6 generation with the
+    # 5.6 models kept as fallbacks; GPT-6 is unlabelled — untested here.
     not-recommended: [gpt-3.5, gpt-4, gpt-4o, gpt-4o-mini, gpt-4.1, o1, o3, gpt-5.4-nano]
   # The Flash needle used to be a bare `flash`, which blanket-condemned every
   # current and future Gemini Flash model on the strength of testing done against
@@ -111,6 +113,7 @@ models:
   # 2026-11-28: Google deprecated gemini-2.5-flash-image (shutdown 2027-03-15) and
   # names gemini-3.1-flash-lite-image as its replacement — which is now the
   # profiles' image pick, but untested here, so no model carries `recommended`.
+  # 2026-12-16: the 2.5 fallback is out of every profile.
   nanobanana:
     recommended: []
     tested: []
@@ -162,13 +165,13 @@ models:
 #
 # ON IMMUTABILITY (DECISIONS 0247). Every id below is a specific model, never a
 # floating alias: no `-latest`, no `~`-prefixed pointer. Note that Anthropic's
-# Claude 5 family and OpenAI's GPT-5.6 family currently expose UNDATED ids
-# (`claude-sonnet-5-5`, `gpt-5.6-terra`) — those name one model generation and are
+# Claude 5 family and OpenAI's GPT-5.6/GPT-6 families currently expose UNDATED ids
+# (`claude-sonnet-5-5`, `gpt-6.2-sol`) — those name one model generation and are
 # what the APIs actually serve, which is categorically different from a `-latest`
 # alias that silently re-points to whatever ships next. Where a vendor publishes a
 # dated snapshot as the canonical id (`ministral-8b-2512`), we use it.
 #
-# VERIFIED 2026-11-28 against the vendors' model, deprecation and pricing pages
+# VERIFIED 2026-12-16 against the vendors' model, deprecation and pricing pages
 # (docs, not a live API listing; anthropic + nanobanana were last checked against
 # the live catalogues 2026-07-25):
 #   anthropic — https://platform.claude.com/docs/en/about-claude/models/overview
@@ -180,8 +183,10 @@ models:
 
 profiles:
 # PREVIOUS-GENERATION FALLBACKS (2026-11-28). Each Claude 5.5 pick is followed by
-# the model it replaced. A catalogue that lists 5.5 binds 5.5 (first match wins);
-# one that does not yet — a LiteLLM proxy pinned to older ids, typically — still
+# the model it replaced; since 2026-12-16 each GPT-6 pick is followed by its GPT-5.6
+# counterpart, and gemini-3.8-flash by gemini-3.6-flash, for the same reason.
+# A catalogue that lists 5.5 binds 5.5 (first match wins); one that does not yet —
+# a LiteLLM proxy pinned to older ids, typically — still
 # lands on the same Claude tier instead of falling through to tierHints() and an
 # expensive pick. Drop a fallback once its vendor retires it.
   value:
@@ -193,29 +198,32 @@ profiles:
       reasoning:
         - anthropic:claude-haiku-5-5
         - anthropic:claude-haiku-4-5-20251001
+        - openai:gpt-6-luna
         - openai:gpt-5.6-luna
         - mistral:mistral-small-2603
         - gemini:gemini-3.5-flash-lite
       task:
         - anthropic:claude-haiku-5-5
         - anthropic:claude-haiku-4-5-20251001
+        - openai:gpt-6-luna
         - openai:gpt-5.6-luna
         - mistral:mistral-small-2603
         - gemini:gemini-3.5-flash-lite
       fast:
         - anthropic:claude-haiku-5-5
         - anthropic:claude-haiku-4-5-20251001
+        - openai:gpt-6-luna
         - openai:gpt-5.6-luna
         - mistral:ministral-8b-2512
         - gemini:gemini-3.5-flash-lite
       vision:
         - anthropic:claude-haiku-5-5
         - anthropic:claude-haiku-4-5-20251001
+        - openai:gpt-6-luna
         - openai:gpt-5.6-luna
         - gemini:gemini-3.5-flash-lite
       image:
         - nanobanana:gemini-3.1-flash-lite-image
-        - nanobanana:gemini-2.5-flash-image
 
   balanced:
     label: Balanced
@@ -224,29 +232,35 @@ profiles:
       reasoning:
         - anthropic:claude-sonnet-5-5
         - anthropic:claude-sonnet-5
+        - openai:gpt-6.2-sol
         - openai:gpt-5.6-terra
         - mistral:mistral-large-4-0
+        - gemini:gemini-3.8-flash
         - gemini:gemini-3.6-flash
       task:
         - anthropic:claude-haiku-5-5
         - anthropic:claude-haiku-4-5-20251001
+        - openai:gpt-6-luna
         - openai:gpt-5.6-luna
         - mistral:mistral-small-2603
+        - gemini:gemini-3.8-flash
         - gemini:gemini-3.6-flash
       fast:
         - anthropic:claude-haiku-5-5
         - anthropic:claude-haiku-4-5-20251001
+        - openai:gpt-6-luna
         - openai:gpt-5.6-luna
         - mistral:ministral-8b-2512
         - gemini:gemini-3.5-flash-lite
       vision:
         - anthropic:claude-sonnet-5-5
         - anthropic:claude-sonnet-5
+        - openai:gpt-6.2-sol
         - openai:gpt-5.6-terra
+        - gemini:gemini-3.8-flash
         - gemini:gemini-3.6-flash
       image:
         - nanobanana:gemini-3.1-flash-lite-image
-        - nanobanana:gemini-2.5-flash-image
 
   quality:
     label: Best quality
@@ -255,6 +269,7 @@ profiles:
       reasoning:
         - anthropic:claude-opus-5-5
         - anthropic:claude-opus-5
+        - openai:gpt-6.3-astra
         - openai:gpt-5.6-sol
         - anthropic:claude-sonnet-5-5
         - anthropic:claude-sonnet-5
@@ -262,6 +277,7 @@ profiles:
       task:
         - anthropic:claude-sonnet-5-5
         - anthropic:claude-sonnet-5
+        - openai:gpt-6.2-sol
         - openai:gpt-5.6-terra
         - mistral:mistral-large-4-0
       # Even at "best quality", `fast` stays cheap — the tier exists precisely to
@@ -270,6 +286,7 @@ profiles:
       fast:
         - anthropic:claude-haiku-5-5
         - anthropic:claude-haiku-4-5-20251001
+        - openai:gpt-6-luna
         - openai:gpt-5.6-luna
         - mistral:ministral-8b-2512
       # Vision is Sonnet, not Opus: describing an image is not a reasoning task,
@@ -277,16 +294,16 @@ profiles:
       vision:
         - anthropic:claude-sonnet-5-5
         - anthropic:claude-sonnet-5
+        - openai:gpt-6.2-sol
         - openai:gpt-5.6-sol
+        - gemini:gemini-3.8-flash
         - gemini:gemini-3.6-flash
       # Nano Banana Pro — studio-quality output, and the one place in this profile
-      # where paying more genuinely buys a different result. Then the value pick,
-      # then the deprecated 2.5 image model as a last resort for a catalogue that
-      # does not list 3.1 Flash-Lite Image yet (shutdown 2027-03-15: drop it then).
+      # where paying more genuinely buys a different result. Then the value pick.
+      # (gemini-2.5-flash-image dropped 2026-12-16 ahead of its 2027-03-15 shutdown.)
       image:
         - nanobanana:gemini-3-pro-image
         - nanobanana:gemini-3.1-flash-lite-image
-        - nanobanana:gemini-2.5-flash-image
 
 # The profile applied when an operator hasn't chosen one.
 default_profile: balanced

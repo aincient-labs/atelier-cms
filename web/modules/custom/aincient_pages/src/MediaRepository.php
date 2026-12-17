@@ -55,7 +55,22 @@ final class MediaRepository {
   ) {}
 
   /**
-   * Recent image media, newest first, optionally filtered by a name substring.
+   * Words a description search skips: they say how something is asked for, not
+   * what the picture shows ("the photo of the red kayak on the lake").
+   */
+  private const SEARCH_FILLER = [
+    'a', 'an', 'the', 'of', 'on', 'in', 'at', 'to', 'and', 'or', 'with', 'for',
+    'from', 'by', 'photo', 'photos', 'photograph', 'picture', 'pictures', 'image', 'images',
+  ];
+
+  /**
+   * Recent image media, newest first, optionally filtered by name or alt text.
+   *
+   * The query is matched word by word: every word must appear in the name or
+   * the alt text, in any order. A description ("red kayak frozen lake") finds
+   * the alt "A red kayak resting on a frozen lake", which a whole-phrase match
+   * never did. Filler words are skipped; a query of filler only is matched as
+   * it is.
    *
    * @return array<int, array{id:string, token:string, name:string, thumb:string, alt:string, width:int, height:int}>
    */
@@ -66,14 +81,34 @@ final class MediaRepository {
       ->condition('bundle', self::BUNDLE)
       ->sort('created', 'DESC')
       ->range(0, $limit);
-    $query = $query !== NULL ? trim($query) : '';
-    if ($query !== '') {
+    foreach (self::searchTerms($query ?? '') as $term) {
       // Name or alt text: people search by what the picture shows.
       $q->condition($q->orConditionGroup()
-        ->condition('name', $query, 'CONTAINS')
-        ->condition($this->sourceFieldName() . '.alt', $query, 'CONTAINS'));
+        ->condition('name', $term, 'CONTAINS')
+        ->condition($this->sourceFieldName() . '.alt', $term, 'CONTAINS'));
     }
     return $this->shape($q->execute());
+  }
+
+  /**
+   * The words a search query must all match (empty = no filter).
+   *
+   * @return list<string>
+   */
+  public static function searchTerms(string $query): array {
+    $query = trim($query);
+    if ($query === '') {
+      return [];
+    }
+    // Underscores, hyphens, dots and slashes stay inside a word, so a file-ish
+    // name ("IMG_2041", "hero-bg.jpg") is still one term.
+    $words = preg_split('/[^\p{L}\p{N}_\-.\/]+/u', mb_strtolower($query), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+    $words = array_map(static fn(string $w): string => trim($w, '.-/'), $words);
+    $terms = array_values(array_unique(array_filter(
+      $words,
+      static fn(string $w): bool => $w !== '' && !in_array($w, self::SEARCH_FILLER, TRUE),
+    )));
+    return $terms !== [] ? $terms : [$query];
   }
 
   /**
@@ -268,6 +303,30 @@ final class MediaRepository {
   }
 
   /**
+   * TRUE when the value is SHAPED like a media reference (no entity load).
+   *
+   * The forms {@see sourceBytes} accepts: a `media:<id>` / `entity:media:<id>`
+   * token or a bare numeric id. Lets a tool tell a non-reference (an agent
+   * passing a prompt placeholder such as "CURRENT IMAGE") apart from a
+   * well-formed token whose item is gone, and answer each with its own remedy.
+   */
+  public function isSourceReference(string $token): bool {
+    return $this->sourceId($token) !== NULL;
+  }
+
+  /**
+   * The media id a source reference names, or NULL when it isn't one.
+   */
+  private function sourceId(string $token): ?string {
+    $token = trim($token);
+    $ref = $this->embed->parse($token);
+    if ($ref) {
+      return $ref['type'] === 'media' ? (string) $ref['id'] : NULL;
+    }
+    return ctype_digit($token) ? $token : NULL;
+  }
+
+  /**
    * The source file's bytes for a `media:<id>` token — the image→image input.
    *
    * Resolves a media token to its underlying image file and reads it into memory
@@ -278,8 +337,7 @@ final class MediaRepository {
    * @return array{binary:string, mime:string, filename:string}|null
    */
   public function sourceBytes(string $token): ?array {
-    $ref = $this->embed->parse($token);
-    $id = $ref && $ref['type'] === 'media' ? (string) $ref['id'] : (ctype_digit($token) ? $token : NULL);
+    $id = $this->sourceId($token);
     if ($id === NULL) {
       return NULL;
     }

@@ -9,6 +9,7 @@
  *
  * One file per primitive; a new primitive adds its line here.
  */
+@import "./motion.css";
 @import "./menu.css";
 @import "./button.css";
 @import "./dialog.css";

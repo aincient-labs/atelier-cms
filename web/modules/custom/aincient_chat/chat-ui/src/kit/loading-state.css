@@ -3,10 +3,21 @@
    comes from .ain-browser__row (padding 9px 14px); the cell is held at the
    real two-line height so a loaded row lands in exactly the same place. The
    list fades in after 150ms (the account pane's pure-CSS delay, no timer). */
-.ain-loading { opacity: 0; animation: ain-skel-in .2s ease-out 150ms forwards; }
+.ain-loading { opacity: 0; animation: ain-skel-in var(--ain-motion-s) var(--ain-motion-ease-out) var(--ain-motion-wait) forwards; }
 /* Compound selectors: kit CSS loads before styles.css, where the browse row
    and cell rules live, so equal specificity would lose to them. */
 .ain-browser__row.ain-loading__row { cursor: default; }
+/* First arrival (0579, useFirstArrival): when the real rows replace the
+   placeholders for the first time, they rise one after another, 40ms apart;
+   the seventh and later arrive with the sixth, so a list is settled by about
+   half a second. Never on refilter, search or paging. Under reduced motion the
+   stagger is 0 and travel is 0: the rows fade in together. */
+.ain-browser__list[data-arrive] > li { animation: ain-rise var(--ain-motion-m) var(--ain-motion-ease-out) both; }
+.ain-browser__list[data-arrive] > li:nth-child(2) { animation-delay: var(--ain-motion-stagger); }
+.ain-browser__list[data-arrive] > li:nth-child(3) { animation-delay: calc(var(--ain-motion-stagger) * 2); }
+.ain-browser__list[data-arrive] > li:nth-child(4) { animation-delay: calc(var(--ain-motion-stagger) * 3); }
+.ain-browser__list[data-arrive] > li:nth-child(5) { animation-delay: calc(var(--ain-motion-stagger) * 4); }
+.ain-browser__list[data-arrive] > li:nth-child(n+6) { animation-delay: calc(var(--ain-motion-stagger) * 5); }
 .ain-browser__row.ain-loading__row:hover { background: transparent; }
 .ain-browser__cell.ain-loading__cell { min-height: 39px; justify-content: center; gap: 8px; }
 .ain-loading__title { height: 11px; }
@@ -17,6 +28,3 @@
 /* fields: the rail body's own stack (moved from .ain-studio-loading__body). */
 .ain-loading--fields { display: flex; flex-direction: column; gap: 10px; padding: 14px 12px; }
 .ain-loading--fields .ain-loading__last { width: 60%; }
-@media (prefers-reduced-motion: reduce) {
-  .ain-loading { animation-duration: .01ms; }
-}
