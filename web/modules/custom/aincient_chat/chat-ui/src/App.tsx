@@ -132,6 +132,7 @@ import { subscribeNewPageRequest } from "./new-page-request";
 import { isPageDirty } from "./page-dirty";
 import { ErrorBoundary } from "./kit/error-boundary";
 import { ThreadEndState } from "./thread-end-state";
+import { markThreadLeaving, switchMoves, useThreadLeaving } from "./thread-leave";
 import { getDocEnd, subscribeDocEnd } from "./doc-end-state";
 import {
   getPendingWrapup,
@@ -869,6 +870,9 @@ function ChatThread({ onToggleSidebar, docked = false }: { onToggleSidebar: () =
   // Reset key for the transcript boundary below: a thread change remounts it
   // clean, so a render race during the switch never persists past it.
   const threadId = useActiveThreadId();
+  // A navigation has committed but the runtime still shows the thread it left:
+  // hide that transcript at once rather than let it linger (thread-leave.ts).
+  const leaving = useThreadLeaving(threadId);
   // The active thread's backend id + wrapped-up state: a sealed thread swaps the
   // composer for the celebration end-state (read-only), and a just-published
   // thread shows the cancelable wrap-up offer in the same slot.
@@ -936,7 +940,7 @@ function ChatThread({ onToggleSidebar, docked = false }: { onToggleSidebar: () =
   const body = flow?.description || "Pages, posts, whole sites — just say the word.";
   const asks = starterAsks(flow);
   return (
-    <ThreadPrimitive.Root className="ain-thread">
+    <ThreadPrimitive.Root className="ain-thread" data-leaving={leaving || undefined}>
       <PanelBar
         className="ain-panelbar--chat"
         lead={
@@ -956,7 +960,13 @@ function ChatThread({ onToggleSidebar, docked = false }: { onToggleSidebar: () =
             <IconButton
               label={fresh ? "You're already in a fresh chat — it starts with a clean slate" : "New chat — starts fresh, with a clean context"}
               disabled={fresh}
-              onClick={() => guardedSwitch(() => void runtime.switchToNewThread())}
+              onClick={() =>
+                guardedSwitch(() => {
+                  const current = runtime.activeThread();
+                  if (switchMoves(current, null)) markThreadLeaving(current.id);
+                  runtime.switchToNewThread();
+                })
+              }
             >
               <PlusIcon />
             </IconButton>

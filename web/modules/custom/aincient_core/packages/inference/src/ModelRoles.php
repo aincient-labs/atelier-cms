@@ -227,7 +227,7 @@ final class ModelRoles {
     // re-pick; a needle per variant would not survive the next model release.
     $multiVendor = [
       self::REASONING => [
-        'opus', 'gpt-5.6-sol', 'gpt-5.6-terra', 'sonnet', 'gpt-5', 'mistral-large',
+        'opus', '-astra', '-sol', 'gpt-5.6-terra', 'sonnet', 'gpt-5', 'mistral-large',
         'deepseek-reasoner', 'deepseek-r1',
         'kimi-k3', 'kimi-k2-thinking',
         'glm-5', 'glm-4.7', 'glm-4.6',
@@ -235,7 +235,7 @@ final class ModelRoles {
         'pro',
       ],
       self::TASK => [
-        'sonnet', 'gpt-5.6-luna', 'haiku', 'gpt-5', 'mistral-medium',
+        'sonnet', 'gpt-6-luna', 'gpt-5.6-luna', 'haiku', 'gpt-5', 'mistral-medium',
         'deepseek-chat', 'deepseek-v',
         'kimi-k2.6', 'kimi-k2.7', 'kimi-k2',
         'glm-4.7', 'glm-4.6',
@@ -243,7 +243,7 @@ final class ModelRoles {
         'flash',
       ],
       self::FAST => [
-        'haiku', 'nano', 'mini',
+        'haiku', 'nano', 'mini', 'luna',
         'deepseek-chat',
         'kimi-k2.5', 'kimi-k2', 'moonshot-v1-8k',
         'glm-4.7-flash', '-air',
@@ -264,9 +264,13 @@ final class ModelRoles {
       // serve the provider, and a fallback that matches nothing the moment one
       // can. The curated document (`models.yml`) is still tried first; this is
       // what catches an account whose catalogue names none of its candidates.
+      // 2026-12-17 (0580): GPT-6 renamed the tiers — astra is the top model, sol the
+      // middle one (sol was the TOP of 5.6), luna the small one. `-astra` / `-sol`
+      // are version-free so 6.x point releases still match; either sol is a sound
+      // reasoning landing place.
       'openai' => [
-        self::REASONING => ['gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6', 'gpt-5'],
-        self::TASK => ['gpt-5.6-luna', 'gpt-5.6', 'gpt-5'],
+        self::REASONING => ['-astra', '-sol', 'gpt-5.6-terra', 'gpt-5.6', 'gpt-5'],
+        self::TASK => ['gpt-6-luna', 'gpt-5.6-luna', 'gpt-5.6', 'gpt-5'],
         self::FAST => ['nano', 'mini', 'luna'],
       ],
       // Mistral had no entry at all until it became connectable. `magistral` is

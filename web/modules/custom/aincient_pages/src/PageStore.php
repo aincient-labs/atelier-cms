@@ -335,7 +335,11 @@ final class PageStore {
   public static function keepSet(array $schema): array {
     $keep = [];
     // Accepts a merged schema (`sections`) or a stored structure layer (`slots`).
-    foreach (array_merge($schema['sections'] ?? [], $schema['slots'] ?? []) as $section) {
+    // Either may arrive malformed from a client (a string `sections` 500'd
+    // /atelier/page/apply in the contract suite): a non-list keeps nothing.
+    $sections = is_array($schema['sections'] ?? NULL) ? $schema['sections'] : [];
+    $slots = is_array($schema['slots'] ?? NULL) ? $schema['slots'] : [];
+    foreach (array_merge($sections, $slots) as $section) {
       if (!is_array($section) || !is_string($section['id'] ?? NULL) || !is_string($section['component'] ?? NULL)) {
         continue;
       }
@@ -711,7 +715,8 @@ final class PageStore {
    *
    * Sections are addressed by their stable `id` (preferred — survives reordering)
    * or, as a fallback, by 0-based `index`. add_section mints a fresh id — unless
-   * it names `replaces`, which keeps the replaced slot's id. CONVERTING a section
+   * it names `replaces`, which keeps the replaced slot's id, or carries a valid,
+   * unused `id` (pinned by preview_page so its dry run and this apply agree). CONVERTING a section
    * to another component must keep the id (update_section {component} or
    * add_section {replaces}): the per-language content overlay is keyed by slot id,
    * so a remove+add discards that slot's translations without a word.
@@ -764,7 +769,7 @@ final class PageStore {
   public function applyOps(array $schema, array $ops, bool $typeLocked = FALSE): array {
     $work = [
       'type' => $this->clampKind($schema['type'] ?? ''),
-      'title' => (string) ($schema['title'] ?? 'AIncient page'),
+      'title' => is_scalar($schema['title'] ?? NULL) ? (string) $schema['title'] : 'AIncient page',
       'sections' => [],
     ];
     // Carry the SEO/meta override block forward so set_meta ops merge onto the
@@ -791,7 +796,10 @@ final class PageStore {
     // against the incoming schema's keep set — DECISIONS 0455, P0).
     $used = [];
     $keep = self::keepSet($schema);
-    foreach ($schema['sections'] ?? [] as $section) {
+    foreach (is_array($schema['sections'] ?? NULL) ? $schema['sections'] : [] as $section) {
+      if (!is_array($section)) {
+        continue;
+      }
       if ($this->catalog->discovered()->isPlaceable((string) ($section['component'] ?? ''))) {
         $work['sections'][] = [
           'id' => $this->slotId($section['id'] ?? NULL, $used),
@@ -972,8 +980,13 @@ final class PageStore {
               ];
               break;
             }
+            // An id already on the op is kept when valid and free: preview_page
+            // pins one on each new section before its dry run, so the id the
+            // agent is told is the id the studio's apply stores (a later
+            // update_section in the same turn then finds it). Absent, taken or
+            // malformed → a fresh one, as before.
             $new = [
-              'id' => $this->slotId(NULL, $used),
+              'id' => $this->slotId($op['id'] ?? NULL, $used),
               'component' => $name,
               'props' => self::opProps($op, 'add_section'),
             ];

@@ -142,6 +142,25 @@ same registry-before-pull idea applied to the *other* refusal below.)
 The label is stamped by the release workflow *from the file*, so the enforced floor
 and the advertised one can't disagree.
 
+**Raising it is gated.** The release lane's `Upgrade floor` job
+(`tools/lane/floor.sh`, decisions 0566, 0578; source in `release/atelier-overlay/tools/lane/`)
+judges every site that can reach the candidate: one on a released version from the floor to
+the previous release (the newest `vX.Y.Z` tag on the candidate's own line, so a `security/X.Y`
+patch compares with the previous patch). It blocks the release when:
+
+- the floor went **down** from the previous release's;
+- an extension (module, theme, profile) listed in `core.extension` of **any release from the
+  floor on**, or of the candidate, has **no code in the candidate**. The list of what the
+  candidate carries comes from the same `composer install --no-dev` the image runs, read without
+  `tests/` dirs. This catches our modules, dropped packages, a submodule a contrib bump removed
+  and a core module a core major removed; an extension never installed from the floor on (Tome)
+  goes freely;
+- an update function deleted since the previous release is not shipped by the floor release;
+- the floor is not a released version, or anything it must read is unreadable (never a silent
+  pass).
+
+No earlier tag: skipped. The gate verdict shows the floor and the releases checked.
+
 **Enforcement.** On upgrade, converge compares the floor against
 `aincient.appliance_version` — the version State records after every successful
 converge — and if the site is older it **refuses before touching the database**,

@@ -360,6 +360,7 @@ describe("Notice, EmptyState and StudioGroup", () => {
     const { container } = render(
       <>
         <LoadingState label="Loading pages" rows={3} trailing />
+        <LoadingState label="Loading by default" />
         <LoadingState label="Loading the shelf" rows={2} thumb />
       </>,
     );
@@ -367,6 +368,8 @@ describe("Notice, EmptyState and StudioGroup", () => {
     expect(pages.getAttribute("aria-busy")).toBe("true");
     expect(pages.className).toBe("ain-browser__list ain-loading");
     expect(pages.querySelectorAll("li")).toHaveLength(3);
+    // A browse list waits on ONE placeholder row; the real rows stagger in from it (0579).
+    expect(container.querySelector('[aria-label="Loading by default"]')!.querySelectorAll("li")).toHaveLength(1);
     expect(pages.querySelectorAll(".ain-loading__badge")).toHaveLength(3);
     expect(pages.querySelector(".ain-loading__thumb")).toBeNull();
     const shelf = screen.getByRole("list", { name: "Loading the shelf" });

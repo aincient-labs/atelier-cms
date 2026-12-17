@@ -22,10 +22,17 @@
 # version with a published :vX.Y.Z tag, because that tag is the waypoint the
 # manager pulls. A floor naming an unreleased version strands every old install.
 #
-# `bin/release-appliance prepare` enforces the "when": its `upgrade floor` gate
-# (umbrella bin/upgrade-floor-check) fails a release that removed an update
-# function, one of our modules or a drupal/* package since the last release
-# without raising this value, or that names an unreleased version.
+# The release lane enforces the "when": its `Upgrade floor` gate job
+# (tools/lane/floor.sh, run by tools/lane/run.sh floor; decisions 0566, 0578)
+# fails a release when this value went DOWN, when an extension installed in any
+# release from this floor on has no code in the candidate, when an update
+# function deleted since the previous release is not shipped by the floor
+# release, or when this names an unreleased version.
+#
+# 0.5.1 since Atelier 0.43.0 (0578): views_data_export was installed up to
+# v0.4.2 and its code left in v0.22.0, so a v0.4.2 site could not upgrade to
+# anything from v0.22.0 on (converge refused: missing code). v0.5.1 still ships
+# it and uninstalls it.
 #
 # Format: one bare X.Y.Z (no leading v), comments and blank lines ignored.
-0.1.0
+0.5.1

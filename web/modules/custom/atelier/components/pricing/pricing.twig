@@ -67,7 +67,7 @@
             </ul>
           {% endif %}
           {% if t.cta_label %}
-            <a href="{{ t.cta_url|default('#') }}" class="mt-auto inline-flex items-center justify-center rounded-[var(--button-radius)] px-6 py-3 text-sm [font-weight:var(--button-weight)] transition {{ t.featured ? cta_featured : cta_plain }} hover:opacity-90">{{ t.cta_label }}</a>
+            <{{ t.cta_url ? 'a' : 'span' }}{% if t.cta_url %} href="{{ t.cta_url }}"{% endif %} class="mt-auto inline-flex items-center justify-center rounded-[var(--button-radius)] px-6 py-3 text-sm [font-weight:var(--button-weight)] transition {{ t.featured ? cta_featured : cta_plain }} hover:opacity-90">{{ t.cta_label }}</{{ t.cta_url ? 'a' : 'span' }}>
           {% endif %}
           </div>
         </div>

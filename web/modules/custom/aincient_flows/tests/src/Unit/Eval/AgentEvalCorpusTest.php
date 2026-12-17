@@ -30,7 +30,12 @@ final class AgentEvalCorpusTest extends UnitTestCase {
   public function testEverySuiteIsRegisteredAndSizedAsPromised(): void {
     $suites = AgentEvalCase::suites($this->dir());
     $this->assertEqualsCanonicalizing(AgentEvalSuites::ids(), $suites, 'A directory without a strategy (or a strategy without cases) is a mistake.');
-    $bounds = ['pages' => [8, 12], 'operator' => [8, 12], 'image' => [8, 10]];
+    // Chrome carries three tools' grammar (layout, identity, structure, menus)
+    // that lives only in the tool text since the 2026-12-17 prompt audit, so
+    // its smoke set covers each one: 5, not 3. Components, Checks and
+    // Redirects grew to 5 for the prompt baseline (0581): each suite needs a
+    // case per prompt rule, so it can show an improvement, not only a regression.
+    $bounds = ['pages' => [8, 12], 'operator' => [8, 12], 'image' => [8, 10], 'chrome' => [3, 5], 'components' => [3, 5], 'audit' => [3, 5], 'redirects' => [3, 5]];
     foreach ($suites as $suite) {
       $cases = AgentEvalCase::loadSuite($this->dir(), $suite);
       $this->assertNotEmpty($cases, $suite);

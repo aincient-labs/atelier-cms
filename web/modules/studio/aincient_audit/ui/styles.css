@@ -169,7 +169,7 @@
   display: inline-block; width: 48px; height: 4px; border-radius: 0; overflow: hidden;
   background: var(--ain-color-border);
 }
-.ain-checks-audit__meter-bar > span { display: block; height: 100%; background: var(--ain-color-accent); transition: width .2s; }
+.ain-checks-audit__meter-bar > span { display: block; height: 100%; background: var(--ain-color-accent); transition: width var(--ain-motion-s) var(--ain-motion-ease-out); }
 /* Needs you · Changed · All. */
 .ain-checks-audit__filters { margin: 8px 14px 4px; align-self: flex-start; }
 /* The count inherits its button's colour: muted at rest, on-accent when pressed

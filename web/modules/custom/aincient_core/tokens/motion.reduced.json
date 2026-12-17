@@ -1,0 +1,20 @@
+{
+  "$description": "Reduced motion (0579, call 3): travel stops, loops stop, fades of s or less stay. Emitted inside @media (prefers-reduced-motion: reduce) on every surface's base selector.",
+  "motion": {
+    "l": {
+      "$value": "{motion.s}",
+      "$description": "Bigger changes become a short fade."
+    },
+    "xl": {
+      "$value": "{motion.s}"
+    },
+    "stagger": {
+      "$value": "0ms",
+      "$description": "Everything arrives together."
+    },
+    "travel": {
+      "$value": "0",
+      "$description": "Nothing travels; opacity still fades."
+    }
+  }
+}

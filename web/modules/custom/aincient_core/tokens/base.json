@@ -155,5 +155,70 @@
       "$value": "{ref.color.cinnabar.56}",
       "$description": "The stripe of the Atelier CMS mark — the only cinnabar in the app (0501)."
     }
+  },
+  "motion": {
+    "$description": "Motion (0579, brand.md §4): five durations, three easings, the stagger step, the travel factor and the loops. Console CSS uses these, never a raw duration. Reduced motion overrides them in motion.reduced.json.",
+    "xs": {
+      "$value": "100ms",
+      "$description": "Press feedback: :active, toggles, a tint changing. Every press answers within this."
+    },
+    "s": {
+      "$value": "160ms",
+      "$description": "Small fades and exits; an overlay closing."
+    },
+    "m": {
+      "$value": "240ms",
+      "$description": "Arrivals: a message, a menu or dialog opening, a drawer or sheet, the preview frame."
+    },
+    "l": {
+      "$value": "360ms",
+      "$description": "Bigger changes: a pane resizing, something leaving the screen."
+    },
+    "xl": {
+      "$value": "500ms",
+      "$description": "Rare peaks only (first preview, Publish), never blocking a press."
+    },
+    "stagger": {
+      "$value": "40ms",
+      "$description": "Step between items arriving together; at most 6 items, the rest arrive with the sixth."
+    },
+    "wait": {
+      "$value": "150ms",
+      "$description": "Law 9: a wait shorter than this shows nothing; a skeleton or loading state fades in after it."
+    },
+    "travel": {
+      "$value": "1",
+      "$description": "Multiplies every motion distance (translate, scale offset). 0 under reduced motion, so travel stops and fades stay."
+    },
+    "ease": {
+      "$description": "Easings. Linear only for what shows time (spinners, progress sweeps).",
+      "out": {
+        "$value": "cubic-bezier(.16, 1, .3, 1)",
+        "$description": "Arriving or answering a press: fast start, soft landing. The default."
+      },
+      "in": {
+        "$value": "cubic-bezier(.5, 0, .75, 0)",
+        "$description": "Leaving the screen only."
+      },
+      "in-out": {
+        "$value": "cubic-bezier(.65, 0, .35, 1)",
+        "$description": "Moving within the screen."
+      }
+    },
+    "loop": {
+      "$description": "Ambient loops that answer nothing. Stopped under reduced motion.",
+      "spin": {
+        "$value": "900ms",
+        "$description": "Every spinner (one rotation)."
+      },
+      "pulse": {
+        "$value": "1.4s",
+        "$description": "Skeleton and recording pulses."
+      },
+      "sweep": {
+        "$value": "1.1s",
+        "$description": "The preview progress sweep."
+      }
+    }
   }
 }

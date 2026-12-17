@@ -38,9 +38,11 @@ function resolveAll(decls: [string, string][]): Map<string, string> {
 
 /** A surface's stylesheet as its two mode blocks' resolved maps. */
 function modesOf(css: string): Map<string, string>[] {
+  // Blocks in order: base mode, other mode, then the reduced-motion overrides
+  // (0579) — which hold no colour, so the mode pair is the first two.
   const blocks = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/\{([^{}]*)\}/g)].map((m) => m[1]);
   const base = declarations(blocks[0]);
-  const alt = declarations(blocks[blocks.length - 1]);
+  const alt = declarations(blocks[1]);
   // The alt block inherits everything it does not redefine.
   return [resolveAll(base), resolveAll([...base, ...alt])];
 }
@@ -87,6 +89,15 @@ describe("the generated files", async () => {
           expect(mode.get(to), `${id} mode ${i} ${to}`).not.toMatch(/var\(/);
         }
       }
+    }
+  });
+
+  it("end every surface with the reduced-motion block (0579)", () => {
+    for (const out of [SURFACES.console.out, SURFACES.admin.out, SURFACES.flowdrop.out]) {
+      const css = files[out];
+      const at = css.indexOf("@media (prefers-reduced-motion: reduce)");
+      expect(at, out).toBeGreaterThan(0);
+      expect(css.slice(at)).toContain("--ain-motion-travel: 0;");
     }
   });
 

@@ -13,6 +13,7 @@ import {
   Notice,
   LoadingState,
   SegmentedControl,
+  useFirstArrival,
 } from "@console/kit";
 import { apiUrl, consoleNav, openBlock } from "@console/sdk";
 
@@ -68,6 +69,8 @@ export function LibraryBrowse() {
   // Bumped after an upload to force the search effect to re-run (fresh shelf).
   const [reloadKey, setReloadKey] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
+  // The first time items replace the placeholders they arrive one after another (0579).
+  const arriving = useFirstArrival(items !== null && items.length > 0);
   const debounce = useRef<number | undefined>(undefined);
 
   // Browse the catalog, debounced against typing / filter changes.
@@ -178,7 +181,7 @@ export function LibraryBrowse() {
             : "Nothing here yet — upload an image, ask the chat for one, or create a block, and it lands on this shelf."}
         </EmptyState>
       ) : (
-        <ul className="ain-browser__list" role="listbox" aria-label="Open an item">
+        <ul className="ain-browser__list" role="listbox" aria-label="Open an item" data-arrive={arriving || undefined}>
           {items.map((item) => (
             <li key={item.token} className="ain-library__item">
               <button

@@ -3,6 +3,7 @@ import { SegmentedControl } from "./kit/segmented";
 import { Button } from "./kit/button";
 import { EmptyState } from "./kit/empty-state";
 import { LoadingState } from "./kit/loading-state";
+import { useFirstArrival } from "./kit/first-arrival";
 import { Notice } from "./kit/notice";
 import { ChevronLeftIcon, ChevronRightIcon, DocumentIcon, PlusIcon } from "./kit/icons";
 import { apiUrl } from "./console-config";
@@ -106,6 +107,8 @@ export function ContentBrowser({
   const [loading, setLoading] = useState(false);
   // Guards a slow response from overwriting a newer one (paging fast / typing).
   const reqSeq = useRef(0);
+  // The first time rows replace the placeholders they arrive one after another (0579).
+  const arriving = useFirstArrival(!error && items !== null && items.length > 0);
 
   // Debounce the search term, and reset to the first page whenever it changes.
   useEffect(() => {
@@ -196,7 +199,7 @@ export function ContentBrowser({
               : "Nothing here yet — describe a page in the chat and it lands here."}
         </EmptyState>
       ) : (
-        <ul className="ain-browser__list" role="listbox" aria-label={`${verb} a page`}>
+        <ul className="ain-browser__list" role="listbox" aria-label={`${verb} a page`} data-arrive={arriving || undefined}>
           {items.map((page) => {
             const current = page.id === currentId;
             // Mirror the page studio's editorial badge exactly (DECISIONS 0094):

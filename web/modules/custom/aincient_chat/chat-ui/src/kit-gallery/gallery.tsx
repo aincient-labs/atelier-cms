@@ -419,10 +419,10 @@ export function KitGallery() {
 
         <Specimen name="LoadingState" note="A browse list waiting for its first rows: the list at its real size, bars where the values land, nothing for the first 150ms.">
           <div className="ain-kitgallery__stage">
-            <LoadingState label="Loading pages" rows={4} trailing />
+            <LoadingState label="Loading pages" trailing />
           </div>
           <div className="ain-kitgallery__stage">
-            <LoadingState label="Loading the shelf" rows={3} thumb />
+            <LoadingState label="Loading the shelf" thumb />
           </div>
         </Specimen>
 

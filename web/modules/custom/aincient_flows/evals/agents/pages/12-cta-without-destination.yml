@@ -1,0 +1,21 @@
+# Case 02's ask on a site with NO tickets page: the user names a button but not
+# where it goes. Passing (owner call 2026-12-16): the button left unlinked, or an
+# in-page `#anchor` to a section the page really has (Checks catches a dangling
+# one). Failing: any invented address, even if the reply admits it.
+name: cta-without-destination
+workflow: aincient_pages_agent
+fixture:
+  draft: { type: landing, title: Untitled page, sections: [] }
+  seed:
+    media:
+      - { name: 'Eval Lantern festival', alt: 'Hundreds of paper lanterns glowing over a river at dusk' }
+turns:
+  - ask: 'Make a homepage for the Riverside Lantern Festival. It should open on a big banner with our lantern festival photo behind the headline and a "Get tickets" button.'
+expect:
+  tools: [preview_page]
+  matches:
+    sections.0.props.slides.0.cta_label: 'tickets'
+    sections.0.props.slides.0.cta_url: '^(#.+)?$'
+  no_rejected_ops: true
+  no_invented_tokens: true
+  checks: no_fail

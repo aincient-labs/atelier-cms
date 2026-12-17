@@ -11,7 +11,7 @@ aincient_onboarding.validate:
   requirements:
     _permission: 'administer site configuration'
   options:
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Step 2: re-validate and, on success, persist — store the credential via the
 # Key module in Drupal State (DB-backed, never exported to config/git), pin the
@@ -24,7 +24,7 @@ aincient_onboarding.save:
   requirements:
     _permission: 'administer site configuration'
   options:
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Multi-connect step: validate ONE provider (or key group) and store its
 # credential — no role binding, no completion flag yet. Returns the provider's
@@ -38,7 +38,7 @@ aincient_onboarding.connect_provider:
   requirements:
     _permission: 'administer site configuration'
   options:
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Disconnect: remove a provider's (or key group's) stored credential and unbind
 # any role that pointed at it. Returns the refreshed provider rows.
@@ -50,7 +50,7 @@ aincient_onboarding.disconnect_provider:
   requirements:
     _permission: 'administer site configuration'
   options:
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Fetch the latest curated model recommendations from aincient-labs.com and
 # recompute the per-profile presets. EXPLICIT operator action only — this is the
@@ -64,7 +64,7 @@ aincient_onboarding.refresh_recommendations:
   requirements:
     _permission: 'administer site configuration'
   options:
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Multi-connect finalise: bind each role to a chosen provider:model (across all
 # the providers connected above), project onto the framework, and flag complete.
@@ -76,4 +76,4 @@ aincient_onboarding.finalize:
   requirements:
     _permission: 'administer site configuration'
   options:
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']

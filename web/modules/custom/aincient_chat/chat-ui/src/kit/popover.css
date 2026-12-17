@@ -13,7 +13,14 @@
   box-shadow: 0 26px 46px -22px color-mix(in oklch, var(--ain-color-shadow) 50%, transparent), 0 0 0 1px color-mix(in oklch, var(--ain-color-shadow) 8%, transparent);
 }
 .ain-popover:focus-visible { outline: none; }
+/* Grows from its trigger (Law 10, kit/motion.css). */
+.ain-popover { transform-origin: var(--radix-popover-content-transform-origin); }
+.ain-popover[data-state="open"] { animation: ain-grow-in var(--ain-motion-m) var(--ain-motion-ease-out) both; }
+.ain-popover[data-state="closed"] { animation: ain-grow-out var(--ain-motion-s) var(--ain-motion-ease-in) both; }
 .ain-popover__title { margin: 0 0 8px; font-size: var(--ain-font-size-md); font-weight: 500; }
 /* A menu rendered by Radix is positioned by its wrapper: drop the fixed-position
    offset the hand-placed .ain-menu still uses. */
-.ain-menu--anchored { position: static; transform: none; z-index: 1400; }
+.ain-menu--anchored { position: static; transform: none; z-index: 1400; transform-origin: var(--radix-dropdown-menu-content-transform-origin); }
+/* Grows from its trigger (Law 10, kit/motion.css). */
+.ain-menu--anchored[data-state="open"] { animation: ain-grow-in var(--ain-motion-m) var(--ain-motion-ease-out) both; }
+.ain-menu--anchored[data-state="closed"] { animation: ain-grow-out var(--ain-motion-s) var(--ain-motion-ease-in) both; }

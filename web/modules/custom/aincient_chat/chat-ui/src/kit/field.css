@@ -42,7 +42,7 @@
   box-sizing: border-box;
   padding: 0 8px; border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md);
   /* The well + one hairline — no inset shade. */
-  background: var(--ain-color-surface-raised); transition: border-color .12s, background .12s;
+  background: var(--ain-color-surface-raised); transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out), background var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-field__input:hover { border-color: var(--ain-color-border-strong); }
 .ain-field__input:focus { border-color: var(--ain-color-text); outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
@@ -61,7 +61,7 @@
   flex-direction: row; align-items: flex-start; gap: 8px;
   padding: 8px 10px; margin-bottom: 6px; cursor: pointer;
   border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md);
-  background: transparent; transition: background .12s, border-color .12s;
+  background: transparent; transition: background var(--ain-motion-xs) var(--ain-motion-ease-out), border-color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-field--radio:hover { border-color: var(--ain-color-text); }
 .ain-field--radio:has(.ain-field__radio:checked) { border-color: var(--ain-color-accent); background: var(--ain-color-accent-tint); }

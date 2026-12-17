@@ -366,6 +366,20 @@ final class PageStoreTest extends KernelTestBase {
   }
 
   /**
+   * A malformed client schema is applied as if empty, never a 500: a string
+   * `sections` crashed /atelier/page/apply in the contract suite.
+   */
+  public function testApplyOpsToleratesAMalformedSchema(): void {
+    foreach (['AAA', 5, ['x', 7, ['component' => 9]]] as $sections) {
+      $result = $this->store()->applyOps(
+        ['title' => ['not', 'text'], 'meta' => 'zz', 'sections' => $sections],
+        [['op' => 'set_meta', 'key' => 'description', 'value' => 'Fine']],
+      );
+      $this->assertSame([], $result['schema']['sections'] ?? []);
+    }
+  }
+
+  /**
    * The set_content op stages blog body fields (incl. the Markdown body), merging
    * onto the current post so a partial edit doesn't wipe untouched fields.
    */

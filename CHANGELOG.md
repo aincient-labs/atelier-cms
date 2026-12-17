@@ -7,6 +7,45 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.43.0] — 2026-12-17
+
+**Calmer motion, links that lead somewhere, and site search removed.**
+- The console moves with more care. Menus grow out of the button you clicked, dialogs and side
+  sheets fade or slide in and close quicker than they open, and every button shows the press at
+  once. Opening a conversation shows its history straight away. Switching sections no longer
+  flashes the conversation you left, and a new empty chat shows no scrollbar. With "reduce motion"
+  on in your system, nothing slides or grows, but short fades stay.
+- The page assistant no longer makes up link addresses. Every link it writes must lead to a page
+  on your site, a section of the same page, an outside address or a path that answers. If none
+  fits, it leaves the button without a destination and asks where it should go. **Checks** warns
+  about a button without a destination until you give it one.
+- Every page has a meta description. A page with none of its own gets one from its content,
+  under 155 characters, and it follows your edits. A description you write still wins.
+- The page assistant is more reliable: it can change a section it just added, fixes in-page links
+  that would jump nowhere, and finds images by the words in their alt text in any order.
+- Suggested models: OpenAI's GPT-6 and Gemini 3.8 Flash, with updated rates (including Gemini 3.6
+  Flash's regular price, before its introductory price ends on 31 December).
+  `gemini-2.5-flash-image` is no longer suggested; Google shuts it down on 2027-03-15. Your chosen
+  models don't change.
+
+### Removed
+- **Site search.** The search box in the public header and the search pages are gone, along with
+  four other unused core modules (REST, serialization, basic auth, and the summary text field).
+  The console only accepts the signed-in browser session. This release is a required step:
+  later updates take a site through 0.43.0 first.
+
+### Fixed
+- Sites on Atelier 0.4.2 or older can update again: they now pass through 0.5.1 on the way.
+- Saving an image with very long alt text (over 512 characters) or name (over 255) says so,
+  instead of showing a database error.
+
+### Security
+- Drupal core 11.5.1 (SA-CORE-2026-020, JSON:API information disclosure). Atelier does not
+  enable JSON:API, so sites were not exposed.
+- symfony/http-client, symfony/cache and symfony/expression-language 8.1.15: 13 advisories,
+  including HttpClient credential leaks across origins and to proxies.
+- OS packages updated (base image 2026-12-17.11): fixes CVE-2026-150246 in `passwd`.
+
 ## [0.42.0] — 2026-12-15
 
 **Choose between same-name components, and swap every page at once.**

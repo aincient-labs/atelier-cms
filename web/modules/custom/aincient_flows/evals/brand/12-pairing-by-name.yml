@@ -1,0 +1,13 @@
+# Typography rule: a named pairing id is used exactly; no hand-picked families,
+# and only typography is touched.
+name: pairing-by-name
+status: guided
+saved_tokens: {}
+ask: use the Editorial pairing
+expect:
+  status: completed
+  delegations.typography: ">= 1"
+  delegations.colour: "== 0"
+  slice.pairing: editorial
+  slice.font_family_base: absent
+  slice.font_family_display: absent

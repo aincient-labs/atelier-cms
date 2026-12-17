@@ -6,6 +6,7 @@ namespace Drupal\aincient_studio_media\Controller;
 
 use Drupal\aincient_pages\MediaRepository;
 use Drupal\aincient_pages\MediaUsage;
+use Drupal\Core\Database\DatabaseException;
 use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
 use Drupal\media\MediaInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -81,7 +82,7 @@ final class MediaEditController implements ContainerInjectionInterface {
       $row = $this->media->updateMetadata((string) $media->id(), $fields);
     }
     catch (\Throwable $e) {
-      return new JsonResponse(['error' => $e->getMessage()], 422);
+      return self::unprocessable($e);
     }
     return new JsonResponse(['item' => $row]);
   }
@@ -108,7 +109,7 @@ final class MediaEditController implements ContainerInjectionInterface {
       $row = $this->media->replaceFile((string) $media->id(), $file);
     }
     catch (\Throwable $e) {
-      return new JsonResponse(['error' => $e->getMessage()], 422);
+      return self::unprocessable($e);
     }
     return new JsonResponse(['item' => $row]);
   }
@@ -138,7 +139,7 @@ final class MediaEditController implements ContainerInjectionInterface {
       $row = $this->media->replaceFromMedia((string) $media->id(), $from);
     }
     catch (\Throwable $e) {
-      return new JsonResponse(['error' => $e->getMessage()], 422);
+      return self::unprocessable($e);
     }
     return new JsonResponse(['item' => $row]);
   }
@@ -160,7 +161,7 @@ final class MediaEditController implements ContainerInjectionInterface {
       $this->media->delete((string) $media->id());
     }
     catch (\Throwable $e) {
-      return new JsonResponse(['error' => $e->getMessage()], 422);
+      return self::unprocessable($e);
     }
     return new JsonResponse(['deleted' => TRUE]);
   }
@@ -191,7 +192,7 @@ final class MediaEditController implements ContainerInjectionInterface {
       $row = $this->media->setPublished((string) $media->id(), FALSE);
     }
     catch (\Throwable $e) {
-      return new JsonResponse(['error' => $e->getMessage()], 422);
+      return self::unprocessable($e);
     }
     return new JsonResponse(['item' => $row]);
   }
@@ -210,9 +211,22 @@ final class MediaEditController implements ContainerInjectionInterface {
       $row = $this->media->setPublished((string) $media->id(), TRUE);
     }
     catch (\Throwable $e) {
-      return new JsonResponse(['error' => $e->getMessage()], 422);
+      return self::unprocessable($e);
     }
     return new JsonResponse(['item' => $row]);
+  }
+
+  /**
+   * 422 for a refused write. Our own messages are written for the editor; a
+   * database error is not, and its SQL (table and column names, the values) never
+   * reaches the client: it is logged and the editor gets a plain sentence.
+   */
+  private static function unprocessable(\Throwable $e): JsonResponse {
+    if ($e instanceof DatabaseException) {
+      \Drupal::logger('aincient_studio_media')->error('Media save refused by the database: @message', ['@message' => $e->getMessage()]);
+      return new JsonResponse(['error' => 'The image could not be saved.'], 422);
+    }
+    return new JsonResponse(['error' => $e->getMessage()], 422);
   }
 
 }

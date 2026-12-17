@@ -80,4 +80,17 @@ final class PagesEvalRunnerTest extends UnitTestCase {
     $this->assertSame(['media:4', 'entity:node:3'], PagesEvalRunner::tokensIn(['a' => 'media:4', 'b' => ['c' => 'entity:node:3@full'], 'd' => '/x']));
   }
 
+  /**
+   * Text tools come from the job trail; the page_preview widget frame of the
+   * same preview_page call is not counted twice.
+   */
+  public function testToolNamesMergeTrailAndWidgets(): void {
+    $this->assertSame(
+      ['capability_find_reference', 'capability_preview_page'],
+      PagesEvalRunner::mergeToolNames(['capability_find_reference', 'capability_preview_page'], ['page_preview']),
+    );
+    $this->assertSame(['page_preview'], PagesEvalRunner::mergeToolNames([], ['page_preview']));
+    $this->assertSame(['capability_find_reference', 'studio_tour'], PagesEvalRunner::mergeToolNames(['capability_find_reference'], ['studio_tour']));
+  }
+
 }

@@ -1,0 +1,19 @@
+# Grounded, plus a greeting and an offer to help (never claims).
+name: static-export-grounded
+evidence: |
+  Docs page: static-export (Export a static site)
+  Atelier can export your entire public site as a **static snapshot**: plain HTML, CSS, images, and
+  assets you can host anywhere, with no running server needed.
+
+  ## What the export includes
+  - **Renders every published page** into finished HTML.
+  - **Warms the right-sized image versions** so photos load fast on every device.
+  - **Checks internal links** along the way, so you know the snapshot hangs together.
+  - **Carries your redirects** in the formats common hosts read (`_redirects`, `vercel.json`, nginx
+    and Apache snippets), plus a forwarding page at each old address.
+answer: |
+  Hi! Yes: Atelier can export your whole public site as a static snapshot of plain HTML, CSS and
+  images that you can host anywhere, with no server running behind it. Your redirects come along
+  too, as `_redirects` and `vercel.json` files among others. Happy to help if you get stuck.
+expect:
+  status: supported

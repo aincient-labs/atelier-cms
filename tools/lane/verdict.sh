@@ -62,6 +62,13 @@ done < <(jq -r 'map(select(.job == "phpunit" and .db != null)) | group_by(.db)[]
            elif .grype.skipped then "; grype skipped (\(.grype.skipped))"
            else "; grype: \(.grype.blocking) blocking, \(.grype.high_critical_ids) High/Critical ids (fixable or not), \(.grype.matches) matches, \(.grype.ignored) ignored (\(.grype.duration_s)s)" end)
       elif .job == "contract" then "Schemathesis exit \(.contract.rc // "?"), \(.contract.reports // 0) report(s)"
+      elif .job == "floor" then (if .floor.skipped then "skipped (\(.floor.skipped))"
+        elif .floor.error then "FAILED: \(.floor.error)"
+        elif .status != "pass" then "FAILED (no reason recorded)"
+        else "floor \(.floor.floor // "?")"
+          + (if (.floor.prev_floor // .floor.floor) != .floor.floor then " (raised from \(.floor.prev_floor))" else "" end)
+          + ", \((.floor.releases // []) | length) release(s) \((.floor.releases // [])[0] // "?")..\(.floor.prev // "?") checked"
+          + (if ((.floor.removed_updates // []) | length) > 0 then ", \(.floor.removed_updates | length) deleted update(s) shipped by v\(.floor.floor)" else "" end) end)
       elif .job == "upgrade" then (if .upgrade.skipped then "skipped (\(.upgrade.skipped))" else "from \(.upgrade.from // "?")" end)
       elif .job == "bats" or .job == "chatui" then "\(.tests // 0) tests, \(.failed // 0) failed"
         + (if .typecheck then ", typecheck \(.typecheck)" else "" end)

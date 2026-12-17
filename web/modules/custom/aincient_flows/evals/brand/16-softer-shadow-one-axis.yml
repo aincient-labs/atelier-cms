@@ -1,0 +1,15 @@
+# Shape rule: an ADJUSTMENT changes only the one axis involved. "Softer" is
+# shadow_blur (larger than the current 4px); distance and strength stay.
+name: softer-shadow-one-axis
+status: guided
+saved_tokens:
+  shadow_distance: 4px
+  shadow_blur: 4px
+  shadow_strength: '0.3'
+ask: make the shadow softer
+expect:
+  status: completed
+  delegations.shape: ">= 1"
+  slice.shadow_blur: /^([5-9]|\d{2,})(\.\d+)?px$/
+  slice.shadow_distance: absent
+  slice.shadow_strength: absent

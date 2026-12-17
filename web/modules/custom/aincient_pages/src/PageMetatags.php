@@ -6,6 +6,7 @@ namespace Drupal\aincient_pages;
 
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Utility\Token;
 use Drupal\node\NodeInterface;
 use Drupal\path_alias\AliasManagerInterface;
 
@@ -48,6 +49,11 @@ final class PageMetatags {
     // OPTIONAL (@?): null when metatag is uninstalled, in which case a page
     // renders with no meta tags at all rather than fataling.
     private readonly ?object $metatagManager = NULL,
+    // The description fallback's two reads (see withDescriptionFallback()):
+    // the page's merged schema and a token resolver. NULL (a direct
+    // construction that omits them) means no fallback, never a fatal.
+    private readonly ?PageStore $pageStore = NULL,
+    private readonly ?Token $token = NULL,
   ) {}
 
   /**
@@ -61,7 +67,7 @@ final class PageMetatags {
       return [];
     }
     if (!$this->isFrontPage($node)) {
-      return $this->metatagManager->tagsFromEntityWithDefaults($node);
+      return $this->withDescriptionFallback($node, $this->metatagManager->tagsFromEntityWithDefaults($node));
     }
     // Front page: the node's own overrides, then global + `front`. The page
     // being rendered IS this node, so `[current-page:title]` (global's title)
@@ -69,10 +75,54 @@ final class PageMetatags {
     // static export) and names the audit endpoint under Checks, which graded
     // the home page "| Site" and never saw a draft title edit.
     $tags = $this->metatagManager->tagsFromEntity($node) + $this->frontDefaults();
-    return array_map(
+    return $this->withDescriptionFallback($node, array_map(
       static fn ($value) => is_string($value) ? str_replace('[current-page:title]', '[node:title]', $value) : $value,
       $tags,
-    );
+    ));
+  }
+
+  /**
+   * Fill an EMPTY description from the page's own content.
+   *
+   * The node default is `[node:summary]`, which reads the body field an
+   * aincient_page never has, and the front-page defaults carry no description
+   * at all — so a page whose owner (or agent) set none rendered without one,
+   * and search results and share cards had no summary. Precedence, highest
+   * first: the page's own `field_metatag` description; an inherited default
+   * that resolves to text for this node (a deliberate site-wide choice);
+   * then {@see MetaDescriptionFallback} over the page's merged schema.
+   *
+   * Applied here, not at save time, so nothing is stored: the fallback follows
+   * every content edit, and "set on this page" still means the owner wrote it.
+   * The render shell, the static export and Checks all read this method, so
+   * what Checks grades is the description visitors get.
+   *
+   * @param array<string, mixed> $tags
+   *
+   * @return array<string, mixed>
+   */
+  private function withDescriptionFallback(NodeInterface $node, array $tags): array {
+    if ($this->pageStore === NULL) {
+      return $tags;
+    }
+    $own = $this->metatagManager->tagsFromEntity($node)['description'] ?? '';
+    if (is_string($own) && trim($own) !== '') {
+      return $tags;
+    }
+    $inherited = $tags['description'] ?? '';
+    if (is_string($inherited) && trim($inherited) !== '') {
+      $resolved = $this->token !== NULL
+        ? $this->token->replace($inherited, ['node' => $node], ['clear' => TRUE])
+        : $inherited;
+      if (trim(strip_tags((string) $resolved)) !== '') {
+        return $tags;
+      }
+    }
+    $derived = MetaDescriptionFallback::derive($this->pageStore->resolve($node));
+    if ($derived !== '') {
+      $tags['description'] = $derived;
+    }
+    return $tags;
   }
 
   /**

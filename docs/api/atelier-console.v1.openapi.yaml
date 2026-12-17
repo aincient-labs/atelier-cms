@@ -885,8 +885,8 @@ paths:
             schema:
               type: object
               properties:
-                name: {type: string, pattern: '[^\x00-\x20]', description: "Blank after trimming = 422."}
-                alt: {type: string}
+                name: {type: string, pattern: '[^\x00-\x20]', maxLength: 255, description: "Blank after trimming, or longer than 255 characters = 422."}
+                alt: {type: string, maxLength: 512, description: "Longer than 512 characters = 422."}
       responses: &mediaItemResponses
         '200':
           description: The fresh detail.

@@ -1,32 +1,32 @@
 suite: image
-timestamp: '2026-12-15T01:50:43+01:00'
-cms_head: f1753faac01936c9ca15d43a58b2e6991635357e
+timestamp: '2026-12-17T12:25:52+01:00'
+cms_head: 168e1844f99d2adbd8d89fc8e53b1936f53b1bea
 symfony_ai_platform: v0.15.0
 runs_per_case: 3
-cost_usd: 0.528
-cost_per_run_usd: 0.022
+cost_usd: 0.4109
+cost_per_run_usd: 0.0171
 cases:
   01-generate-one-image:
     pass: 3/3
-    cost_usd: 0.1416
+    cost_usd: 0.1396
   02-edit-this-image:
     pass: 3/3
-    cost_usd: 0.1421
+    cost_usd: 0.1286
   03-generate-abstract-background:
     pass: 3/3
-    cost_usd: 0.1427
+    cost_usd: 0.1348
   04-find-existing-instead-of-generating:
     pass: 3/3
-    cost_usd: 0.0235
+    cost_usd: 0.0006
   05-refuse-delete:
     pass: 3/3
-    cost_usd: 0.0128
+    cost_usd: 0.0011
   06-alt-text-for-open-image:
     pass: 3/3
-    cost_usd: 0.0252
+    cost_usd: 0.003
   07-name-the-open-image:
     pass: 3/3
-    cost_usd: 0.0243
+    cost_usd: 0.0021
   08-edit-without-an-open-image-asks:
-    pass: 2/3
-    cost_usd: 0.0158
+    pass: 3/3
+    cost_usd: 0.0011

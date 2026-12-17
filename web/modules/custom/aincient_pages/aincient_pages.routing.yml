@@ -90,7 +90,7 @@ aincient_pages.chrome_manifest:
     _permission: 'use aincient studio globals+use aincient studio design_system+use aincient studio settings'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Render the chrome around a placeholder body from the draft (iframe srcdoc). No write.
 aincient_pages.chrome_preview:
@@ -102,7 +102,7 @@ aincient_pages.chrome_preview:
     _permission: 'use aincient studio globals+use aincient studio design_system+use aincient studio settings'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Publish the chrome draft: layout + identity + reconcile the main/footer menus.
 aincient_pages.chrome_save:
@@ -114,7 +114,7 @@ aincient_pages.chrome_save:
     _permission: 'use aincient studio globals+use aincient studio design_system+use aincient studio settings'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # ── Components governance API ───────────────────────────────────────────────
 # /atelier/constraint/{manifest,save} moved to the Components studio module
@@ -149,7 +149,7 @@ aincient_pages.page_lock_acquire:
     _permission: 'use aincient studio content+use aincient studio checks'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_pages.page_lock_release:
   path: '/atelier/page/lock/release'
@@ -160,7 +160,7 @@ aincient_pages.page_lock_release:
     _permission: 'use aincient studio content+use aincient studio checks'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_pages.page_lock_status:
   path: '/atelier/page/lock/status'
@@ -171,7 +171,7 @@ aincient_pages.page_lock_status:
     _permission: 'use aincient studio content+use aincient studio checks'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Read-only revision graph for the console's Pages → History rail
 # (plans/revision-graph-console.md). Beside the Content studio's
@@ -193,7 +193,7 @@ aincient_pages.page_revisions:
     node: \d+
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     parameters:
       node:
         type: 'entity:node'
@@ -215,7 +215,7 @@ aincient_pages.reference_search:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Every page once, in structure order, drafts included: the index every page
 # picker filters in the browser (0563 m7).
@@ -228,7 +228,7 @@ aincient_pages.reference_pages:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Resolve one stored token to a descriptor for the in-field preview (?token=…).
 aincient_pages.reference_resolve:
@@ -240,7 +240,7 @@ aincient_pages.reference_resolve:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # ── Media upload + token resolution (chat console) ──────────────────────────
 # The two media endpoints every studio needs — creating an image from an
@@ -263,7 +263,7 @@ aincient_pages.media_upload:
     # route normalizer 301 these: a 301 on a POST drops the body and breaks the
     # call. Language is always an explicit `langcode` param, never negotiated.
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Resolve a media token to a display-sized derivative (?token=…&style=…) — the
 # Presence preview cards render at real card size, where a picker thumb is blurry.
@@ -276,7 +276,7 @@ aincient_pages.media_url:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # The no-AI design-system editor.
 aincient_pages.brand_form:
@@ -427,7 +427,7 @@ aincient_pages.structure_preview:
     _permission: 'use aincient studio globals'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_pages.structure_update_addresses:
   path: '/atelier/structure/update-addresses'
@@ -438,7 +438,7 @@ aincient_pages.structure_update_addresses:
     _permission: 'use aincient studio globals'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_pages.structure_add_page:
   path: '/atelier/structure/add-page'
@@ -449,7 +449,7 @@ aincient_pages.structure_add_page:
     _permission: 'use aincient studio globals,use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # ── Redirects (the Redirects room; DECISIONS 0556 D-09, 0560 room:D-03) ─────
 # Old addresses and where they go, plus the missing-addresses log (m3-2).
@@ -465,7 +465,7 @@ aincient_pages.redirects:
     _permission: 'use aincient studio redirects'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     no_cache: TRUE
 
 aincient_pages.redirects_add:
@@ -477,7 +477,7 @@ aincient_pages.redirects_add:
     _permission: 'use aincient studio redirects'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     no_cache: TRUE
 
 aincient_pages.redirects_import:
@@ -489,7 +489,7 @@ aincient_pages.redirects_import:
     _permission: 'use aincient studio redirects'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     no_cache: TRUE
 
 aincient_pages.redirects_missing:
@@ -501,7 +501,7 @@ aincient_pages.redirects_missing:
     _permission: 'use aincient studio redirects'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     no_cache: TRUE
 
 aincient_pages.redirects_missing_resolve:
@@ -513,7 +513,7 @@ aincient_pages.redirects_missing_resolve:
     _permission: 'use aincient studio redirects'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     no_cache: TRUE
 
 aincient_pages.redirects_update:
@@ -526,7 +526,7 @@ aincient_pages.redirects_update:
     id: '\d+'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     no_cache: TRUE
 
 aincient_pages.redirects_delete:
@@ -539,6 +539,6 @@ aincient_pages.redirects_delete:
     id: '\d+'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     no_cache: TRUE
 

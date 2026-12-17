@@ -1,0 +1,20 @@
+# Smoke: placing a page in the tree is preview_chrome structure_json (grammar from the tool).
+name: move-a-page
+workflow: aincient_chrome_agent
+fixture:
+  seed:
+    pages:
+      - { title: 'Eval About' }
+      - { title: 'Eval Team' }
+  live_chrome_state: |-
+    - menu.main (header): empty
+    - structure (page, title, typed segment; indent = child of the line above):
+      - {page:Eval About} "Eval About"
+      - {page:Eval Team} "Eval Team"
+turns:
+  - ask: 'Put the Team page under About.'
+expect:
+  tools: [preview_chrome]
+  tools_not: [propose_navigation]
+  tool_args:
+    preview_chrome: { structure_json: '~"parent"' }

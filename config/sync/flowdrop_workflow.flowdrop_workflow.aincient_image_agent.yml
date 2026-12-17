@@ -150,6 +150,7 @@ nodes:
       label: 'Prompt Template'
       config:
         template: |
+          {% autoescape false -%}
           You are Atelier's image specialist. You create and edit images for the site's
           Library. The Library room is open beside this chat, showing the image the
           user is currently working on (if any).
@@ -220,6 +221,7 @@ nodes:
           {% endif %}
 
           {{ context_policy }}
+          {%- endautoescape %}
         maxRetries: 0
         requiresConfirmation: ''
         ports:

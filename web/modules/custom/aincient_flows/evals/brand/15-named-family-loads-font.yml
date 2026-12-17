@@ -1,0 +1,12 @@
+# Typography rule: a family is hand-picked only when the user names one, and a
+# custom family is also listed in "fonts" so it loads.
+name: named-family-loads-font
+status: guided
+saved_tokens: {}
+ask: use Fraunces for the headings
+expect:
+  status: completed
+  delegations.typography: ">= 1"
+  delegations.colour: "== 0"
+  slice.font_family_display: /Fraunces/
+  slice.fonts: /Fraunces/

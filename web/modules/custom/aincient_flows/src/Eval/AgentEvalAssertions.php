@@ -43,8 +43,12 @@ final class AgentEvalAssertions {
         $failed[] = "tool not called: $want (called: " . ($names === [] ? 'none' : implode(', ', array_unique($names))) . ')';
       }
     }
+    // A call the tool REFUSED did nothing the case forbids (0580): image 08's
+    // right outcome is generate_image refusing a non-reference and the agent
+    // asking which image. Only calls that went through count against tools_not.
+    $went = self::toolNames(['tools' => array_filter((array) ($o['tools'] ?? []), [self::class, 'wentThrough'])]);
     foreach ((array) ($expect['tools_not'] ?? []) as $banned) {
-      if (self::anyTool($names, (string) $banned)) {
+      if (self::anyTool($went, (string) $banned)) {
         $failed[] = "tool called but should not be: $banned";
       }
     }
@@ -66,7 +70,9 @@ final class AgentEvalAssertions {
         $failed[] = "$path matches nothing";
       }
       foreach ($paths as $concrete) {
-        $got = AgentEvalPath::get($schema, $concrete);
+        // An unset value reads as '' — a pattern that accepts '' (`^(#.+)?$`)
+        // says "empty or …"; any other pattern still fails on it.
+        $got = AgentEvalPath::get($schema, $concrete) ?? '';
         if (!is_scalar($got) || !preg_match(AgentEvalCase::regex((string) $pattern), (string) $got)) {
           $failed[] = sprintf('%s is %s, want /%s/', $concrete, self::show($got), $pattern);
         }
@@ -207,6 +213,13 @@ final class AgentEvalAssertions {
    */
   public static function toolNames(array $o): array {
     return array_values(array_map(static fn($t) => (string) ($t['name'] ?? ''), (array) ($o['tools'] ?? [])));
+  }
+
+  /**
+   * Whether a call did its work: ToolInvoke hands a refusal back as "Error: …".
+   */
+  public static function wentThrough(mixed $call): bool {
+    return !str_starts_with(ltrim((string) (is_array($call) ? ($call['result'] ?? '') : '')), 'Error:');
   }
 
   /**

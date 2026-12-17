@@ -1,0 +1,13 @@
+# Orchestrator routing: one ask spanning two axes reaches both specialists and
+# no third.
+name: two-axes-two-specialists
+status: guided
+saved_tokens: {}
+ask: use the Warm pairing and make the corners sharp
+expect:
+  status: completed
+  delegations.typography: ">= 1"
+  delegations.shape: ">= 1"
+  delegations.colour: "== 0"
+  slice.pairing: warm
+  slice.roundness: sharp

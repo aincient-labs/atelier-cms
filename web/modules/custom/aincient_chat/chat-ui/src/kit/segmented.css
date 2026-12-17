@@ -24,9 +24,10 @@
   flex: 1; border: 0; background: transparent; border-radius: 0;
   font: inherit; font-size: var(--ain-font-size-sm); color: var(--ain-color-text-muted); padding: 0 8px; cursor: pointer;
   white-space: nowrap;
-  transition: background .1s, color .1s;
+  transition: background var(--ain-motion-xs) var(--ain-motion-ease-out), color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-seg__btn:hover { color: var(--ain-color-text); }
+.ain-seg__btn:not([aria-pressed="true"]):not([aria-selected="true"]):active { background: var(--ain-color-border); color: var(--ain-color-text); }
 .ain-seg__btn:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
 .ain-seg__btn[aria-pressed="true"],
 .ain-seg__btn[aria-selected="true"] {
