@@ -163,6 +163,30 @@ final class PageOpsTest extends KernelTestBase {
     $this->assertSame($ids, array_column($again['sections'], 'id'));
   }
 
+  /**
+   * An id on add_section is kept when valid and free, so preview_page's dry
+   * run and the studio's apply of the same ops store the same id. A taken or
+   * malformed one is replaced by a fresh id.
+   */
+  public function testAddSectionKeepsAPinnedId(): void {
+    $ops = [
+      ['op' => 'add_section', 'id' => 'pin00001', 'component' => 'hero', 'props' => ['variant' => 'centered']],
+      ['op' => 'add_section', 'id' => 'pin00001', 'component' => 'cta', 'props' => []],
+      ['op' => 'add_section', 'id' => 'not a slot id!', 'component' => 'stats', 'props' => []],
+    ];
+    $first = $this->store()->applyOps([], $ops);
+    $second = $this->store()->applyOps([], $ops);
+    $this->assertSame([], $first['rejected']);
+
+    $ids = array_column($first['schema']['sections'], 'id');
+    $this->assertSame('pin00001', $ids[0]);
+    $this->assertNotSame('pin00001', $ids[1], 'a taken id is not reused');
+    $this->assertNotSame('not a slot id!', $ids[2]);
+    $this->assertMatchesRegularExpression('/^[a-z0-9]{8}$/i', $ids[2]);
+    // Two applies of the same ops agree on the pinned id.
+    $this->assertSame('pin00001', $second['schema']['sections'][0]['id']);
+  }
+
   public function testOpsTargetSectionsById(): void {
     $built = $this->store()->applyOps([], [
       ['op' => 'add_section', 'component' => 'hero', 'props' => ['variant' => 'centered']],

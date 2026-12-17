@@ -139,7 +139,9 @@ final class PreviewPageTest extends KernelTestBase {
     ])), TRUE);
     $warnings = implode(' ', $out['payload']['warnings']);
     $this->assertStringContainsString('"hero.image" is a raw image URL', $warnings);
-    $this->assertStringContainsString('"cta.cta_url" = "the pricing page" is not a link target', $warnings);
+    // Not a link at all, so no page answers it: never written (0576).
+    $this->assertSame('', $out['payload']['ops'][1]['props']['cta_url']);
+    $this->assertSame('the pricing page', $out['links_left_empty'][0]['href']);
     $this->assertStringContainsString('"cta.secondary_url" = entity:node:9999 points at no page', $warnings);
     $this->assertStringNotContainsString('Pricing', $warnings, 'A published target is fine.');
     $this->assertCount(1, $out['payload']['notices']);
@@ -168,7 +170,7 @@ final class PreviewPageTest extends KernelTestBase {
     ])), TRUE);
     $props = $out['payload']['ops'][0]['props'];
     $this->assertSame('entity:node:' . $nid, $props['cta_url']);
-    $this->assertSame('/pricing', $props['secondary_url'], 'A path that is no page stays a path.');
+    $this->assertSame('', $props['secondary_url'], 'A path no page answers is not written (0576).');
     $this->assertStringContainsString('links to the draft page "Launch"', $out['payload']['notices'][0] ?? '');
   }
 
@@ -444,6 +446,74 @@ final class PreviewPageTest extends KernelTestBase {
 
     $this->assertSame('applied', $envelope['status']);
     $this->assertSame(['cccc3333', 'aaaa1111'], array_column($envelope['sections_now'], 'id'));
+  }
+
+  /**
+   * The id a new section is reported under is the id the page stores.
+   *
+   * Call 1 adds a section without an id; call 2 (same turn) edits it by the
+   * id call 1 reported. Both dry runs land, and replaying both payloads
+   * through PageStore::applyOps, as the studio's /atelier/page/apply does one
+   * card at a time, refuses nothing and ends with the edited section.
+   */
+  public function testWiredNewSectionIdSurvivesTheStudioApply(): void {
+    PreviewPage::resetChain();
+    $start = ['type' => 'landing', 'title' => 'Eval page', 'sections' => []];
+
+    $first = $this->runWired([
+      ['op' => 'set_meta', 'title' => 'Slides'],
+      ['op' => 'add_section', 'component' => 'hero', 'props' => ['heading' => 'Before', 'variant' => 'centered']],
+    ], $start);
+    $this->assertSame('applied', $first['status']);
+    $this->assertCount(1, $first['sections_now']);
+    $told = $first['sections_now'][0]['id'];
+    // The payload the studio applies carries that same id.
+    $this->assertSame($told, $first['payload']['ops'][1]['id']);
+
+    $second = $this->runWired([
+      ['op' => 'update_section', 'id' => $told, 'props' => ['heading' => 'After']],
+    ], $start);
+    $this->assertSame('applied', $second['status'], $second['summary']);
+    $this->assertSame([$told], array_column($second['sections_now'], 'id'));
+
+    // The studio: one apply per card, in order, on its own draft.
+    $store = $this->container->get('aincient_pages.store');
+    $draft = $start;
+    $rejected = [];
+    foreach ([$first, $second] as $card) {
+      $applied = $store->applyOps($draft, $card['payload']['ops']);
+      $draft = $applied['schema'];
+      $rejected = array_merge($rejected, $applied['rejected']);
+    }
+    $this->assertSame([], $rejected);
+    $this->assertSame([$told], array_column($draft['sections'], 'id'));
+    $this->assertSame('After', $draft['sections'][0]['props']['heading']);
+  }
+
+  /**
+   * add_section {replaces} keeps the replaced slot's id: no id is pinned.
+   */
+  public function testWiredReplacesIsNotPinned(): void {
+    PreviewPage::resetChain();
+    $envelope = $this->runWired([
+      ['op' => 'add_section', 'replaces' => 'bbbb2222', 'component' => 'stats', 'props' => []],
+    ], self::draft());
+    $this->assertArrayNotHasKey('id', $envelope['payload']['ops'][0]);
+    $this->assertSame(['aaaa1111', 'bbbb2222', 'cccc3333'], array_column($envelope['sections_now'], 'id'));
+  }
+
+  /**
+   * The model may still not send an id on add_section (grammar unchanged).
+   */
+  public function testModelSuppliedAddSectionIdIsStillRefused(): void {
+    $envelope = json_decode($this->runPreview(json_encode([
+      ['op' => 'add_section', 'id' => 'abcd1234', 'component' => 'cta', 'props' => []],
+      ['op' => 'add_section', 'component' => 'cta', 'props' => []],
+    ])), TRUE);
+    $this->assertCount(1, $envelope['payload']['rejected']);
+    $this->assertStringContainsString('"id"', $envelope['payload']['rejected'][0]);
+    // The unwired call pins an id too, so a later apply stays consistent.
+    $this->assertMatchesRegularExpression('/^[a-z0-9]{8}$/', $envelope['payload']['ops'][0]['id']);
   }
 
   /**

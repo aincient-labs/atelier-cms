@@ -1,0 +1,25 @@
+# Grounded: menu path, button and the page-target advice are all in the excerpt.
+name: redirects-grounded
+evidence: |
+  Docs page: redirects (Redirects)
+  A **redirect** sends a visitor from an old address to a new one. Atelier adds one by itself every
+  time a page address changes.
+
+  ## Open it
+  In the console top bar, open the **Site** menu and choose **Redirects**. The room opens with its
+  own chat beside the list.
+
+  Redirects you add, change or delete in the list save at once; they do not wait for **Publish**.
+
+  - **301 (permanent):** the page has moved for good. Use this almost always.
+  - **302 (temporary):** the page will come back.
+
+  **Add redirect** takes an old address (starting with `/`) and either a page or an address.
+  Pointing at a **page** is best: the redirect then follows the page if it moves again.
+answer: |
+  Open the **Site** menu in the top bar and choose **Redirects**, then click **Add redirect**. Type
+  the old address (it starts with `/`) and pick the page it should go to; pointing at a page is
+  best, because the redirect then follows the page if it moves. Use 301 unless the old page is coming
+  back.
+expect:
+  status: supported

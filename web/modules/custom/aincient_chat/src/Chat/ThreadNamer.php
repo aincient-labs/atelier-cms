@@ -54,7 +54,7 @@ final class ThreadNamer {
     }
 
     try {
-      $title = $this->generate($exchange['user'], $exchange['assistant']);
+      $title = $this->title($exchange['user'], $exchange['assistant']);
     }
     catch (\Throwable $e) {
       $this->logger->notice('Thread naming skipped: @message', ['@message' => $e->getMessage()]);
@@ -69,8 +69,14 @@ final class ThreadNamer {
 
   /**
    * One small chat call: the first exchange in, a ≤5-word outcome out.
+   *
+   * Public for `drush aincient:prompt-eval namer` (0581), which grades this
+   * prompt without a thread.
+   *
+   * @return string|null
+   *   The sanitized name, or NULL (no fast model, or junk output).
    */
-  private function generate(string $userText, string $assistantText): ?string {
+  public function title(string $userText, string $assistantText): ?string {
     if (!$this->ai->canText(ModelRoles::FAST)) {
       return NULL;
     }

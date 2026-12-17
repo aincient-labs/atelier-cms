@@ -91,7 +91,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  transition: width .2s ease, flex-basis .2s ease;
+  transition: width var(--ain-motion-s) var(--ain-motion-ease-out), flex-basis var(--ain-motion-s) var(--ain-motion-ease-out);
 }
 .ain-sidebar--closed { width: 0; flex-basis: 0; border-right: 0; }
 
@@ -115,7 +115,7 @@
   background: transparent; border: 1px solid transparent;
   border-radius: var(--ain-radius-md); padding: 8px 10px;
   font: inherit; font-size: var(--ain-font-size-md); line-height: 16px;
-  transition: color .12s, background .12s, border-color .12s;
+  transition: color var(--ain-motion-xs) var(--ain-motion-ease-out), background var(--ain-motion-xs) var(--ain-motion-ease-out), border-color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-wipaction:hover { background: var(--ain-color-surface-raised); }
 .ain-wipaction:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
@@ -145,7 +145,7 @@
   background: transparent; color: var(--ain-color-text);
   border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md);
   height: var(--ain-size-control-md); padding: 0 12px; font: inherit; font-size: var(--ain-font-size-md); line-height: 16px;
-  transition: border-color .12s;
+  transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-newchat:hover { border-color: var(--ain-color-text); }
 .ain-newchat:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
@@ -214,7 +214,7 @@
 }
 /* Sealed/archived threads auto-archive out of the room and aren't listed (D8),
    so the sidebar row only ever shows live conversations — no read-only marker. */
-.ain-tli__more { flex: none; opacity: 0; transition: opacity .12s, color .12s; color: var(--ain-color-text-muted); }
+.ain-tli__more { flex: none; opacity: 0; transition: opacity var(--ain-motion-xs) var(--ain-motion-ease-out), color var(--ain-motion-xs) var(--ain-motion-ease-out); color: var(--ain-color-text-muted); }
 .ain-tli:hover .ain-tli__more,
 .ain-tli__more:focus-visible,
 .ain-tli__more[data-open] { opacity: 1; }
@@ -257,7 +257,7 @@
   cursor: pointer; color: var(--ain-color-text-muted);
   background: transparent; border: 0; border-radius: 0;
   padding: 6px 4px; font: inherit; font-size: var(--ain-font-size-md); line-height: 16px;
-  transition: color .12s;
+  transition: color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-section:hover { color: var(--ain-color-text); }
 .ain-section:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
@@ -346,7 +346,7 @@
   background: transparent; border: 1px solid var(--ain-color-border);
   border-radius: var(--ain-radius-md); padding: 0 10px; max-width: 200px;
 }
-.ain-crumb__trigger { cursor: pointer; transition: border-color .12s, background .12s; }
+.ain-crumb__trigger { cursor: pointer; transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out), background var(--ain-motion-xs) var(--ain-motion-ease-out); }
 .ain-crumb__trigger:hover,
 .ain-crumb__trigger[data-open] { border-color: var(--ain-color-text); }
 .ain-crumb__trigger:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
@@ -372,7 +372,7 @@
   min-width: 0; height: 30px; padding: 0 6px 0 5px;
   border: 1px solid transparent; background: transparent;
   border-radius: var(--ain-radius-md);
-  transition: border-color .12s, background .12s;
+  transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out), background var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-usermenu .ain-usermenu__trigger:not(:disabled):hover,
 .ain-usermenu__trigger[data-open] {
@@ -390,7 +390,7 @@
 /* caret — same dim chevron as .ain-crumb__caret; flips open */
 .ain-usermenu__caret {
   flex: none; width: 13px; height: 13px; color: var(--ain-color-text-muted);
-  transition: transform .14s, color .12s;
+  transition: transform calc(var(--ain-motion-xs) * var(--ain-motion-travel)) var(--ain-motion-ease-out), color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-usermenu__trigger[data-open] .ain-usermenu__caret { color: var(--ain-color-text); transform: rotate(180deg); }
 /* Radix positions the flyout (kit Menu, align end, 6px off the trigger); a
@@ -508,14 +508,9 @@
    sub-150ms load shows nothing rather than a flash. */
 .ain-account__skeleton {
   display: flex; flex-direction: column; gap: 12px;
-  opacity: 0; animation: ain-skel-in .2s ease-out 150ms forwards;
+  opacity: 0; animation: ain-skel-in var(--ain-motion-s) var(--ain-motion-ease-out) var(--ain-motion-wait) forwards;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  /* Keep the 150ms delay (still no flash) but drop the fade + pulse motion. */
-  .ain-account__skeleton { animation-duration: .01ms; }
-  .ain-skeleton { animation: none; }
-}
 
 /* The editor rail while its studio's chunk is in flight (App's StudioLoading /
    StudioLoadFailed; studio-loader.ts): the rail's own geometry, placeholder
@@ -532,14 +527,29 @@
    the browser's native anchoring would double-correct. */
 .ain-viewport { position: relative; flex: 1; overflow-y: auto; padding: 28px 20px 8px; display: flex; flex-direction: column; gap: 14px; scroll-behavior: smooth; overflow-anchor: none; }
 .ain-viewport-spacer { height: 8px; }
+/* Leaving a thread (thread-leave.ts): a committed navigation hides the old
+   transcript + title in the SAME frame as the click. No fade: mounting the next
+   thread's runtime blocks the main thread for ~200ms, so an exit transition
+   would paint its first (opaque) frame and then freeze there. The transcript
+   leaves the LAYOUT too (display: none, not opacity): invisible messages still
+   gave the viewport a scroll height, and as the panel narrows into a studio
+   they grew taller, flashing the scrollbar over an empty panel. The arriving
+   thread brings its own entrance (the welcome rise, the newest message). */
+.ain-thread[data-leaving] .ain-viewport { overflow-y: hidden; }
+.ain-thread[data-leaving] .ain-viewport > * { display: none; }
+.ain-thread[data-leaving] .ain-panelbar__title--convo { opacity: 0; }
 
-.ain-welcome { margin: auto; max-width: var(--ain-size-column-max); text-align: center; padding: 40px 16px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+/* Vertical padding stays small: `margin: auto` already centres the welcome when
+   there is room, so padding only counts when there isn't — 40px there pushed a
+   fresh, empty chat past the panel (Components at a ~1100px-tall window) and
+   showed a scrollbar over a chat with nothing in it. */
+.ain-welcome { margin: auto; max-width: var(--ain-size-column-max); text-align: center; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 /* smooth ease-out — steps() over an 8px rise produces sub-2px jumps that
    read as dropped frames, not pixel art; keep steps for blink/wake only */
-.ain-welcome > * { animation: ain-rise .4s cubic-bezier(.2, .7, .3, 1) both; }
-.ain-welcome > *:nth-child(2) { animation-delay: .08s; }
-.ain-welcome > *:nth-child(3) { animation-delay: .16s; }
-.ain-welcome > *:nth-child(4) { animation-delay: .26s; }
+.ain-welcome > * { animation: ain-rise var(--ain-motion-l) var(--ain-motion-ease-out) both; }
+.ain-welcome > *:nth-child(2) { animation-delay: calc(var(--ain-motion-stagger) * 2); }
+.ain-welcome > *:nth-child(3) { animation-delay: calc(var(--ain-motion-stagger) * 4); }
+.ain-welcome > *:nth-child(4) { animation-delay: calc(var(--ain-motion-stagger) * 6); }
 /* welcome mark — the spectrum chip on its own, sized for the empty-state hero */
 .ain-logo { width: 64px; height: 64px; }
 .ain-welcome h1 {
@@ -552,18 +562,21 @@
 .ain-suggestion {
   border: 1px solid var(--ain-color-border); background: transparent; color: var(--ain-color-text);
   padding: 9px 14px; border-radius: var(--ain-radius-md); font-size: var(--ain-font-size-md); cursor: pointer;
-  transition: border-color .12s;
+  transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 /* Hover = the hairline darkens to ink, the secondary-button grammar. */
 .ain-suggestion:hover { border-color: var(--ain-color-text); }
 .ain-suggestion:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
 
 /* messages */
-.ain-msg { width: 100%; max-width: var(--ain-size-column-max); margin: 0 auto; display: flex; gap: 12px; animation: ain-rise .25s cubic-bezier(.2, .7, .3, 1) both; }
+.ain-msg { width: 100%; max-width: var(--ain-size-column-max); margin: 0 auto; display: flex; gap: 12px; }
+/* Only the newest message rises (rule 3, often means quiet): opening a thread
+   shows its history at once instead of replaying every arrival. */
+.ain-msg:not(:has(~ .ain-msg)) { animation: ain-rise var(--ain-motion-m) var(--ain-motion-ease-out) both; }
 .ain-msg--user { justify-content: flex-end; }
 .ain-msg--assistant { justify-content: flex-start; }
 /* A message another surface pointed at (revealMessage: Checks' "See Atelier's reply"). */
-.ain-msg[data-revealed] .ain-msg__col { outline: 2px solid var(--ain-color-accent); outline-offset: 4px; transition: outline-color .4s; }
+.ain-msg[data-revealed] .ain-msg__col { outline: 2px solid var(--ain-color-accent); outline-offset: 4px; transition: outline-color var(--ain-motion-l) var(--ain-motion-ease-out); }
 /* HITL action event — a centered system-style chip ("✓ admin approved · 8:56 PM"),
    not a chat bubble: the account clicked, didn't type. Square sprite corners
    (no pill — nothing in this theme is a pill), hairline + surface-2 fill, so
@@ -590,12 +603,12 @@
 }
 .ain-msg__mark { flex: none; width: 16px; height: 16px; color: var(--ain-color-text); }
 /* Timestamps live in the thread header; per-message they surface on hover. */
-.ain-msg__time { opacity: 0; transition: opacity .15s; }
+.ain-msg__time { opacity: 0; transition: opacity var(--ain-motion-xs) var(--ain-motion-ease-out); }
 .ain-msg:hover .ain-msg__time,
 .ain-msg:focus-within .ain-msg__time { opacity: 1; }
 .ain-msg__hovertime {
   font-family: var(--ain-font-body); font-size: var(--ain-font-size-xs); font-variant-numeric: tabular-nums; color: var(--ain-color-text-muted);
-  padding: 0 2px; opacity: 0; transition: opacity .15s;
+  padding: 0 2px; opacity: 0; transition: opacity var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-msg--user:hover .ain-msg__hovertime { opacity: 1; }
 /* max-width:100% + min-width:0 keep the bubble inside its (flex-end) column so
@@ -654,7 +667,7 @@
   display: flex; flex-direction: column; align-items: stretch; gap: 6px;
   background: var(--ain-color-surface); border: 1px solid var(--ain-color-border);
   border-radius: var(--ain-radius-md); padding: 10px 12px 8px;
-  transition: border-color .12s;
+  transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 /* Focus / generating — the hairline darkens to ink; that ink line IS the focus
    cue (a textarea is :focus-visible on every focus, so an extra outline would
@@ -678,7 +691,7 @@
 .ain-composer__convotoggle:not(:disabled):hover {
   background: var(--ain-color-surface-raised); border: 0; color: var(--ain-color-text);
 }
-.ain-composer__input::placeholder { color: var(--ain-color-text-faint); transition: opacity 120ms ease; }
+.ain-composer__input::placeholder { color: var(--ain-color-text-faint); transition: opacity var(--ain-motion-xs) var(--ain-motion-ease-out); }
 .ain-composer__input:focus::placeholder { opacity: 0; }
 /* send button sleeps as a ghost while there is nothing to send, and wakes
    quietly the moment the input has content */
@@ -687,7 +700,7 @@
   cursor: pointer; color: var(--ain-color-text-muted); font-size: var(--ain-size-icon-lg); line-height: 1;
   background: var(--ain-color-surface-raised);
   border-radius: 0;
-  transition: background .15s, color .15s;
+  transition: background var(--ain-motion-xs) var(--ain-motion-ease-out), color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-composer__send:disabled { cursor: default; }
 .ain-composer__send:not(:disabled) {
@@ -707,12 +720,12 @@
   cursor: pointer; color: var(--ain-color-text-muted); font-size: var(--ain-size-icon-lg); line-height: 1;
   background: var(--ain-color-surface-raised);
   border-radius: 0;
-  transition: background .15s, color .15s;
+  transition: background var(--ain-motion-xs) var(--ain-motion-ease-out), color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-composer__mic:hover { color: var(--ain-color-text); }
 .ain-composer__mic--active {
   background: var(--ain-color-accent); color: var(--ain-color-on-accent);
-  animation: ain-mic-pulse 1.2s ease-in-out infinite;
+  animation: ain-mic-pulse var(--ain-motion-loop-pulse) var(--ain-motion-ease-in-out) infinite;
 }
 @keyframes ain-mic-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
 /* attach / image-upload toggle — ghosts alongside the mic; shows a spinner
@@ -723,11 +736,11 @@
   cursor: pointer; color: var(--ain-color-text-muted); font-size: var(--ain-size-icon-lg); line-height: 1;
   background: var(--ain-color-surface-raised);
   border-radius: 0;
-  transition: background .15s, color .15s;
+  transition: background var(--ain-motion-xs) var(--ain-motion-ease-out), color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-composer__attach:not(:disabled):hover { color: var(--ain-color-text); }
 .ain-composer__attach--busy { cursor: default; color: var(--ain-color-text-muted); }
-.ain-spin { animation: ain-spin .9s linear infinite; }
+.ain-spin { animation: ain-spin var(--ain-motion-loop-spin) linear infinite; }
 /* Upload failure — full-width line above the input, in the alert register. */
 .ain-composer__attach-error {
   width: 100%; order: -1; margin: 0 2px 4px;
@@ -757,7 +770,7 @@
   flex: 0 0 auto; display: inline-grid; place-items: center;
   width: 20px; height: 20px; padding: 0; border: 0; border-radius: 0;
   cursor: pointer; color: var(--ain-color-text-muted); background: transparent; font-size: var(--ain-font-size-md);
-  transition: color .12s, background .12s;
+  transition: color var(--ain-motion-xs) var(--ain-motion-ease-out), background var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-attach-chip__remove:hover { color: var(--ain-color-text); background: var(--ain-color-surface); }
 .ain-attach-chip__icon {
@@ -884,20 +897,11 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
 .ain-viewport::-webkit-scrollbar-thumb, .ain-threadlist__scroll::-webkit-scrollbar-thumb { background: var(--ain-color-border); border-radius: 0; }
 
 /* motion */
+/* Distances scale with --ain-motion-travel: 0 under reduced motion, so the
+   rise becomes a fade (0579, brand.md §4). */
 @keyframes ain-rise {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(calc(8px * var(--ain-motion-travel))); }
   to { opacity: 1; transform: none; }
-}
-@keyframes ain-blink {
-  0%, 55% { opacity: 1; }
-  56%, 100% { opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ain-welcome > *, .ain-msg { animation: none; }
-  .ain-welcome h1::after { animation: none; }
-  .ain-composer, .ain-composer::before, .ain-composer::after { animation: none; }
-  .ain-composer__send { animation: none; }
-  .ain-composer__mic--active { animation: none; }
 }
 
 /* ---- Load-earlier sentinel (windowed history) ------------------------------ */
@@ -909,7 +913,7 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
    Answering appends a real user bubble; the card itself just settles.
    A pending card carries the strong (ink) rule; settling (answered/dismissed)
    steps it back to a hairline. No shadow — the card is on the page. */
-.ain-hitl { margin: 6px 2px 4px 0; display: flex; flex-direction: column; gap: 10px; transition: border-color .12s; border: 0; border-top: var(--ain-rule-block); border-radius: 0; background: none; padding: 10px 0 0; }
+.ain-hitl { margin: 6px 2px 4px 0; display: flex; flex-direction: column; gap: 10px; transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out); border: 0; border-top: var(--ain-rule-block); border-radius: 0; background: none; padding: 10px 0 0; }
 .ain-hitl[data-state="answered"],
 .ain-hitl[data-state="dismissed"] { border-color: var(--ain-color-border); }
 .ain-hitl[data-state="dismissed"] .ain-hitl__prompt { color: var(--ain-color-text-muted); }
@@ -942,7 +946,7 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
 .ain-hitl__prompt hr { border: 0; border-top: 1px solid var(--ain-color-border); margin: .7em 0; }
 .ain-hitl__prompt code { background: var(--ain-color-bg); border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md); padding: .08em .35em; font-size: .9em; }
 .ain-hitl__options { display: flex; flex-direction: column; gap: 6px; }
-.ain-hitl__option { display: flex; align-items: baseline; gap: 9px; padding: 9px 12px; border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md); background: var(--ain-color-surface); cursor: pointer; transition: border-color .12s, background .12s; }
+.ain-hitl__option { display: flex; align-items: baseline; gap: 9px; padding: 9px 12px; border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md); background: var(--ain-color-surface); cursor: pointer; transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out), background var(--ain-motion-xs) var(--ain-motion-ease-out); }
 .ain-hitl__option:hover { border-color: var(--ain-color-border-strong); }
 .ain-hitl__option:hover { border-color: var(--ain-color-text); }
 .ain-hitl__option.is-selected { border-color: var(--ain-color-accent); background: var(--ain-color-accent-tint); }
@@ -965,29 +969,32 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
 .ain-thinking__cells { display: inline-flex; gap: 3px; }
 .ain-thinking__cells span { width: 6px; height: 6px; background: var(--ain-color-text-muted); opacity: .25; }
 /* stage 0 — blink */
-.ain-thinking[data-stage="0"] .ain-thinking__cells span:nth-child(-n+3) { animation: ain-cellblink 1.05s steps(1) infinite; }
-.ain-thinking[data-stage="0"] .ain-thinking__cells span:nth-child(2) { animation-delay: .35s; }
-.ain-thinking[data-stage="0"] .ain-thinking__cells span:nth-child(3) { animation-delay: .7s; }
+.ain-thinking[data-stage="0"] { --ain-thinking-beat: 350ms; }
+.ain-thinking[data-stage="0"] .ain-thinking__cells span:nth-child(-n+3) { animation: ain-cellblink calc(var(--ain-thinking-beat) * 3) steps(1) infinite; }
+.ain-thinking[data-stage="0"] .ain-thinking__cells span:nth-child(2) { animation-delay: var(--ain-thinking-beat); }
+.ain-thinking[data-stage="0"] .ain-thinking__cells span:nth-child(3) { animation-delay: calc(var(--ain-thinking-beat) * 2); }
 @keyframes ain-cellblink {
   0%, 33% { opacity: 1; background: var(--ain-color-text); }
   34%, 100% { opacity: .25; background: var(--ain-color-text-muted); }
 }
 /* stage 1 — sweep */
-.ain-thinking[data-stage="1"] .ain-thinking__cells span { animation: ain-cellsweep 1.25s steps(1) infinite; }
-.ain-thinking[data-stage="1"] .ain-thinking__cells span:nth-child(2) { animation-delay: .25s; }
-.ain-thinking[data-stage="1"] .ain-thinking__cells span:nth-child(3) { animation-delay: .5s; }
-.ain-thinking[data-stage="1"] .ain-thinking__cells span:nth-child(4) { animation-delay: .75s; }
-.ain-thinking[data-stage="1"] .ain-thinking__cells span:nth-child(5) { animation-delay: 1s; }
+.ain-thinking[data-stage="1"] { --ain-thinking-beat: 250ms; }
+.ain-thinking[data-stage="1"] .ain-thinking__cells span { animation: ain-cellsweep calc(var(--ain-thinking-beat) * 5) steps(1) infinite; }
+.ain-thinking[data-stage="1"] .ain-thinking__cells span:nth-child(2) { animation-delay: calc(var(--ain-thinking-beat) * 1); }
+.ain-thinking[data-stage="1"] .ain-thinking__cells span:nth-child(3) { animation-delay: calc(var(--ain-thinking-beat) * 2); }
+.ain-thinking[data-stage="1"] .ain-thinking__cells span:nth-child(4) { animation-delay: calc(var(--ain-thinking-beat) * 3); }
+.ain-thinking[data-stage="1"] .ain-thinking__cells span:nth-child(5) { animation-delay: calc(var(--ain-thinking-beat) * 4); }
 @keyframes ain-cellsweep {
   0%, 20% { opacity: 1; background: var(--ain-color-text); }
   21%, 100% { opacity: .25; background: var(--ain-color-text-muted); }
 }
 /* stage 2 — double-speed sweep */
-.ain-thinking[data-stage="2"] .ain-thinking__cells span { animation: ain-cellsweephot .65s steps(1) infinite; }
-.ain-thinking[data-stage="2"] .ain-thinking__cells span:nth-child(2) { animation-delay: .13s; }
-.ain-thinking[data-stage="2"] .ain-thinking__cells span:nth-child(3) { animation-delay: .26s; }
-.ain-thinking[data-stage="2"] .ain-thinking__cells span:nth-child(4) { animation-delay: .39s; }
-.ain-thinking[data-stage="2"] .ain-thinking__cells span:nth-child(5) { animation-delay: .52s; }
+.ain-thinking[data-stage="2"] { --ain-thinking-beat: 130ms; }
+.ain-thinking[data-stage="2"] .ain-thinking__cells span { animation: ain-cellsweephot calc(var(--ain-thinking-beat) * 5) steps(1) infinite; }
+.ain-thinking[data-stage="2"] .ain-thinking__cells span:nth-child(2) { animation-delay: calc(var(--ain-thinking-beat) * 1); }
+.ain-thinking[data-stage="2"] .ain-thinking__cells span:nth-child(3) { animation-delay: calc(var(--ain-thinking-beat) * 2); }
+.ain-thinking[data-stage="2"] .ain-thinking__cells span:nth-child(4) { animation-delay: calc(var(--ain-thinking-beat) * 3); }
+.ain-thinking[data-stage="2"] .ain-thinking__cells span:nth-child(5) { animation-delay: calc(var(--ain-thinking-beat) * 4); }
 @keyframes ain-cellsweephot {
   0%, 20% { opacity: 1; background: var(--ain-color-text); }
   21%, 100% { opacity: .3; background: var(--ain-color-text-muted); }
@@ -1020,8 +1027,8 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--ain-color-text); font-size: var(--ain-font-size-sm);
 }
-.ain-trail__spin { animation: ain-spin .9s linear infinite; color: var(--ain-color-text-muted); flex: 0 0 auto; }
-.ain-trail__chevron { margin-left: auto; flex: 0 0 auto; transition: transform .15s; }
+.ain-trail__spin { animation: ain-spin var(--ain-motion-loop-spin) linear infinite; color: var(--ain-color-text-muted); flex: 0 0 auto; }
+.ain-trail__chevron { margin-left: auto; flex: 0 0 auto; transition: transform calc(var(--ain-motion-xs) * var(--ain-motion-travel)) var(--ain-motion-ease-out); }
 .ain-trail__chevron[data-open] { transform: rotate(180deg); }
 @keyframes ain-spin { to { transform: rotate(360deg); } }
 .ain-trail__steps {
@@ -1034,7 +1041,7 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
 .ain-trail__glyph { flex: 0 0 auto; align-self: center; font-size: var(--ain-size-icon-sm); }
 .ain-trail__glyph--done { color: var(--ain-color-success); }
 .ain-trail__glyph--failed { color: var(--ain-color-danger); }
-.ain-trail__glyph--waiting { color: var(--ain-color-text-muted); animation: ain-spin .9s linear infinite; }
+.ain-trail__glyph--waiting { color: var(--ain-color-text-muted); animation: ain-spin var(--ain-motion-loop-spin) linear infinite; }
 .ain-trail__label { color: var(--ain-color-text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ain-trail__type { color: var(--ain-color-text-muted); font-size: var(--ain-font-size-sm); font-family: var(--ain-font-mono); }
 .ain-trail__time { margin-left: auto; color: var(--ain-color-text-muted); font-size: var(--ain-font-size-sm); flex: 0 0 auto; }
@@ -1085,7 +1092,7 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
 .ain-activity__line:hover { background: var(--ain-color-surface-raised); color: var(--ain-color-text); }
 .ain-activity__state { flex: 0 0 auto; font-size: var(--ain-font-size-xs); }
 .ain-activity__state--done { color: var(--ain-color-success); }
-.ain-activity__state--busy { color: var(--ain-color-text-muted); animation: ain-spin .9s linear infinite; }
+.ain-activity__state--busy { color: var(--ain-color-text-muted); animation: ain-spin var(--ain-motion-loop-spin) linear infinite; }
 .ain-activity__body { padding: 4px 0 2px 22px; display: flex; flex-direction: column; gap: 8px; }
 .ain-activity__section { display: flex; flex-direction: column; gap: 3px; }
 .ain-activity__caption { font-family: var(--ain-font-body); font-size: var(--ain-font-size-md); font-weight: 400; color: var(--ain-color-text-muted); }
@@ -1123,7 +1130,7 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
 .ain-tour__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
 /* `.ain-bubble a` underlines prose links — the card is an anchor too, so
    re-assert ink + no underline at matching specificity. */
-.ain-tour__card, .ain-bubble a.ain-tour__card { display: flex; align-items: center; gap: 10px; color: var(--ain-color-text); text-decoration: none; transition: border-color .12s ease; border: 0; border-bottom: var(--ain-rule-row); border-radius: 0; background: none; padding: 10px 0; }
+.ain-tour__card, .ain-bubble a.ain-tour__card { display: flex; align-items: center; gap: 10px; color: var(--ain-color-text); text-decoration: none; transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out); border: 0; border-bottom: var(--ain-rule-row); border-radius: 0; background: none; padding: 10px 0; }
 .ain-tour__card:hover { border-color: var(--ain-color-text); }
 .ain-tour__card:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
 .ain-tour__card:hover .ain-tour__go { opacity: 1; transform: none; }
@@ -1131,7 +1138,7 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
 .ain-tour__cardbody { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ain-tour__name { font-weight: 500; font-size: var(--ain-font-size-md); line-height: 1.2; }
 .ain-tour__status { font-size: var(--ain-font-size-sm); color: var(--ain-color-text-muted); line-height: 1.35; }
-.ain-tour__go { margin-left: auto; font-size: var(--ain-font-size-md); color: var(--ain-color-accent); flex: 0 0 auto; opacity: 0; transform: translateX(-3px); transition: opacity .12s ease, transform .12s ease; }
+.ain-tour__go { margin-left: auto; font-size: var(--ain-font-size-md); color: var(--ain-color-accent); flex: 0 0 auto; opacity: 0; transform: translateX(-3px); transition: opacity var(--ain-motion-xs) var(--ain-motion-ease-out), transform calc(var(--ain-motion-xs) * var(--ain-motion-travel)) var(--ain-motion-ease-out); }
 .ain-tour__video {
   position: relative; display: block; width: 100%; padding: 0; border: 1px solid var(--ain-color-border);
   border-radius: var(--ain-radius-md); overflow: hidden; background: var(--ain-color-surface); cursor: pointer;
@@ -1145,7 +1152,7 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
   display: inline-flex; align-items: center; justify-content: center;
   width: 44px; height: 44px; border-radius: 0;
   background: var(--ain-color-accent); color: var(--ain-color-on-accent);
-  font-size: var(--ain-size-icon-lg); transition: background .12s ease;
+  font-size: var(--ain-size-icon-lg); transition: background var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-tour__video:hover .ain-tour__play { background: var(--ain-color-accent-hover); }
 .ain-tour__videolabel {
@@ -1215,9 +1222,9 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
   padding: 32px 28px;
   background: var(--ain-color-surface); border: 1px solid var(--ain-color-border);
   border-radius: 0;
-  animation: ain-wiz-in .25s ease both;
+  animation: ain-wiz-in var(--ain-motion-m) var(--ain-motion-ease-out) both;
 }
-@keyframes ain-wiz-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes ain-wiz-in { from { opacity: 0; transform: translateY(calc(6px * var(--ain-motion-travel))); } to { opacity: 1; transform: none; } }
 /* Re-run only: a quiet dismiss in the card's top-right corner (Law 14). */
 .ain-wiz__close { position: absolute; top: 14px; right: 14px; z-index: 2; }
 
@@ -1239,7 +1246,7 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
 
 /* Progress dashes — honest: done/current = accent, ahead = hair. */
 .ain-wiz__dots { display: flex; gap: 6px; }
-.ain-wiz__dot { width: 18px; height: 3px; background: var(--ain-color-border); border-radius: 0; transition: background .2s; }
+.ain-wiz__dot { width: 18px; height: 3px; background: var(--ain-color-border); border-radius: 0; transition: background var(--ain-motion-s) var(--ain-motion-ease-out); }
 .ain-wiz__dot--on { background: var(--ain-color-accent); }
 
 /* Providers are a LEDGER, not boxes: one panel, hairline rows. Selection =
@@ -1254,7 +1261,7 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
    The thumb comes from the console-wide #aincient-chat-root scrollbar rules. */
 .ain-wiz__providers { display: flex; flex-direction: column; gap: 0; overflow: hidden auto; max-height: min(420px, 46vh); /* Anchored so an expanded row's own growth doesn't shove the rows above it. */
   overflow-anchor: auto; border: 0; border-block: var(--ain-rule-row); border-radius: 0; background: none; }
-.ain-wiz__provider { color: var(--ain-color-text); transition: background .12s; }
+.ain-wiz__provider { color: var(--ain-color-text); transition: background var(--ain-motion-xs) var(--ain-motion-ease-out); }
 .ain-wiz__provider + .ain-wiz__provider { border-top: 1px solid var(--ain-color-border); }
 .ain-wiz__provider--recommended { background: var(--ain-color-accent-tint); }
 .ain-wiz__provider--selected { background: var(--ain-color-accent-tint); box-shadow: inset 2px 0 0 var(--ain-color-accent); }
@@ -1338,7 +1345,7 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
   font-family: var(--ain-font-body); font-size: var(--ain-font-size-sm);
   color: var(--ain-color-text-muted); background: transparent;
   border: 0; border-left: 1px solid var(--ain-color-border);
-  transition: color .12s, background .12s;
+  transition: color var(--ain-motion-xs) var(--ain-motion-ease-out), background var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-wiz__provider-disconnect-icon { width: var(--ain-size-icon-md); height: var(--ain-size-icon-md); }
 .ain-wiz__provider-disconnect-label { line-height: 1; }
@@ -1493,21 +1500,10 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
    buttons are retired. The primary sits right, Back stays quiet on the left. */
 .ain-wiz__actions { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
 .ain-wiz__actions .ain-topbtn--primary { margin-left: auto; }
-.ain-wiz__spin { width: 14px; height: 14px; animation: ain-spin 1s linear infinite; }
+.ain-wiz__spin { width: 14px; height: 14px; animation: ain-spin var(--ain-motion-loop-spin) linear infinite; }
 .ain-wiz__foot { margin: 0; font-size: var(--ain-font-size-sm); color: var(--ain-color-text-muted); }
 .ain-wiz__foot a { color: var(--ain-color-text); text-decoration: underline; text-decoration-color: var(--ain-color-border-strong); }
 
-@media (prefers-reduced-motion: reduce) {
-  .ain-wiz__card { animation: none; }
-  .ain-wiz__spin { animation: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ain-trail__spin, .ain-trail__glyph--waiting, .ain-activity__state--busy { animation: none; }
-  /* :nth-child(n) only matches the stage rules' specificity so this later
-     rule wins; cells sit static at a readable dimness. */
-  .ain-thinking[data-stage] .ain-thinking__cells span:nth-child(n) { animation: none; opacity: .6; }
-}
 
 /* ------------------------------------------------------------- responsive */
 /* Backdrop behind the mobile sidebar drawer; inert on wider screens. */
@@ -1522,10 +1518,10 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
     width: min(var(--ain-sidebar-width), 85vw); flex-basis: auto;
     border-right: 1px solid var(--ain-color-border);
     box-shadow: 0 34px 60px -30px color-mix(in oklch, var(--ain-color-shadow) 55%, transparent), 0 0 0 1px color-mix(in oklch, var(--ain-color-shadow) 8%, transparent);
-    transition: transform .2s ease;
+    transition: transform calc(var(--ain-motion-m) * var(--ain-motion-travel)) var(--ain-motion-ease-out);
   }
   /* Slide past the edge so no strip of the drawer lingers. */
-  .ain-sidebar--closed { transform: translateX(calc(-100% - 3px)); box-shadow: none; }
+  .ain-sidebar--closed { transform: translateX(calc(-100% - 3px)); box-shadow: none; transition: transform calc(var(--ain-motion-s) * var(--ain-motion-travel)) var(--ain-motion-ease-in); }
   .ain-shell__scrim {
     display: block; position: fixed; top: var(--ain-topbar-height); inset: var(--ain-topbar-height) 0 0; z-index: 1050;
     background: color-mix(in oklch, var(--ain-color-shadow) 50%, transparent);
@@ -1566,9 +1562,9 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
   width: min(var(--ain-sidebar-width), 85vw); flex-basis: auto;
   border-right: 1px solid var(--ain-color-border);
   box-shadow: 0 34px 60px -30px color-mix(in oklch, var(--ain-color-shadow) 55%, transparent), 0 0 0 1px color-mix(in oklch, var(--ain-color-shadow) 8%, transparent);
-  transition: transform .2s ease;
+  transition: transform calc(var(--ain-motion-m) * var(--ain-motion-travel)) var(--ain-motion-ease-out);
 }
-.ain-shell--studio .ain-sidebar--closed { transform: translateX(calc(-100% - 3px)); box-shadow: none; }
+.ain-shell--studio .ain-sidebar--closed { transform: translateX(calc(-100% - 3px)); box-shadow: none; transition: transform calc(var(--ain-motion-s) * var(--ain-motion-travel)) var(--ain-motion-ease-in); }
 .ain-shell--studio .ain-shell__scrim {
   display: block; position: fixed; inset: var(--ain-topbar-height) 0 0; z-index: 1050;
   background: color-mix(in oklch, var(--ain-color-shadow) 50%, transparent);
@@ -1760,7 +1756,7 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
 .ain-field__swatch {
   flex: none; width: 28px; height: 28px; padding: 0; cursor: pointer;
   border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md); background: none;
-  transition: border-color .08s;
+  transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-field__swatch:hover { border-color: var(--ain-color-text); }
 .ain-field__swatch:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
@@ -1865,7 +1861,7 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
 .ain-preview__composing-full { background: var(--ain-color-surface); }
 .ain-preview__frame {
   position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--ain-color-surface);
-  opacity: 0; transition: opacity .26s ease;
+  opacity: 0; transition: opacity var(--ain-motion-m) var(--ain-motion-ease-out);
 }
 .ain-preview__frame.is-shown { opacity: 1; }
 
@@ -1899,16 +1895,13 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
 .ain-preview__progress.is-active::after {
   content: ""; display: block; height: 100%; width: 35%;
   background: var(--ain-color-accent); border-radius: 0;
-  animation: ain-preview-sweep 1.1s ease-in-out infinite;
+  animation: ain-preview-sweep var(--ain-motion-loop-sweep) var(--ain-motion-ease-in-out) infinite;
 }
 @keyframes ain-preview-sweep {
   0% { transform: translateX(-120%); }
   100% { transform: translateX(420%); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .ain-preview__frame { transition: none; }
-  .ain-preview__progress.is-active::after { animation: none; width: 100%; opacity: .6; }
-}
+
 
 /* --- before/after compare ("swipe slider"): saved brand vs unsaved draft --- */
 /* The Compare toggle reuses the kit button (.ain-topbtn--sm); arming it adds
@@ -1945,7 +1938,7 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
   background: var(--ain-color-accent); border: 1px solid transparent;
   border-radius: var(--ain-radius-md);
   cursor: ew-resize; pointer-events: auto; touch-action: none;
-  transition: background .12s;
+  transition: background var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-preview__handle:hover,
 .ain-preview__handle:active { background: var(--ain-color-accent-hover); }
@@ -1953,7 +1946,6 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
 /* Captures pointer moves across both iframes while dragging (iframes otherwise
    eat the events and the drag stalls at the first frame edge). */
 .ain-preview__overlay { position: absolute; inset: 0; z-index: 5; cursor: ew-resize; touch-action: none; }
-@media (prefers-reduced-motion: reduce) { .ain-preview__handle { transition: none; } }
 
 /* ===================================================================== studio
    responsive — chat · preview · edit.
@@ -2015,13 +2007,13 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
   .ain-shell--studio .ain-studio__rail {
     position: absolute; top: 0; right: 0; bottom: 0; z-index: 1090;
     flex: none; width: 360px; max-width: 86%;
-    transform: translateX(calc(100% + 3px)); transition: transform .22s ease;
+    transform: translateX(calc(100% + 3px)); transition: transform calc(var(--ain-motion-s) * var(--ain-motion-travel)) var(--ain-motion-ease-in);
   }
   /* The shadow only while open: its 60px blur reaches ~30px past the rail, so a
      closed rail parked off-screen would still grey the preview's right edge
      (the sidebar drawer drops its shadow when closed for the same reason). */
   .ain-shell--studio[data-studio-edit="open"] .ain-studio__rail {
-    transform: none;
+    transform: none; transition: transform calc(var(--ain-motion-m) * var(--ain-motion-travel)) var(--ain-motion-ease-out);
     box-shadow: 0 34px 60px -30px color-mix(in oklch, var(--ain-color-shadow) 55%, transparent), 0 0 0 1px color-mix(in oklch, var(--ain-color-shadow) 8%, transparent);
   }
 }
@@ -2058,9 +2050,9 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
     border-top: 1px solid var(--ain-color-border);
     box-shadow: 0 34px 60px -30px color-mix(in oklch, var(--ain-color-shadow) 55%, transparent), 0 0 0 1px color-mix(in oklch, var(--ain-color-shadow) 8%, transparent);
     transform: translateY(110%); opacity: 0; pointer-events: none;
-    transition: transform .24s ease, opacity .18s ease;
+    transition: transform calc(var(--ain-motion-s) * var(--ain-motion-travel)) var(--ain-motion-ease-in), opacity var(--ain-motion-s) var(--ain-motion-ease-in);
   }
-  .ain-shell--studio[data-studio-convo="open"] .ain-viewport { transform: none; opacity: 1; pointer-events: auto; }
+  .ain-shell--studio[data-studio-convo="open"] .ain-viewport { transform: none; opacity: 1; pointer-events: auto; transition: transform calc(var(--ain-motion-m) * var(--ain-motion-travel)) var(--ain-motion-ease-out), opacity var(--ain-motion-m) var(--ain-motion-ease-out); }
 
   /* editor rail = bottom sheet */
   .ain-shell--studio .ain-studio__rail {
@@ -2068,12 +2060,9 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
     flex: none; width: auto; max-width: none; height: 78vh;
     border-left: 0; border-top: 1px solid var(--ain-color-border);
     box-shadow: 0 34px 60px -30px color-mix(in oklch, var(--ain-color-shadow) 55%, transparent), 0 0 0 1px color-mix(in oklch, var(--ain-color-shadow) 8%, transparent);
-    transform: translateY(100%); transition: transform .24s ease;
+    transform: translateY(100%); transition: transform calc(var(--ain-motion-s) * var(--ain-motion-travel)) var(--ain-motion-ease-in);
   }
-  .ain-shell--studio[data-studio-edit="open"] .ain-studio__rail { transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ain-studio__rail, .ain-viewport { transition: none; }
+  .ain-shell--studio[data-studio-edit="open"] .ain-studio__rail { transform: none; transition: transform calc(var(--ain-motion-m) * var(--ain-motion-travel)) var(--ain-motion-ease-out); }
 }
 
 /* ===================================================================== studio
@@ -2237,7 +2226,7 @@ textarea.ain-field__input--mono { font-family: var(--ain-font-mono); line-height
   padding: 4px 8px 4px 5px; text-align: left; cursor: pointer;
   border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md);
   background: var(--ain-color-bg); color: var(--ain-color-text);
-  transition: border-color .08s;
+  transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-ref__main:not(:disabled):hover { border-color: var(--ain-color-border-strong); }
 .ain-ref__main:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
@@ -2309,7 +2298,7 @@ textarea.ain-field__input--mono { font-family: var(--ain-font-mono); line-height
 .ain-mediapick__cell {
   position: relative; aspect-ratio: 1; padding: 0; overflow: hidden; cursor: pointer;
   border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md);
-  background: var(--ain-color-bg); transition: border-color .12s;
+  background: var(--ain-color-bg); transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 .ain-mediapick__cell:hover { border-color: var(--ain-color-border-strong); }
 .ain-mediapick__cell:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
@@ -2333,7 +2322,6 @@ textarea.ain-field__input--mono { font-family: var(--ain-font-mono); line-height
 .ain-embed__bundle {
   margin-left: 6px; font-size: var(--ain-font-size-xs); color: var(--ain-color-text-muted);
 }
-.ain-spin { animation: ain-spin 0.7s linear infinite; }
 
 /* ---------------------------------------------------------------- end-state
    The shared "this context is a dead-end — here's what to do next" pane
@@ -2461,3 +2449,22 @@ textarea.ain-field__input--mono { font-family: var(--ain-font-mono); line-height
 
 /* ── Components governance pane: moved to the Components studio module
    (web/modules/studio/aincient_studio_components/ui/styles.css, DECISIONS 0431). */
+
+/* ===================================================== reduced motion (0579)
+   The ONE reduced-motion block for the console, kit included (brand.md §4).
+   Durations and distances are handled by the tokens: under reduced motion
+   --ain-motion-travel is 0 (nothing travels, fades stay) and l / xl shrink to
+   s (tokens/motion.reduced.json). What is left here is the loops, which answer
+   nothing and stop, each with its still state. studio-css.test.ts refuses an
+   infinite animation whose selector is missing here. */
+@media (prefers-reduced-motion: reduce) {
+  .ain-skeleton,
+  .ain-composing__ink, .ain-composing__media,
+  .ain-composer__mic--active,
+  .ain-spin, .ain-wiz__spin,
+  .ain-trail__spin, .ain-trail__glyph--waiting, .ain-activity__state--busy { animation: none; }
+  /* :nth-child(n) only matches the stage rules' specificity so this later
+     rule wins; cells sit static at a readable dimness. */
+  .ain-thinking[data-stage] .ain-thinking__cells span:nth-child(n) { animation: none; opacity: .6; }
+  .ain-preview__progress.is-active::after { animation: none; width: 100%; opacity: .6; }
+}

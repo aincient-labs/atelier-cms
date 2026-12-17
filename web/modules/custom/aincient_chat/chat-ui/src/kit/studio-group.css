@@ -25,8 +25,7 @@
 .ain-studio__grouptoggle:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
 .ain-studio__groupchevron {
   flex: none; width: var(--ain-size-icon-sm); height: var(--ain-size-icon-sm); color: var(--ain-color-text-muted);
-  transform: rotate(-90deg); transition: transform .12s;
+  transform: rotate(-90deg); transition: transform calc(var(--ain-motion-xs) * var(--ain-motion-travel)) var(--ain-motion-ease-out);
 }
 .ain-studio__group--collapsible[data-open] .ain-studio__groupchevron { transform: none; }
 .ain-studio__groupbody { padding-top: 8px; }
-@media (prefers-reduced-motion: reduce) { .ain-studio__groupchevron { transition: none; } }

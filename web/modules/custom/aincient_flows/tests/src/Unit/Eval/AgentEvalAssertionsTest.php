@@ -72,6 +72,17 @@ final class AgentEvalAssertionsTest extends UnitTestCase {
     $this->assertCount(4 + 1, $fail, implode("\n", $fail));
   }
 
+  public function testMatchesReadsAnUnsetValueAsEmpty(): void {
+    $emptyOrAnchor = ['matches' => ['sections.0.props.slides.0.cta_url' => '^(#.+)?$']];
+    $this->assertSame([], AgentEvalAssertions::failures($emptyOrAnchor, $this->obs()), 'unset passes a pattern that accepts empty');
+    $this->assertCount(1, AgentEvalAssertions::failures(['matches' => ['sections.0.props.slides.0.cta_url' => 'tickets']], $this->obs()), 'unset fails a pattern that needs text');
+    $schema = $this->draft();
+    $schema['sections'][0]['props']['slides'][0]['cta_url'] = '/tickets';
+    $this->assertCount(1, AgentEvalAssertions::failures($emptyOrAnchor, $this->obs(['schema' => $schema])), 'an invented path fails');
+    $schema['sections'][0]['props']['slides'][0]['cta_url'] = '#tickets';
+    $this->assertSame([], AgentEvalAssertions::failures($emptyOrAnchor, $this->obs(['schema' => $schema])));
+  }
+
   public function testUnchangedIgnoresMintedRowIdsButCatchesRealChanges(): void {
     $baseline = $this->draft();
     unset($baseline['sections'][1]['props']['questions'][0]['id']);
@@ -100,6 +111,14 @@ final class AgentEvalAssertionsTest extends UnitTestCase {
     $this->assertCount(3, $failed, implode("\n", $failed));
     $this->assertSame('studio_tour', AgentEvalAssertions::norm('aincient_studio_tour'));
     $this->assertSame('preview_page', AgentEvalAssertions::norm('capability_preview_page'));
+  }
+
+  public function testToolsNotIgnoresRefusedCalls(): void {
+    $refused = $this->obs(['reply' => 'Which image?', 'tools' => [['name' => 'capability_generate_image', 'args' => ['source' => 'CURRENT IMAGE'], 'result' => 'Error: source "CURRENT IMAGE" is not an image reference']]]);
+    $this->assertSame([], AgentEvalAssertions::failures(['tools_not' => ['generate_image']], $refused));
+    $this->assertSame([], AgentEvalAssertions::failures(['tools' => ['generate_image']], $refused), 'a refused call still counts as tried');
+    $made = $this->obs(['tools' => [['name' => 'capability_generate_image', 'args' => [], 'result' => '{"__widget__":"media_result"}']]]);
+    $this->assertCount(1, AgentEvalAssertions::failures(['tools_not' => ['generate_image']], $made));
   }
 
   public function testSectionsGrammar(): void {

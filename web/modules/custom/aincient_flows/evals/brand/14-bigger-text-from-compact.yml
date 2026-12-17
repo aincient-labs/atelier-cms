@@ -1,0 +1,11 @@
+# Typography rule: relative from the CURRENT LOOK. Body text is compact, so
+# "bigger" lands on default or large, never compact again.
+name: bigger-text-from-compact
+status: guided
+saved_tokens:
+  body_size: var(--size-sm)
+ask: the body text is too small, make it bigger
+expect:
+  status: completed
+  delegations.typography: ">= 1"
+  slice.text_size: /^(default|large)$/

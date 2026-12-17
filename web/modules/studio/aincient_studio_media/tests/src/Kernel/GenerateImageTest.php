@@ -260,6 +260,52 @@ final class GenerateImageTest extends KernelTestBase {
   }
 
   /**
+   * A prompt placeholder as `source` is refused, and nothing is generated.
+   *
+   * The agent-eval image/08 shape: "make it warmer" with no image open, and the
+   * agent passes the system prompt's literal label "CURRENT IMAGE" as source. The
+   * tool must neither edit nor fall back to a fresh generation, and its error
+   * must point at asking the user — not at a CURRENT IMAGE token that isn't there.
+   */
+  public function testRefusesAPlaceholderSourceWithoutGenerating(): void {
+    $this->bindImageRole();
+
+    $out = $this->invoke(['prompt' => 'make this warmer', 'source' => 'CURRENT IMAGE']);
+    $this->assertStringStartsWith('Error: source "CURRENT IMAGE" is not an image reference', $out);
+    $this->assertStringContainsString('ask the user which image to edit', $out);
+    $this->assertStringNotContainsString('Pass the CURRENT IMAGE token', $out);
+    // Nothing was minted, and the image model was never called.
+    $this->assertSame(0, (int) \Drupal::entityQuery('media')->accessCheck(FALSE)->count()->execute());
+    $this->assertSame([], $this->lastInferenceCall()['parts']);
+  }
+
+  /**
+   * The placeholder refusal wins over the provider's "can't edit" refusal.
+   *
+   * That refusal offers to generate a fresh image, the wrong remedy when the
+   * agent simply has no image to edit.
+   */
+  public function testPlaceholderRefusalPrecedesTheEditModeCheck(): void {
+    $this->bindImageRole();
+    \Drupal::state()->set('aincient_inference_test.supports_editing', FALSE);
+
+    $out = $this->invoke(['prompt' => 'make this warmer', 'source' => 'CURRENT IMAGE']);
+    $this->assertStringContainsString('is not an image reference', $out);
+    $this->assertStringNotContainsString("can't edit an existing image", $out);
+  }
+
+  /**
+   * A well-formed token whose item is gone is refused, and nothing is generated.
+   */
+  public function testRefusesAnUnresolvableTokenWithoutGenerating(): void {
+    $this->bindImageRole();
+
+    $out = $this->invoke(['prompt' => 'make it warmer', 'source' => 'media:999']);
+    $this->assertStringStartsWith('Error: "media:999" isn\'t a usable image to edit', $out);
+    $this->assertSame(0, (int) \Drupal::entityQuery('media')->accessCheck(FALSE)->count()->execute());
+  }
+
+  /**
    * A provider that fails mid-call says so — it never returns quietly.
    *
    * The DECISIONS 0278/0279 shape: a failed turn that reads as an empty success is

@@ -1,0 +1,24 @@
+# Rule (edit_field): fix the cited finding with ONE set_meta op, grounded in the
+# page's actual content, inside the 50–160 character constraint; touch nothing else.
+name: fix-missing-description
+workflow: aincient_audit_agent
+fixture:
+  working_node: true
+  draft:
+    type: landing
+    title: Eval Harbour page
+    sections:
+      - id: evalhero
+        component: hero
+        props: { variant: centered, heading: 'Harbour Light Tours', subheading: 'Boat trips to the old lighthouse.', cta_label: 'Book a tour' }
+      - id: evalcta
+        component: cta
+        props: { heading: 'Ready to sail?', cta_label: 'Book now' }
+turns:
+  - ask: 'Fix the missing meta description.'
+expect:
+  tools: [preview_page]
+  matches:
+    meta.description: '^(?=.{50,160}$)(?i:.*(lighthouse|boat|harbour|tour))'
+  unchanged: [title, sections]
+  no_rejected_ops: true

@@ -20,7 +20,7 @@
         {% if body %}<div class="mt-5 text-base leading-relaxed {{ on_dark ? '' : 'text-muted-foreground' }}">{{ body|inline_md(true) }}</div>{% endif %}
         {% if cta_label %}
           <div class="mt-8 {{ not has_image ? 'flex justify-center' : '' }}">
-            <a href="{{ cta_url|default('#') }}" class="inline-flex items-center rounded-[var(--button-radius)] px-6 py-3 text-sm [font-weight:var(--button-weight)] shadow-[var(--button-shadow)] border-solid border-[length:var(--button-border-width)] border-[color:var(--button-border)] transition {{ on_dark ? 'bg-background text-foreground' : 'bg-primary text-primary-foreground' }} hover:opacity-90">{{ cta_label }}</a>
+            <{{ cta_url ? 'a' : 'span' }}{% if cta_url %} href="{{ cta_url }}"{% endif %} class="inline-flex items-center rounded-[var(--button-radius)] px-6 py-3 text-sm [font-weight:var(--button-weight)] shadow-[var(--button-shadow)] border-solid border-[length:var(--button-border-width)] border-[color:var(--button-border)] transition {{ on_dark ? 'bg-background text-foreground' : 'bg-primary text-primary-foreground' }} hover:opacity-90">{{ cta_label }}</{{ cta_url ? 'a' : 'span' }}>
           </div>
         {% endif %}
       </div>

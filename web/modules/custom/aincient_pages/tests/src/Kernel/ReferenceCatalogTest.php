@@ -290,6 +290,7 @@ final class ReferenceCatalogTest extends KernelTestBase {
     $this->assertStringNotContainsString('Images', $byAddress, 'types narrows the search.');
 
     $this->assertStringContainsString('"Falcon"', $this->findReference(['query' => 'peregrine', 'types' => 'image']), 'Images are found by alt text.');
+    $this->assertStringContainsString('"Falcon"', $this->findReference(['query' => 'the falcon peregrine', 'types' => 'image']), 'A description matches the alt text word by word.');
     $this->assertStringContainsString('entity:user:' . $this->userId, $this->findReference(['types' => 'people']));
     $this->assertStringStartsWith('Unknown types', $this->findReference(['types' => 'widgets']));
   }

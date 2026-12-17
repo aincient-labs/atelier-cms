@@ -20,8 +20,8 @@
         <h1 class="mt-6 font-display text-4xl sm:text-5xl [font-weight:var(--hero-heading-weight)] tracking-[var(--hero-heading-tracking)] leading-[1.05]">{{ heading }}</h1>
         {% if subheading %}<p class="mt-6 text-lg {{ on_dark ? '' : 'text-muted-foreground' }} max-w-xl">{{ subheading|inline_md }}</p>{% endif %}
         <div class="mt-8 flex flex-wrap gap-3">
-          {% if cta_label %}<a href="{{ cta_url|default('#') }}" class="inline-flex items-center rounded-[var(--button-radius)] px-6 py-3 text-sm [font-weight:var(--button-weight)] shadow-[var(--button-shadow)] border-solid border-[length:var(--button-border-width)] border-[color:var(--button-border)] transition {{ btn_primary }}">{{ cta_label }}</a>{% endif %}
-          {% if secondary_label %}<a href="{{ secondary_url|default('#') }}" class="inline-flex items-center px-5 py-3 text-sm [font-weight:var(--button-weight)] transition {{ btn_ghost }}">{{ secondary_label }} &rarr;</a>{% endif %}
+          {% if cta_label %}<{{ cta_url ? 'a' : 'span' }}{% if cta_url %} href="{{ cta_url }}"{% endif %} class="inline-flex items-center rounded-[var(--button-radius)] px-6 py-3 text-sm [font-weight:var(--button-weight)] shadow-[var(--button-shadow)] border-solid border-[length:var(--button-border-width)] border-[color:var(--button-border)] transition {{ btn_primary }}">{{ cta_label }}</{{ cta_url ? 'a' : 'span' }}>{% endif %}
+          {% if secondary_label %}<{{ secondary_url ? 'a' : 'span' }}{% if secondary_url %} href="{{ secondary_url }}"{% endif %} class="inline-flex items-center px-5 py-3 text-sm [font-weight:var(--button-weight)] transition {{ btn_ghost }}">{{ secondary_label }} &rarr;</{{ secondary_url ? 'a' : 'span' }}>{% endif %}
         </div>
       </div>
       <div class="relative">
@@ -34,8 +34,8 @@
       <h1 class="mt-6 font-display text-5xl sm:text-6xl [font-weight:var(--hero-heading-weight)] tracking-[var(--hero-heading-tracking)] leading-[1.03]">{{ heading }}</h1>
       {% if subheading %}<p class="mt-6 text-lg sm:text-xl {{ on_dark ? '' : 'text-muted-foreground' }}">{{ subheading|inline_md }}</p>{% endif %}
       <div class="mt-9 flex flex-wrap gap-3 justify-center">
-        {% if cta_label %}<a href="{{ cta_url|default('#') }}" class="inline-flex items-center rounded-[var(--button-radius)] px-7 py-3.5 text-sm [font-weight:var(--button-weight)] shadow-[var(--button-shadow)] border-solid border-[length:var(--button-border-width)] border-[color:var(--button-border)] transition {{ btn_primary }}">{{ cta_label }}</a>{% endif %}
-        {% if secondary_label %}<a href="{{ secondary_url|default('#') }}" class="inline-flex items-center px-5 py-3.5 text-sm [font-weight:var(--button-weight)] transition {{ btn_ghost }}">{{ secondary_label }} &rarr;</a>{% endif %}
+        {% if cta_label %}<{{ cta_url ? 'a' : 'span' }}{% if cta_url %} href="{{ cta_url }}"{% endif %} class="inline-flex items-center rounded-[var(--button-radius)] px-7 py-3.5 text-sm [font-weight:var(--button-weight)] shadow-[var(--button-shadow)] border-solid border-[length:var(--button-border-width)] border-[color:var(--button-border)] transition {{ btn_primary }}">{{ cta_label }}</{{ cta_url ? 'a' : 'span' }}>{% endif %}
+        {% if secondary_label %}<{{ secondary_url ? 'a' : 'span' }}{% if secondary_url %} href="{{ secondary_url }}"{% endif %} class="inline-flex items-center px-5 py-3.5 text-sm [font-weight:var(--button-weight)] transition {{ btn_ghost }}">{{ secondary_label }} &rarr;</{{ secondary_url ? 'a' : 'span' }}>{% endif %}
       </div>
     </div>
   {% endif %}

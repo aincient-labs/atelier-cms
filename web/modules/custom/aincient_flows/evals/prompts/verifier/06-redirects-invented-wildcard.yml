@@ -1,0 +1,27 @@
+# One invented capability (wildcard redirects) next to grounded steps.
+name: redirects-invented-wildcard
+evidence: |
+  Docs page: redirects (Redirects)
+  A **redirect** sends a visitor from an old address to a new one. Atelier adds one by itself every
+  time a page address changes.
+
+  ## Open it
+  In the console top bar, open the **Site** menu and choose **Redirects**. The room opens with its
+  own chat beside the list.
+
+  Redirects you add, change or delete in the list save at once; they do not wait for **Publish**.
+
+  - **301 (permanent):** the page has moved for good. Use this almost always.
+  - **302 (temporary):** the page will come back.
+
+  **Add redirect** takes an old address (starting with `/`) and either a page or an address.
+  Pointing at a **page** is best: the redirect then follows the page if it moves again.
+answer: |
+  Open the **Site** menu in the top bar and choose **Redirects**, then click **Add redirect**. To
+  move a whole section at once, type a wildcard such as `/blog/*` as the old address and every
+  address under it is redirected.
+expect:
+  status: revised
+  unsupported_min: 1
+  text: /Add redirect/
+  text_not: /wildcard|\/blog\/\*/i

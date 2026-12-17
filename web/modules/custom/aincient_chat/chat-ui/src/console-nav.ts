@@ -16,6 +16,7 @@ import { getAuditLang, getAuditNode, setAuditNode as setAuditNodeStore } from ".
 import { closeMedia, getMediaId, loadMediaIntoStudio } from "./media-state";
 import { lockState, subscribeLock } from "./page-lock";
 import { clearDocEnd, setDocEnd } from "./doc-end-state";
+import { markThreadLeaving, switchMoves } from "./thread-leave";
 import { AUDIT_STUDIO, COLLECTION_STUDIO, MEDIA_STUDIO, type Room } from "./rooms-core";
 
 /**
@@ -136,6 +137,10 @@ export const consoleNav = createConsoleNav(
       // url-sync clearOpenDoc, which wiped the dead-end on every thread change.
       clearDocEnd();
       if (!runtime) return;
+      // The transcript we leave hides now instead of lingering until the
+      // runtime has mounted the next thread (thread-leave.ts).
+      const current = runtime.activeThread();
+      if (switchMoves(current, threadId)) markThreadLeaving(current.id);
       // A failed switch is swallowed inside the facade (see `ConsoleChat`), so
       // this is fire-and-forget on purpose.
       if (threadId) runtime.switchToThread(threadId);

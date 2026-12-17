@@ -1,0 +1,18 @@
+/*
+ * kit · Motion (0579, brand.md §4) — the shared keyframes for doors: overlays,
+ * dialogs, menus and popovers open at m with ease-out and close at s with
+ * ease-in (Law 10: one swing for every door). Radix keeps a closing element
+ * mounted until its CSS animation ends, so doors use keyframes on
+ * [data-state], not transitions. Every distance is multiplied by
+ * --ain-motion-travel, so under reduced motion a door only fades.
+ */
+@keyframes ain-fade-in { from { opacity: 0; } }
+@keyframes ain-fade-out { to { opacity: 0; } }
+/* Grows from its transform-origin (the trigger, for anchored content). */
+@keyframes ain-grow-in { from { opacity: 0; transform: scale(calc(1 - .04 * var(--ain-motion-travel))); } }
+@keyframes ain-grow-out { to { opacity: 0; transform: scale(calc(1 - .04 * var(--ain-motion-travel))); } }
+/* Sheets slide from their own edge. */
+@keyframes ain-sheet-in-right { from { transform: translateX(calc(100% * var(--ain-motion-travel))); } }
+@keyframes ain-sheet-out-right { to { transform: translateX(calc(100% * var(--ain-motion-travel))); } }
+@keyframes ain-sheet-in-up { from { transform: translateY(calc(100% * var(--ain-motion-travel))); } }
+@keyframes ain-sheet-out-down { to { transform: translateY(calc(100% * var(--ain-motion-travel))); } }

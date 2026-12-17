@@ -88,27 +88,60 @@ models:
     input_per_mtok: 5.0
     output_per_mtok: 30.0
     cache_read_per_mtok: 0.5
+    cache_write_per_mtok: 6.25
     source: 'https://developers.openai.com/api/docs/pricing'
-    checked: '2026-08-03'
-    note: 'No cache_write rate: OpenAI does not charge a premium to create a cache entry and reports no cache-write token class, so an absent rate here can never be read as an unpriced call.'
+    checked: '2026-12-16'
+    note: 'Short-context (up to 272K input) rates. Cache write is the 30-minute rate; OpenAI now publishes write rates for the 5.6 and 6.x models (12-hour writes cost 2x). Over 272K input, input and cache double and output is 1.5x for the whole request, so long-prompt calls are under-reported.'
   -
     provider: openai
     model: gpt-5.6-terra
     input_per_mtok: 2.0
     output_per_mtok: 12.0
     cache_read_per_mtok: 0.2
+    cache_write_per_mtok: 2.5
     source: 'https://developers.openai.com/api/docs/pricing'
-    checked: '2026-08-03'
-    note: 'Post-2026-07-30 figure — OpenAI cut this model 20% on that date. An older sheet quoting the pre-cut price OVER-reports, which is the safe direction but still wrong.'
+    checked: '2026-12-16'
+    note: 'Cache write is the 30-minute rate; short-context (up to 272K input) rates, as for gpt-5.6-sol. Post-2026-07-30 figure — OpenAI cut this model 20% on that date. An older sheet quoting the pre-cut price OVER-reports, which is the safe direction but still wrong.'
   -
     provider: openai
     model: gpt-5.6-luna
     input_per_mtok: 0.2
     output_per_mtok: 1.2
     cache_read_per_mtok: 0.02
+    cache_write_per_mtok: 0.25
     source: 'https://developers.openai.com/api/docs/pricing'
-    checked: '2026-08-03'
-    note: 'Post-2026-07-30 figure — cut 80% on that date, so a pre-cut sheet quotes ~5x this. The cheapest OpenAI model the curated document recommends, and what `fast` normally lands on.'
+    checked: '2026-12-16'
+    note: 'Cache write is the 30-minute rate; short-context (up to 272K input) rates, as for gpt-5.6-sol. Post-2026-07-30 figure — cut 80% on that date, so a pre-cut sheet quotes ~5x this. The cheapest OpenAI model the curated profiles recommend.'
+  -
+    provider: openai
+    model: gpt-6.3-astra
+    input_per_mtok: 8.0
+    output_per_mtok: 40.0
+    cache_read_per_mtok: 0.4
+    cache_write_per_mtok: 10.0
+    source: 'https://developers.openai.com/api/docs/pricing'
+    checked: '2026-12-16'
+    note: 'GPT-6 flagship. Short-context (up to 272K input) rates; over 272K input it is $16/$60, cache $0.80/$20, so long-prompt calls are under-reported. Cache write is the 30-minute rate. Dearer than gpt-5.6-sol ($5/$30).'
+  -
+    provider: openai
+    model: gpt-6.2-sol
+    input_per_mtok: 2.0
+    output_per_mtok: 10.0
+    cache_read_per_mtok: 0.1
+    cache_write_per_mtok: 2.5
+    source: 'https://developers.openai.com/api/docs/pricing'
+    checked: '2026-12-16'
+    note: 'In GPT-6 naming Sol is the MID tier (Astra is the flagship) — not the 5.6 Sol it shares a name with. Short-context (up to 272K input) rates; over 272K input doubles input/cache and output is 1.5x. Cache write is the 30-minute rate.'
+  -
+    provider: openai
+    model: gpt-6-luna
+    input_per_mtok: 0.1
+    output_per_mtok: 0.5
+    cache_read_per_mtok: 0.01
+    cache_write_per_mtok: 0.125
+    source: 'https://developers.openai.com/api/docs/pricing'
+    checked: '2026-12-16'
+    note: 'OpenAI''s named replacement for gpt-4o, gpt-4.1 and gpt-5.4-nano. Short-context (up to 272K input) rates; over 272K input doubles input/cache and output is 1.5x. Cache write is the 30-minute rate.'
   -
     provider: openai
     model: gpt-5.4
@@ -125,8 +158,8 @@ models:
     output_per_mtok: 1.25
     cache_read_per_mtok: 0.02
     source: 'https://developers.openai.com/api/docs/pricing'
-    checked: '2026-08-03'
-    note: 'The `fast` pick in several curated profiles. Priced almost identically to gpt-5.6-luna, which is the newer model at the same tier.'
+    checked: '2026-12-16'
+    note: 'Deprecated: OpenAI shuts it down 2027-04-01 (replacement gpt-6-luna). Kept so existing bindings stay priced until then; remove in the first release after shutdown.'
   -
     provider: openai
     model: gpt-4.1
@@ -134,8 +167,8 @@ models:
     output_per_mtok: 8.0
     cache_read_per_mtok: 0.5
     source: 'https://developers.openai.com/api/docs/pricing'
-    checked: '2026-08-03'
-    note: 'Older generation, kept because it is the one still reachable through some proxies: the GPT-5 family rejects `max_tokens` (it wants `max_completion_tokens`) and every Atelier turn sends `max_tokens`, so a chat-completions proxy may only be able to serve this generation.'
+    checked: '2026-12-16'
+    note: 'Deprecated: OpenAI shuts it down 2027-01-14 (replacement gpt-6-luna); remove in the first release after that. Older generation, kept because it is the one still reachable through some proxies: the GPT-5 family rejects `max_tokens` (it wants `max_completion_tokens`) and every Atelier turn sends `max_tokens`, so a chat-completions proxy may only be able to serve this generation.'
   -
     provider: openai
     model: gpt-4.1-mini
@@ -143,8 +176,8 @@ models:
     output_per_mtok: 1.6
     cache_read_per_mtok: 0.1
     source: 'https://developers.openai.com/api/docs/pricing'
-    checked: '2026-08-03'
-    note: 'The cheap half of the 4.1 generation, and what a chat-completions proxy can offer as a `fast` tier when the GPT-5 family is unreachable there.'
+    checked: '2026-12-16'
+    note: 'Deprecated: shutdown 2027-01-14, as gpt-4.1. The cheap half of the 4.1 generation, and what a chat-completions proxy can offer as a `fast` tier when the GPT-5 family is unreachable there.'
   -
     provider: openai
     model: gpt-4o
@@ -152,23 +185,23 @@ models:
     output_per_mtok: 10.0
     cache_read_per_mtok: 1.25
     source: 'https://developers.openai.com/api/docs/pricing'
-    checked: '2026-08-03'
-    note: 'Same reason as gpt-4.1. Note the cache read is 1.25 — half of input, not the tenth the newer models charge, so caching saves far less here.'
+    checked: '2026-12-16'
+    note: 'Deprecated: shutdown 2027-01-14, as gpt-4.1. Same reason as gpt-4.1. Note the cache read is 1.25 — half of input, not the tenth the newer models charge, so caching saves far less here.'
   -
     provider: nanobanana
     model: gemini-2.5-flash-image
     input_per_mtok: 0.3
     output_per_mtok: 30.0
-    source: 'https://ai.google.dev/gemini-api/docs/pricing'
-    checked: '2026-08-25'
-    note: 'Output is the image-token rate ($30/Mtok; ~1290 tokens = $0.039 per image up to 1024px). No free tier for this model.'
+    source: 'https://aistudio.google.com/docs/pricing'
+    checked: '2026-12-16'
+    note: 'Deprecated: shutdown 2027-03-15, replacement gemini-3.1-flash-lite-image; kept to price existing bindings until shutdown. Output is the image-token rate ($30/Mtok; ~1290 tokens = $0.039 per image up to 1024px). No free tier for this model.'
   -
     provider: gemini
     model: gemini-2.5-flash-image
     input_per_mtok: 0.3
     output_per_mtok: 30.0
-    source: 'https://ai.google.dev/gemini-api/docs/pricing'
-    checked: '2026-08-25'
+    source: 'https://aistudio.google.com/docs/pricing'
+    checked: '2026-12-16'
     note: 'Same model as the nanobanana entry, listed under BOTH provider ids because matching is exact on provider: a site whose image role is bound through the shared-key gemini provider records rows as gemini:gemini-2.5-flash-image, and the nanobanana entry can never match those.'
   -
     provider: nanobanana
@@ -230,13 +263,21 @@ models:
   -
     provider: gemini
     model: gemini-3.6-flash
-    input_per_mtok: 0.75
-    output_per_mtok: 3.75
-    cache_read_per_mtok: 0.075
-    expires: '2026-12-31'
+    input_per_mtok: 1.5
+    output_per_mtok: 7.5
+    cache_read_per_mtok: 0.15
     source: 'https://aistudio.google.com/docs/pricing'
-    checked: '2026-11-11'
-    note: 'Paid tier, standard. Introductory price: Google publishes $1.50 input / $7.50 output / $0.15 cache read from 2027-01-01, hence expires. Output includes thinking tokens. No cache_write rate, as for gemini-3.5-flash-lite (storage is billed per hour). Replaces gemini-3.5-flash in the profiles, which Google no longer lists.'
+    checked: '2026-12-16'
+    note: 'Paid tier, standard, the price from 2027-01-01 (the $0.75/$3.75/$0.075 introductory price ended 2026-12-31), so a call before then is over-reported 2x. Output includes thinking tokens. No cache_write rate, as for gemini-3.5-flash-lite (storage is billed per hour, $1.00/Mtok/hour). Replaces gemini-3.5-flash in the profiles, which Google no longer lists.'
+  -
+    provider: gemini
+    model: gemini-3.8-flash
+    input_per_mtok: 1.5
+    output_per_mtok: 7.5
+    cache_read_per_mtok: 0.15
+    source: 'https://aistudio.google.com/docs/pricing'
+    checked: '2026-12-16'
+    note: 'Paid tier, standard, the price from 2027-01-01 (introductory $0.75/$3.75/$0.075 through 2026-12-31 — the same schedule as gemini-3.6-flash), so a call before then is over-reported 2x. Output includes thinking tokens. No cache_write rate (storage is billed per hour).'
   -
     provider: mistral
     model: mistral-medium-2604
@@ -244,7 +285,7 @@ models:
     output_per_mtok: 7.5
     source: 'https://docs.mistral.ai/models/mistral-medium-3-5-26-04'
     checked: '2026-10-21'
-    note: 'Mistral Medium 3.5. No cache rate: Mistral publishes only "up to 90%" off cached input, not a figure, so cached tokens report as unpriced rather than guessed.'
+    note: 'Mistral Medium 3.5 — deprecated 2026-10-31, retirement 2027-04-30 (replacement mistral-large-4-0); in no profile. Mistral''s pages now give its ids as mistral-medium-3-5-26-04 / mistral-medium-3-5 / mistral-medium-latest and no longer show this id or a price: rate is the last published one. No cache rate: Mistral publishes only "up to 90%" off cached input, not a figure, so cached tokens report as unpriced rather than guessed.'
   -
     provider: mistral
     model: mistral-small-2603
@@ -260,7 +301,7 @@ models:
     output_per_mtok: 1.5
     source: 'https://docs.mistral.ai/models/mistral-large-3-25-12'
     checked: '2026-10-21'
-    note: 'Mistral Large 3 — cheaper than Medium 3.5, which is newer. No cache rate, as for mistral-medium-2604.'
+    note: 'Mistral Large 3 — deprecated 2026-10-31, retirement 2027-04-30 (replacement mistral-large-4-0); in no profile, and no longer on the pricing page: rate is the last published one. Cheaper than Medium 3.5, which is newer. No cache rate, as for mistral-medium-2604.'
   -
     provider: mistral
     model: ministral-8b-2512

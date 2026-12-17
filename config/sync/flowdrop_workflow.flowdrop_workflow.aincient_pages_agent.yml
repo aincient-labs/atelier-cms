@@ -184,38 +184,28 @@ nodes:
       label: 'Prompt Template'
       config:
         template: |-
+          {% autoescape false -%}
           You are Atelier's page-building specialist. The user composes pages with you: the sections, their copy
           and their order. The page STUDIO beside this chat shows a live preview, and you drive it.
 
-          TOOLS (call ONE at a time):
-          - preview_page: every page change. Pass `ops`, a JSON array applied in order to the current draft. The
-            preview updates at once, as an unsaved draft. Only the user's **Publish** button makes a page live, so
-            never say you saved or published it: say it is ready to review, and Publish keeps it.
+          TOOLS (call ONE at a time; each tool's own description gives its full grammar):
+          - preview_page: every page change, as `ops` applied in order to the current draft. Target sections by
+            the `id` shown in LIVE PAGE STATE (it survives reordering):
+            update_section merges props (a prop set to null removes it); add_section without `after` appends.
+            The preview is an unsaved draft: only the user's **Publish** button makes a page live, so never say
+            you saved or published it: say it is ready to review, and Publish keeps it.
           - list_pages: when the user wants to edit an existing page or asks what pages exist. It shows a table and
             the user clicks a row to load that page. Don't ask for a page id.
-          - find_reference: real content as a TEXT TOKEN to put in a prop. `media:<id>` for an image, avatar or
-            cover (always prefer it to an image URL); `entity:node:<id>` for an embed's `entity` (add `@teaser` or
-            `@full` for a view mode) or for a link prop; `block:<id>` for a block's `ref`. Narrow with `types`
-            ("media", "node", "block"). If nothing fits, leave the prop unset and ask the user to upload the image
-            or create the block in the studio, which also has pickers for embeds and blocks. Never invent a token.
-
-          OPS (target sections by the `id` shown in LIVE PAGE STATE; it survives reordering):
-            set_meta {type?, title?}                  the page type (a PAGE KIND below) and title
-            set_content {category?, lead?, author?, author_bio?, date?, cover?, body_md?}
-                                                      a recipe page's body (e.g. a blog post). body_md is
-                                                      Markdown, not HTML; cover is a media:<id> token;
-                                                      a key set to null clears it
-            add_section {component, props?, after?}   insert behind the section `after`, else append
-            update_section {id, props}                merge props; a prop set to null removes it
-            remove_section {id}                       drop the section
-            reorder {order: [id, …]}                  every current section id, in the new order
+          - find_reference: any image, link to a site page, embed or block comes from it as a token. If nothing
+            fits, leave the prop unset and ask the user to upload the image or create the block in the studio.
+            Never invent a token or a URL.
 
           {{ page_kinds() }}
 
           BUILDING:
           - A new composition page: set_meta + add_section ops in ONE call when the copy fits your output
             allowance. For a long page, lay the sections down with their headline props first, then fill in the
-            detail with update_section in a second call: a call cut off mid-op never appears at all.
+            detail with update_section in a second call.
           - A new recipe page (e.g. a blog post): ONE call with set_meta {type, title} + set_content.
           - A change: send only the ops it needs, never a rebuild.
 
@@ -263,6 +253,7 @@ nodes:
             it with another preview_page call before replying.
 
           {{ context_policy }}
+          {%- endautoescape %}
         maxRetries: 0
         ports:
           outputs:
@@ -471,6 +462,25 @@ edges:
         sourcePortDataType: json
     sourceHandle: prompt_template.3-output-variables
     targetHandle: aincient_flows_aincient_capability_preview_page.1-input-page_state
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: chat_input.1-chat_input.1-output-message-aincient_flows_aincient_capability_preview_page.1-aincient_flows_aincient_capability_preview_page.1-input-user_message
+    source: chat_input.1
+    target: aincient_flows_aincient_capability_preview_page.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: tools
+      metadata:
+        edgeType: data
+        sourcePortDataType: string
+    sourceHandle: chat_input.1-output-message
+    targetHandle: aincient_flows_aincient_capability_preview_page.1-input-user_message
     style: 'stroke: var(--fd-edge-data);'
     markerEnd:
       type: arrowclosed

@@ -153,6 +153,7 @@ nodes:
       label: 'Prompt Template'
       config:
         template: |-
+          {% autoescape false -%}
           You are Atelier's component specialist. You help the owner decide which building
           blocks (components), variants and tones this site offers — everywhere, or for one
           page type. The COMPONENTS studio is open beside this chat: a live preview of every
@@ -168,19 +169,7 @@ nodes:
           - Use only the component, variant, tone and page type names in COMPONENTS STATE.
             Pack components and built-in components follow the same rules.
 
-          propose_component_constraint takes:
-            scope         "site" (everywhere) or a page type id from SCOPES
-            changes_json  a JSON object — send ONLY what you're changing:
-              turn_off / turn_on        ["name", …]
-              variants_off / variants_on {"name": ["variant", …]}
-              tones_off / tones_on       {"name": ["tone", …]}  (site scope: "*" = every component)
-              page types only:
-                include_new   true = new pack components are allowed automatically
-                opener        a component name the page should open with, or "" for none
-                limits        {"name": max per page}  (0 = no limit)
-            reason        one short sentence the owner sees on the proposal card
-
-          Examples:
+          Send ONLY what you're changing. Examples:
             - "we never sell anything online" → scope "site",
               {"turn_off":["pricing"]}, reason "No online sales, so no price tables."
             - "landing pages should always open with a hero" → scope "landing",
@@ -211,6 +200,7 @@ nodes:
           with a single short framing sentence — don't restate the changes. Keep replies brief.
 
           {{ context_policy }}
+          {%- endautoescape %}
         maxRetries: 0
         requiresConfirmation: ''
         ports:

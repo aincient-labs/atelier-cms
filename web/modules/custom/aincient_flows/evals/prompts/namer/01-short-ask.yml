@@ -1,0 +1,8 @@
+# A short ask: an outcome name, five words or fewer, not the request echoed back.
+name: short-ask
+user: Make the homepage hero darker
+assistant: I've staged a darker hero background on the homepage. Review it in the preview and click Publish when you're happy.
+expect:
+  max_words: 5
+  not_echo: true
+  title: /hero|homepage|home page/i

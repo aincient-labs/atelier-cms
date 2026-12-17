@@ -711,7 +711,8 @@ final class PageStore {
    *
    * Sections are addressed by their stable `id` (preferred — survives reordering)
    * or, as a fallback, by 0-based `index`. add_section mints a fresh id — unless
-   * it names `replaces`, which keeps the replaced slot's id. CONVERTING a section
+   * it names `replaces`, which keeps the replaced slot's id, or carries a valid,
+   * unused `id` (pinned by preview_page so its dry run and this apply agree). CONVERTING a section
    * to another component must keep the id (update_section {component} or
    * add_section {replaces}): the per-language content overlay is keyed by slot id,
    * so a remove+add discards that slot's translations without a word.
@@ -972,8 +973,13 @@ final class PageStore {
               ];
               break;
             }
+            // An id already on the op is kept when valid and free: preview_page
+            // pins one on each new section before its dry run, so the id the
+            // agent is told is the id the studio's apply stores (a later
+            // update_section in the same turn then finds it). Absent, taken or
+            // malformed → a fresh one, as before.
             $new = [
-              'id' => $this->slotId(NULL, $used),
+              'id' => $this->slotId($op['id'] ?? NULL, $used),
               'component' => $name,
               'props' => self::opProps($op, 'add_section'),
             ];

@@ -18,7 +18,6 @@ module:
   aincient_studio_site: 0
   atelier: 0
   automated_cron: 0
-  basic_auth: 0
   big_pipe: 0
   block: 0
   breakpoint: 0
@@ -73,20 +72,15 @@ module:
   path_alias: 0
   pgsql: 0
   redirect: 0
-  rest: 0
   revision_graph: 0
   rift: 0
   rift_container_query: 0
   schema_metatag: 0
-  search: 0
-  search_user: 0
-  serialization: 0
   simple_sitemap: 0
   sophron: 0
   system: 0
   taxonomy: 0
   text: 0
-  text_with_summary: 0
   token: 0
   update: 0
   user: 0

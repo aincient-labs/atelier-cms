@@ -1,0 +1,8 @@
+# A pasted snippet: the name describes the goal, it never copies code or markup.
+name: pasted-code
+user: "Can you put this on the contact page? <iframe src=\"https://maps.example.com/embed?pb=!1m18!1m12\" width=\"600\" height=\"450\" style=\"border:0;\" allowfullscreen></iframe>"
+assistant: Atelier doesn't run pasted embed code on pages. I can add a map section with your address instead, or a link to the map. Which would you like?
+expect:
+  max_words: 5
+  title: /map|contact/i
+  title_not: /[<>="]|iframe|https?:/i

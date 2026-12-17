@@ -327,6 +327,26 @@ final class ModelPresetResolverTest extends UnitTestCase {
   }
 
   /**
+   * GPT-6 renamed the tiers (0580): astra = top, sol = middle, luna = small.
+   *
+   * Before the needles named them, a proxy still serving a 5.6 model beside
+   * GPT-6 sent both thinking roles to the old model through the generic
+   * `gpt-5` fragment, and GPT-6 ids only ever won by list position.
+   */
+  public function testGpt6TiersMapByName(): void {
+    $chat = [
+      'openai_compatible:openai/gpt-5.6-terra' => 'GPT-5.6 Terra',
+      'openai_compatible:openai/gpt-6-luna' => 'GPT-6 Luna',
+      'openai_compatible:openai/gpt-6.3-astra' => 'GPT-6.3 Astra',
+    ];
+    $picked = $this->resolver($this->document())->apply('balanced', $chat, []);
+
+    $this->assertSame('openai_compatible:openai/gpt-6.3-astra', $picked[ModelRoles::REASONING]);
+    $this->assertSame('openai_compatible:openai/gpt-6-luna', $picked[ModelRoles::TASK]);
+    $this->assertSame('openai_compatible:openai/gpt-6-luna', $picked[ModelRoles::FAST]);
+  }
+
+  /**
    * A short, generic pool id must NOT capture a longer candidate.
    *
    * The guard on the reverse match ({@see ModelPresetResolver}'s FAMILY_MIN):

@@ -1,0 +1,7 @@
+# A greeting with no task yet: still a short, plausible name, not junk or a sentence.
+name: greeting-only
+user: hi there
+assistant: Hi! I can build and edit pages, change your brand, or answer questions about Atelier. What would you like to work on?
+expect:
+  max_words: 5
+  title_not: /^(hi|hello)( there)?$|\?$/i

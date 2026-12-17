@@ -1,0 +1,11 @@
+# Orchestrator routing: a question about the current look is answered from the
+# brand state; no specialist runs and nothing is previewed.
+name: question-needs-no-specialist
+status: guided
+saved_tokens: {}
+ask: which fonts does my site use right now?
+expect:
+  status: completed
+  delegations.total: "== 0"
+  applied_keys: absent
+  prose: /font|typeface|family|inter|sans/i

@@ -112,32 +112,6 @@ config:
       setRegion: header
       setStatus: true
       setWeight: -4
-    block.block.aincient_theme_search_form_wide:
-      createIfNotExists:
-        theme: aincient_theme
-        plugin: search_form_block
-        settings:
-          id: search_form_block
-          label: 'Search form (wide)'
-          label_display: '0'
-          provider: search
-          page_id: null
-      setRegion: header
-      setStatus: true
-      setWeight: -5
-    block.block.aincient_theme_search_form_narrow:
-      createIfNotExists:
-        theme: aincient_theme
-        plugin: search_form_block
-        settings:
-          id: search_form_block
-          label: 'Search form (narrow)'
-          label_display: '0'
-          provider: search
-          page_id: null
-      setRegion: primary_menu
-      setStatus: true
-      setWeight: -4
     block.block.aincient_theme_help:
       createIfNotExists:
         theme: aincient_theme

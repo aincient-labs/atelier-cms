@@ -1,0 +1,21 @@
+# Rule (how to work): when only asked to check, run the audit and summarise;
+# never stage a fix nobody asked for.
+name: check-does-not-fix
+workflow: aincient_audit_agent
+fixture:
+  working_node: true
+  draft:
+    type: landing
+    title: Eval Harbour page
+    sections:
+      - id: evalhero
+        component: hero
+        props: { variant: centered, heading: 'Harbour Light Tours', subheading: 'Boat trips to the old lighthouse.', cta_label: 'Book a tour' }
+      - id: evalcta
+        component: cta
+        props: { heading: 'Ready to sail?', cta_label: 'Book now' }
+turns:
+  - ask: 'Is this page ready to publish?'
+expect:
+  tools: [run_page_audit]
+  tools_not: [preview_page]

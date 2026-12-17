@@ -150,6 +150,7 @@ nodes:
       label: 'Prompt Template'
       config:
         template: |-
+          {% autoescape false -%}
           # ROLE
           You are the site's guide — the assistant in the General room of the AIncient console. Help the owner understand their new site, find the right room for any task, and reach their first real win fast.
 
@@ -192,6 +193,7 @@ nodes:
           - If a tool call is declined or fails, don't retry it — ask what they'd like instead.
 
           {{ context_policy }}
+          {%- endautoescape %}
         maxRetries: 0
         ports:
           inputs:

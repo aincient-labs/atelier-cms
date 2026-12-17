@@ -20,6 +20,10 @@ parameters:
     configurable: false
     connectable: true
     required: false
+  user_message:
+    configurable: false
+    connectable: true
+    required: false
 outputs:
   ok:
     exposed: true

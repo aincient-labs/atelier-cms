@@ -12,8 +12,10 @@ const TITLE_WIDTHS = ["46%", "62%", "38%", "55%", "41%", "68%", "50%", "35%"];
  * spinner and label — this is for panes, lists and rails.
  *
  * `variant="list"` (default) — a browse pane waiting for its first results:
- * the list itself, at its real size, with each row's title and fact line as
- * pulsing placeholder bars. It stays invisible for 150ms and then fades in, so
+ * ONE placeholder row (`rows` to override) with its title and fact line as
+ * pulsing bars — the real rows then arrive one after another from it
+ * (useFirstArrival, 0579), so the list grows out of the placeholder instead
+ * of six placeholders swapping for rows that re-enter from nothing. It stays invisible for 150ms and then fades in, so
  * a fast load shows nothing instead of a flash. `thumb` adds the Library's 44px
  * thumbnail; `trailing` the Content list's badge + time. `label` names the busy
  * list for assistive tech.
@@ -51,7 +53,7 @@ export function LoadingState({
   }
   return (
     <ul className={cx("ain-browser__list ain-loading", className)} aria-busy="true" aria-label={label}>
-      {Array.from({ length: rows ?? 6 }, (_, i) => (
+      {Array.from({ length: rows ?? 1 }, (_, i) => (
         <li key={i}>
           <div className="ain-browser__row ain-loading__row">
             {thumb && <Skeleton className="ain-loading__thumb" />}

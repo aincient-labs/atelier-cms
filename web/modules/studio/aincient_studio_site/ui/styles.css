@@ -328,7 +328,7 @@ button.ain-globals-menu__crumb:hover { color: var(--ain-color-text); text-decora
   border: 0; background: none; color: var(--ain-color-text-muted); cursor: pointer;
 }
 span.ain-globals-structure__fold { display: none; }
-button.ain-globals-structure__fold svg { width: var(--ain-size-icon-sm); height: var(--ain-size-icon-sm); transition: transform 120ms ease-out; }
+button.ain-globals-structure__fold svg { width: var(--ain-size-icon-sm); height: var(--ain-size-icon-sm); transition: transform calc(var(--ain-motion-xs) * var(--ain-motion-travel)) var(--ain-motion-ease-out); }
 button.ain-globals-structure__fold[aria-expanded="true"] svg { transform: rotate(90deg); }
 button.ain-globals-structure__fold:hover { color: var(--ain-color-text); }
 button.ain-globals-structure__fold:disabled { cursor: default; color: var(--ain-color-text-muted); }

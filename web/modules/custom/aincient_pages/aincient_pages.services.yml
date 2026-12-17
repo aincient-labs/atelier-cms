@@ -175,7 +175,9 @@ services:
     # fataling), and path_alias.manager is null in any kernel test that does not
     # list `path_alias` — a hard ref there fails container compile. See the
     # constructor for what each null costs.
-    arguments: ['@config.factory', '@entity_type.manager', '@?path_alias.manager', '@?metatag.manager']
+    # The last two feed the meta-description fallback (PageMetatags::
+    # withDescriptionFallback): the merged page schema and a token resolver.
+    arguments: ['@config.factory', '@entity_type.manager', '@?path_alias.manager', '@?metatag.manager', '@aincient_pages.store', '@token']
   # Markdown -> sanitised HTML for the `markdown` placeable section (CommonMark
   # + Xss::filterAdmin). A plain library wrapper — no Drupal deps to inject.
   aincient_pages.markdown:
@@ -286,6 +288,10 @@ services:
     tags:
       - { name: event_subscriber }
   # One page reference, whatever its spelling (0563 m5).
+  # Does a link go somewhere on this site (0576): Checks and preview_page.
+  aincient_pages.link_target:
+    class: Drupal\aincient_pages\LinkTarget
+    arguments: ['@path.validator', '@request_stack']
   aincient_pages.page_ref:
     class: Drupal\aincient_pages\PageRef
     arguments: ['@entity_type.manager', '@?path_alias.manager', '@?path_alias.repository', '@language_manager']

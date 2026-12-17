@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_audit\Check;
 
+use Aincient\PageModel\ComponentCatalog;
 use Drupal\aincient_pages\Controller\PageSpikeController;
+use Drupal\aincient_pages\LinkTarget;
 use Drupal\aincient_pages\PageStore;
 use Drupal\Core\DependencyInjection\ClassResolverInterface;
-use Drupal\Core\Path\PathValidatorInterface;
 use Drupal\node\NodeInterface;
-use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
  * The internal-link integrity check.
@@ -29,8 +29,7 @@ final class InternalLinkCheck implements CheckInterface {
   public function __construct(
     private readonly PageStore $store,
     private readonly ClassResolverInterface $classResolver,
-    private readonly PathValidatorInterface $pathValidator,
-    private readonly RequestStack $requestStack,
+    private readonly LinkTarget $links,
   ) {}
 
   /**
@@ -52,9 +51,93 @@ final class InternalLinkCheck implements CheckInterface {
    */
   public function evaluate(NodeInterface $node, array $params = []): array {
     // v1 has no tunable knobs — a broken link is broken at any threshold.
+    return $this->evaluateSchema($this->store->resolve($node), $node->language()->getId());
+  }
+
+  /**
+   * The same check over a schema that is not (yet) a stored revision.
+   *
+   * The page agent's preview_page runs it on the dry-run draft so the agent
+   * hears about a dangling `#anchor` or an unresolvable path in the same turn
+   * it wrote one — the very findings Checks would report after the save.
+   *
+   * @param array<string, mixed> $schema
+   *   A page schema ({@see PageStore::resolve} shape).
+   * @param string|null $langcode
+   *   The language to render in; NULL for the current one.
+   *
+   * @return list<array<string, mixed>>
+   *   The findings, as {@see self::evaluate()} returns them.
+   */
+  public function evaluateSchema(array $schema, ?string $langcode = NULL): array {
+    return array_merge($this->scanLinks($schema, $langcode), $this->unlinkedButtons($schema));
+  }
+
+  /**
+   * A button with a label but no destination (DECISIONS 0576): the page agent
+   * leaves an invented link empty and asks; until someone gives it a page, an
+   * outside address or a section, this says so. A warning, not a failure: the
+   * owner may still be filling it in.
+   *
+   * @return list<array<string, mixed>>
+   */
+  private function unlinkedButtons(array $schema): array {
+    $locations = [];
+    $labels = [];
+    foreach ($schema['sections'] ?? [] as $section) {
+      $id = (string) ($section['id'] ?? '');
+      if (is_array($section['props'] ?? NULL)) {
+        $this->walkUnlinked($section['props'], '', $id, $locations, $labels);
+      }
+    }
+    if ($locations === []) {
+      return [];
+    }
+    $unique = array_values(array_unique($labels));
+    $one = count($unique) === 1;
+    $named = implode(', ', array_map(static fn(string $l): string => '“' . $l . '”', array_slice($unique, 0, 3)));
+    return [$this->finding(
+      'links.no_destination',
+      self::WARN,
+      count($locations) === 1 ? 'Button without a destination' : 'Buttons without a destination',
+      sprintf('%s %s nowhere to go yet. Give %s a page on this site, an outside web address, or a section on this page.', $named, $one ? 'has' : 'have', count($locations) === 1 ? 'it' : 'each'),
+      'Links',
+      'content',
+      ['action' => 'edit_prop', 'target' => ['locations' => $locations, 'occurrences' => count($locations)], 'aiFixable' => FALSE],
+    )];
+  }
+
+  /**
+   * Recursive step of {@see self::unlinkedButtons}: a label from
+   * ComponentCatalog::LINK_LABELS that is set while its link is empty.
+   *
+   * @param list<array{section: string, prop: string, href: string}> $locations
+   * @param list<string> $labels
+   */
+  private function walkUnlinked(array $props, string $prefix, string $section, array &$locations, array &$labels): void {
+    foreach (ComponentCatalog::LINK_LABELS as $urlKey => $labelKey) {
+      $label = $props[$labelKey] ?? NULL;
+      $url = $props[$urlKey] ?? NULL;
+      if (is_string($label) && trim($label) !== '' && (!is_string($url) || trim($url) === '')) {
+        $locations[] = ['section' => $section, 'prop' => $prefix === '' ? $urlKey : $prefix . '.' . $urlKey, 'href' => ''];
+        $labels[] = trim($label);
+      }
+    }
+    foreach ($props as $key => $value) {
+      if (is_array($value)) {
+        $this->walkUnlinked($value, $prefix === '' ? (string) $key : $prefix . '.' . $key, $section, $locations, $labels);
+      }
+    }
+  }
+
+  /**
+   * The rendered page's links: broken paths, dangling fragments, counts.
+   *
+   * @return list<array<string, mixed>>
+   */
+  private function scanLinks(array $schema, ?string $langcode): array {
     $findings = [];
-    $schema = $this->store->resolve($node);
-    $html = $this->renderHtml($node, $schema);
+    $html = $this->renderHtml($schema, $langcode);
     if ($html === NULL) {
       $findings[] = $this->finding('links.render', self::WARN, 'No page content to scan', 'This page has no stored schema, so there are no links to check yet.', 'Links', 'content');
       return $findings;
@@ -82,7 +165,7 @@ final class InternalLinkCheck implements CheckInterface {
     /** @var array<string, array{hrefs: array<string, true>, count: int}> $fragments */
     $fragments = [];
     foreach ($hrefs as $href) {
-      $kind = $this->classify($href);
+      $kind = $this->links->classify($href);
       if ($kind === 'fragment') {
         $fragment = substr($href, 1);
         if (isset($ids[$fragment])) {
@@ -94,14 +177,15 @@ final class InternalLinkCheck implements CheckInterface {
         }
         continue;
       }
-      if ($kind === 'skip') {
+      // A page token never reaches rendered HTML (it renders as its URL).
+      if ($kind === 'skip' || $kind === 'token') {
         continue;
       }
       if ($kind === 'external') {
         $external++;
         continue;
       }
-      $path = $this->internalPath($href);
+      $path = $this->links->internalPath($href);
       if ($path === NULL) {
         continue;
       }
@@ -113,7 +197,7 @@ final class InternalLinkCheck implements CheckInterface {
         $broken[$path]['hrefs'][$href] = TRUE;
         $broken[$path]['count']++;
       }
-      elseif ($this->pathValidator->getUrlIfValidWithoutAccessCheck($path)) {
+      elseif ($this->links->pathResolves($path)) {
         $internalOk++;
       }
       else {
@@ -154,9 +238,10 @@ final class InternalLinkCheck implements CheckInterface {
    *
    * @param array<string, mixed> $schema
    *   The revision's resolved schema ({@see PageStore::resolve}).
+   * @param string|null $langcode
+   *   The node's language (NULL: the current one).
    */
-  private function renderHtml(NodeInterface $node, array $schema): ?string {
-    $langcode = $node->language()->getId();
+  private function renderHtml(array $schema, ?string $langcode): ?string {
     /** @var \Drupal\aincient_pages\Controller\PageSpikeController $spike */
     $spike = $this->classResolver->getInstanceFromDefinition(PageSpikeController::class);
     return (string) $spike->renderSchema($schema, $langcode)->getContent();
@@ -302,54 +387,6 @@ final class InternalLinkCheck implements CheckInterface {
       }
     }
     return $ids;
-  }
-
-  /**
-   * Classify an href: `internal` (resolve it), `external` (count, don't fetch),
-   * `fragment` (a non-empty same-page `#x`, resolved against the page's own
-   * rendered ids), or `skip` (a bare `#`, mailto:, tel:, javascript:, data:).
-   */
-  private function classify(string $href): string {
-    if ($href === '') {
-      return 'skip';
-    }
-    if ($href[0] === '#') {
-      return $href === '#' ? 'skip' : 'fragment';
-    }
-    if (preg_match('#^(mailto:|tel:|javascript:|data:)#i', $href)) {
-      return 'skip';
-    }
-    // Protocol-relative (//host/…): host is ambiguous → treat as external.
-    if (str_starts_with($href, '//')) {
-      return 'external';
-    }
-    if (preg_match('#^https?://#i', $href)) {
-      $host = parse_url($href, PHP_URL_HOST);
-      $self = $this->requestStack->getCurrentRequest()?->getHost() ?? '';
-      return ($host !== NULL && $self !== '' && strcasecmp((string) $host, $self) === 0)
-        ? 'internal'
-        : 'external';
-    }
-    // A root-relative or relative path → internal.
-    return 'internal';
-  }
-
-  /**
-   * Reduce an internal href to a router-resolvable path (strip host/query/
-   * fragment and the install base path), or NULL when there's no path.
-   */
-  private function internalPath(string $href): ?string {
-    $path = parse_url($href, PHP_URL_PATH);
-    if ($path === NULL || $path === FALSE || $path === '') {
-      return NULL;
-    }
-    // Drop the install base path (subdir installs) so the validator sees an
-    // internal path; PathValidator ltrims the leading slash itself.
-    $base = rtrim(base_path(), '/');
-    if ($base !== '' && str_starts_with($path, $base . '/')) {
-      $path = substr($path, strlen($base));
-    }
-    return $path;
   }
 
 }
