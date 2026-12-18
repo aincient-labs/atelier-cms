@@ -7,6 +7,11 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.43.1] — 2026-12-18
+
+### Security
+- guzzlehttp/guzzle is updated to 7.19.1 (was 7.19.0): fixes GHSA-jxpx-53gf-mvvw.
+
 ## [0.43.0] — 2026-12-17
 
 **Calmer motion, links that lead somewhere, and site search removed.**
