@@ -30,7 +30,7 @@ aincient_studio_content.page_apply:
     # route normalizer 301 these: a 301 on a POST drops the body and breaks the
     # call. Language is always an explicit `langcode` param, never negotiated.
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Render a draft page-schema to chrome-less HTML (studio iframe srcdoc). No write.
 aincient_studio_content.page_preview:
@@ -45,7 +45,7 @@ aincient_studio_content.page_preview:
     # route normalizer 301 these: a 301 on a POST drops the body and breaks the
     # call. Language is always an explicit `langcode` param, never negotiated.
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Save the studio's working draft (editorial workflow): persists a forward draft
 # revision — does NOT publish. Create a new draft page or update one.
@@ -61,7 +61,7 @@ aincient_studio_content.page_save:
     # route normalizer 301 these: a 301 on a POST drops the body and breaks the
     # call. Language is always an explicit `langcode` param, never negotiated.
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Editorial transitions for a page (the decoupled "go live" + review lifecycle).
 # All gated at the route by the broad console permission; the per-transition
@@ -76,7 +76,7 @@ aincient_studio_content.page_publish:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_content.page_submit_review:
   path: '/atelier/page/submit-review'
@@ -87,7 +87,7 @@ aincient_studio_content.page_submit_review:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_content.page_approve:
   path: '/atelier/page/approve'
@@ -98,7 +98,7 @@ aincient_studio_content.page_approve:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_content.page_reject:
   path: '/atelier/page/reject'
@@ -109,7 +109,7 @@ aincient_studio_content.page_reject:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_content.page_archive:
   path: '/atelier/page/archive'
@@ -120,7 +120,7 @@ aincient_studio_content.page_archive:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_content.page_restore:
   path: '/atelier/page/restore'
@@ -131,7 +131,7 @@ aincient_studio_content.page_restore:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Any transition of the page's workflow by id (DECISIONS 0454) — the lifecycle
 # bar's path for a site-built workflow; the store validates it is held.
@@ -144,7 +144,7 @@ aincient_studio_content.page_transition:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 
 # The component catalog the studio's structured section editor renders from.
@@ -160,7 +160,7 @@ aincient_studio_content.page_manifest:
     # route normalizer 301 these: a 301 on a POST drops the body and breaks the
     # call. Language is always an explicit `langcode` param, never negotiated.
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Existing pages for the studio's page picker (id/title/changed/url, newest first).
 aincient_studio_content.page_list:
@@ -175,7 +175,7 @@ aincient_studio_content.page_list:
     # route normalizer 301 these: a 301 on a POST drops the body and breaks the
     # call. Language is always an explicit `langcode` param, never negotiated.
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # The stored schema for an existing page — the "edit this page" entry point.
 aincient_studio_content.page_schema:
@@ -190,7 +190,7 @@ aincient_studio_content.page_schema:
     # route normalizer 301 these: a 301 on a POST drops the body and breaks the
     # call. Language is always an explicit `langcode` param, never negotiated.
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     parameters:
       node:
         type: 'entity:node'
@@ -214,7 +214,7 @@ aincient_studio_content.page_diverge:
     # route normalizer 301 these: a 301 on a POST drops the body and breaks the
     # call. Language is always an explicit `langcode` param, never negotiated.
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     parameters:
       node:
         type: 'entity:node'
@@ -233,7 +233,7 @@ aincient_studio_content.page_converge:
     # route normalizer 301 these: a 301 on a POST drops the body and breaks the
     # call. Language is always an explicit `langcode` param, never negotiated.
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     parameters:
       node:
         type: 'entity:node'
@@ -253,7 +253,7 @@ aincient_studio_content.block_save:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Editorial transitions for a block (mirror of the page transitions above).
 aincient_studio_content.block_publish:
@@ -265,7 +265,7 @@ aincient_studio_content.block_publish:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_content.block_submit_review:
   path: '/atelier/block/submit-review'
@@ -276,7 +276,7 @@ aincient_studio_content.block_submit_review:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_content.block_approve:
   path: '/atelier/block/approve'
@@ -287,7 +287,7 @@ aincient_studio_content.block_approve:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_content.block_reject:
   path: '/atelier/block/reject'
@@ -298,7 +298,7 @@ aincient_studio_content.block_reject:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_content.block_archive:
   path: '/atelier/block/archive'
@@ -309,7 +309,7 @@ aincient_studio_content.block_archive:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_content.block_restore:
   path: '/atelier/block/restore'
@@ -320,7 +320,7 @@ aincient_studio_content.block_restore:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Any transition of the block's workflow by id (DECISIONS 0454) — the lifecycle
 # bar's path for a site-built workflow; the store validates it is held.
@@ -333,7 +333,7 @@ aincient_studio_content.block_transition:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # The stored fragment for an existing block — the "edit this block" entry point.
 aincient_studio_content.block_schema:
@@ -345,7 +345,7 @@ aincient_studio_content.block_schema:
     _permission: 'use aincient studio content'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     parameters:
       media:
         type: 'entity:media'

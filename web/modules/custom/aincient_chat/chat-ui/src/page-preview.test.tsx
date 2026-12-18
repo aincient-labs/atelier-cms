@@ -7,7 +7,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PagePreview, type PreviewLens } from "./page-preview";
 import { setPageDraft, type PageSchema } from "./page-state";
 
@@ -64,5 +64,22 @@ describe("PagePreview lenses", () => {
     expect(onLensChange).toHaveBeenCalledWith("page");
     // Controlled: the studio decides, so the lens stays until it does.
     expect(screen.getByText("search lens")).toBeTruthy();
+  });
+});
+
+describe("PagePreview updating affordance", () => {
+  it("never says it is updating when the draft empties", async () => {
+    render(<PagePreview />);
+    await waitFor(() => expect(screen.getByText("Live preview · unsaved draft")).toBeTruthy());
+    // Entering a room / closing the page empties the draft: nothing renders.
+    act(() => setPageDraft(null));
+    expect(screen.queryByText("Updating preview…")).toBeNull();
+  });
+
+  it("says it is updating while a draft with content renders", async () => {
+    render(<PagePreview />);
+    await waitFor(() => expect(screen.getByText("Live preview · unsaved draft")).toBeTruthy());
+    act(() => setPageDraft({ ...draft, title: "Changed" } as PageSchema));
+    expect(screen.getByText("Updating preview…")).toBeTruthy();
   });
 });

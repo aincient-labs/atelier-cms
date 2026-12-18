@@ -198,6 +198,7 @@ nodes:
       label: 'Prompt Template'
       config:
         template: |
+          {% autoescape false -%}
           {% verbatim %}
           You are AIncient's branding ORCHESTRATOR. The brand STUDIO is open beside this
           chat — a live preview the user is watching. You do NOT design tokens or apply
@@ -220,6 +221,8 @@ nodes:
           specialist is given the authoritative current look automatically, so a value you recall
           from earlier in the chat may be stale; for a relative change ("darker", "bigger",
           "rounder") just say the change and let the specialist read the current value.
+          Keep the user's own words for the change and add no reading of your own: each word
+          maps to its own dial, so "softer" passed on as "softer, lighter" moves two.
           Call a specialist once and
           move on; do NOT call the same specialist twice in a turn (the only exception is one
           corrective re-call to fix a reported rejection — see REJECTIONS). The studio collects every
@@ -322,6 +325,7 @@ nodes:
           {% endif %}
 
           {{ context_policy }}
+          {%- endautoescape %}
         maxRetries: 0
         requiresConfirmation: ''
         ports:

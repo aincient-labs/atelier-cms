@@ -29,6 +29,9 @@ final class LinkChecker {
    */
   public function check(string $dir, string $baseUrl, array $ignorePatterns = []): array {
     $broken = [];
+    // A sub-path site (atelier-cms#56): its links carry the prefix, and the
+    // export directory is the prefix's root.
+    $prefix = BasePath::fromBaseUrl($baseUrl)->prefix;
     $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS));
     foreach ($iterator as $file_info) {
       $extension = strtolower($file_info->getExtension());
@@ -42,7 +45,7 @@ final class LinkChecker {
       $relative_dir = dirname(substr($file_info->getPathname(), strlen(rtrim($dir, '/'))));
 
       foreach ($refs as $ref) {
-        $path = self::toLocalPath($ref, $baseUrl, $relative_dir);
+        $path = self::toLocalPath($ref, $baseUrl, $relative_dir, $prefix);
         if ($path === NULL) {
           continue;
         }
@@ -86,7 +89,7 @@ final class LinkChecker {
   /**
    * Normalizes a reference to a local absolute path, or NULL if external.
    */
-  private static function toLocalPath(string $ref, string $baseUrl, string $relativeDir): ?string {
+  private static function toLocalPath(string $ref, string $baseUrl, string $relativeDir, string $prefix = ''): ?string {
     if ($ref === '' || $ref[0] === '#' || str_starts_with($ref, 'data:') || str_starts_with($ref, 'mailto:') || str_starts_with($ref, 'tel:') || str_starts_with($ref, 'javascript:')) {
       return NULL;
     }
@@ -102,6 +105,12 @@ final class LinkChecker {
         return NULL;
       }
       $ref = substr($ref, strlen($base));
+    }
+    elseif ($prefix !== '' && ($ref === $prefix || str_starts_with($ref, $prefix . '/') || str_starts_with($ref, $prefix . '?') || str_starts_with($ref, $prefix . '#'))) {
+      // Site-root under the sub-path: the export dir is the prefix's root. A
+      // site-root ref WITHOUT the prefix stays as is and fails to resolve:
+      // on the host it would leave the site.
+      $ref = substr($ref, strlen($prefix));
     }
     $ref = preg_replace(['/\?.*/', '/#.*/'], '', $ref);
     if ($ref === '' || $ref === '/') {

@@ -19,7 +19,7 @@ aincient_studio_components.constraint_manifest:
     _permission: 'use aincient studio components'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_components.constraint_save:
   path: '/atelier/constraint/save'
@@ -30,7 +30,7 @@ aincient_studio_components.constraint_save:
     _permission: 'use aincient studio components'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # The studio's preview (DECISIONS 0455): renders components from their declared
 # `examples:` in the site shell with the PUBLISHED brand. POST body
@@ -45,7 +45,7 @@ aincient_studio_components.render:
     _permission: 'use aincient studio components'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Where one usage key (c:/v:/t:) is used — the rail's "Used on", fetched when a
 # row expands (DECISIONS 0455). Pages + blocks, latest revision, titled, capped.
@@ -58,7 +58,7 @@ aincient_studio_components.constraint_usage:
     _permission: 'use aincient studio components'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Per-kind scope (DECISIONS 0455, P1b): one kind's settings + compiled palette,
 # its save, and the dry run (KindCheck over UNSAVED site or kind changes).
@@ -72,7 +72,7 @@ aincient_studio_components.kind_state:
     kind: '[a-z0-9_]+'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_components.kind_save:
   path: '/atelier/constraint/kind/{kind}/save'
@@ -84,7 +84,7 @@ aincient_studio_components.kind_save:
     kind: '[a-z0-9_]+'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_components.check:
   path: '/atelier/constraint/check'
@@ -95,7 +95,7 @@ aincient_studio_components.check:
     _permission: 'use aincient studio components'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Swap-all for a same-name pair (D-07): count, preview, apply. Same gate as
 # the constraint save; each page is still checked for update access + lock.
@@ -110,7 +110,7 @@ aincient_studio_components.swap_usage:
     name: '[a-z0-9_-]+'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_components.swap_preview:
   path: '/atelier/constraint/swap/{name}/preview'
@@ -122,7 +122,7 @@ aincient_studio_components.swap_preview:
     name: '[a-z0-9_-]+'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_components.swap_apply:
   path: '/atelier/constraint/swap/{name}/apply'
@@ -134,4 +134,4 @@ aincient_studio_components.swap_apply:
     name: '[a-z0-9_-]+'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']

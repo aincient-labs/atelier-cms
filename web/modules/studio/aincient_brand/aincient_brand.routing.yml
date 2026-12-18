@@ -24,7 +24,7 @@ aincient_brand.brand_manifest:
     # route normalizer 301 these: a 301 on a POST drops the body and breaks the
     # call. Language is always an explicit `langcode` param, never negotiated.
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Publish the brand studio's working token diff — the console's one deliberate
 # global write. The picker + studio edit a preview-only draft; this is the only
@@ -42,7 +42,7 @@ aincient_brand.brand_save:
     # route normalizer 301 these: a 301 on a POST drops the body and breaks the
     # call. Language is always an explicit `langcode` param, never negotiated.
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Persist the brand design-intent status (stage + lock) IMMEDIATELY — separate
 # from brand_save because status is a MODE, not draft content, so it does not
@@ -59,4 +59,4 @@ aincient_brand.brand_status:
     # route normalizer 301 these: a 301 on a POST drops the body and breaks the
     # call. Language is always an explicit `langcode` param, never negotiated.
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']

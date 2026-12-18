@@ -5,23 +5,50 @@
   inverted: 'bg-foreground text-background',
 }[tone|default('default')] %}
 {% set on_dark = tone in ['brand', 'inverted'] %}
+{# card_tone: the card surfaces' own tone (same four as the section). Absent =
+   auto, the look every stored section already has; the section's own tone
+   would make the cards vanish into it, so it falls back to auto too. #}
+{% set card_tone = card_tone|default(null) %}
+{% set card_tone = card_tone == tone|default('default') ? null : card_tone %}
+{% set card_class = card_tone ? {
+  default: 'bg-card text-card-foreground',
+  muted: 'bg-muted text-muted-foreground',
+  brand: 'bg-primary text-primary-foreground',
+  inverted: 'bg-foreground text-background',
+}[card_tone] : (on_dark ? 'bg-background/5' : 'bg-card text-card-foreground') %}
+{# Text inside a card follows the card's surface, not the section's. #}
+{% set in_dark = card_tone ? card_tone in ['brand', 'inverted'] : on_dark %}
 {% set whole = fit|default('crop') == 'whole' %}
 {# A just-added section has no tiers yet: filter() throws on null. #}
 {% set tiers = tiers|default([]) %}
 {% set count = tiers|length %}
-{% set cols = count >= 3 ? 'lg:grid-cols-3' : (count == 2 ? 'sm:grid-cols-2' : '') %}
+{# columns (atelier-cms#53): absent = by tier count (1 narrow, 2, then 3), so
+   a stored section never moves; 1-4 sets it. 4 widens the grid to the page. #}
+{% set columns = columns|default(null) %}
+{% set per_row = columns ?? (count >= 3 ? 3 : count) %}
+{% set cols = {
+  1: '',
+  2: 'sm:grid-cols-2',
+  3: count >= 3 and columns is null ? 'lg:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-3',
+  4: 'sm:grid-cols-2 lg:grid-cols-4',
+}[per_row]|default('') %}
+{% set grid_width = per_row == 4 ? 'max-w-7xl' : 'max-w-5xl' %}
 {# Stacked cards stay a readable width (and their images sharp) instead of
-   stretching across a tablet; a lone tier never spans the whole grid. #}
-{% set card_width = count >= 3 ? 'mx-auto w-full max-w-md lg:max-w-none' : (count == 1 ? 'mx-auto w-full max-w-md' : '') %}
+   stretching across a tablet; a lone column never spans the whole grid. #}
+{% set card_width = per_row == 3 and columns is null ? 'mx-auto w-full max-w-md lg:max-w-none' : (per_row <= 1 ? 'mx-auto w-full max-w-md' : '') %}
 {% set any_image = tiers|filter(t => t.image_html or t.image)|length > 0 %}
 {% set any_featured = tiers|filter(t => t.featured)|length > 0 %}
 {# On the brand tone the primary colour IS the section, so the featured tier
    inverts to the background colour; elsewhere it carries the primary. #}
 {% set on_brand = tone == 'brand' %}
-{% set featured_class = on_brand ? 'border-background ring-2 ring-background shadow-[var(--shadow-lg)]' : 'border-primary ring-2 ring-primary shadow-[var(--shadow-lg)]' %}
-{% set badge_class = on_brand ? 'bg-background text-foreground' : 'bg-primary text-primary-foreground' %}
-{% set cta_featured = on_brand ? 'bg-background text-foreground' : 'bg-primary text-primary-foreground' %}
-{% set cta_plain = on_brand ? 'border border-current' : (on_dark ? 'bg-background text-foreground' : 'border border-border') %}
+{# The ring sits outside the card, so it contrasts with the section (and with
+   a brand card on a light section); badge and buttons sit inside, so they
+   follow the card's own surface. #}
+{% set in_brand = card_tone ? card_tone == 'brand' : on_brand %}
+{% set featured_class = on_brand ? 'border-background ring-2 ring-background shadow-[var(--shadow-lg)]' : (card_tone == 'brand' ? 'border-foreground ring-2 ring-foreground shadow-[var(--shadow-lg)]' : 'border-primary ring-2 ring-primary shadow-[var(--shadow-lg)]') %}
+{% set badge_class = in_brand ? 'bg-background text-foreground' : 'bg-primary text-primary-foreground' %}
+{% set cta_featured = in_brand ? 'bg-background text-foreground' : 'bg-primary text-primary-foreground' %}
+{% set cta_plain = in_brand ? 'border border-current' : (in_dark ? 'bg-background text-foreground' : 'border border-border') %}
 
 <section class="{{ tone_class }}">
   <div class="mx-auto max-w-7xl px-6 py-20 lg:py-24">
@@ -32,10 +59,10 @@
         {% if subheading %}<p class="mt-4 text-lg {{ on_dark ? '' : 'text-muted-foreground' }}">{{ subheading|inline_md }}</p>{% endif %}
       </div>
     {% endif %}
-    <div class="mx-auto grid max-w-5xl gap-8 {{ cols }}">
+    <div class="mx-auto grid {{ grid_width }} gap-8 {{ cols }}">
       {% for t in tiers %}
         {% set has_image = t.image_html or t.image %}
-        <div class="flex flex-col overflow-hidden rounded-[var(--card-radius)] border {{ card_width }} {{ t.featured ? featured_class : 'border-[color:var(--card-border)]' }} {{ on_dark ? 'bg-background/5' : 'bg-card text-card-foreground' }}">
+        <div class="flex flex-col overflow-hidden rounded-[var(--card-radius)] border {{ card_width }} {{ t.featured ? featured_class : 'border-[color:var(--card-border)]' }} {{ card_class }}">
           {# image (atelier-cms#45): optional product/plan picture across the
              card's full width in a 4:3 frame. fit (0552): crop (absent) fills
              the frame, cut around the focal point by the Rift view mode; whole
@@ -44,7 +71,7 @@
              image, a tier without one gets an empty frame so every price and
              button lines up, and the badge sits on the frame's corner. #}
           {% if any_image %}
-            <div class="relative aspect-[4/3] w-full shrink-0 overflow-hidden border-b border-[color:var(--card-border)] {{ has_image and not whole ? 'ain-img' : '' }} {{ has_image and whole ? 'ain-tile--whole' : '' }} {{ (not has_image or whole) and not on_dark ? 'bg-muted' : '' }} {{ not has_image and on_dark ? 'bg-background/10' : '' }}"{% if not has_image %} aria-hidden="true"{% endif %}>
+            <div class="relative aspect-[4/3] w-full shrink-0 overflow-hidden border-b border-[color:var(--card-border)] {{ has_image and not whole ? 'ain-img' : '' }} {{ has_image and whole ? 'ain-tile--whole' : '' }} {{ (not has_image or whole) and not in_dark ? 'bg-muted' : '' }} {{ not has_image and in_dark ? 'bg-background/10' : '' }}"{% if not has_image %} aria-hidden="true"{% endif %}>
               {% if t.image_html %}{{ t.image_html|raw }}{% elseif t.image %}<img src="{{ t.image }}" alt="{{ t.image_alt|default(t.name) }}" loading="lazy" decoding="async"{% if not whole %} class="h-full w-full object-cover"{% endif %}>{% endif %}
               {% if t.featured %}<p class="absolute left-3 top-3 rounded-[var(--button-radius)] px-3 py-1 text-xs font-semibold shadow-[var(--shadow-lg)] {{ badge_class }}">Most popular</p>{% endif %}
             </div>
@@ -54,15 +81,15 @@
              row so the names and prices line up. #}
           {% if not any_image and any_featured %}<p class="mb-2 inline-flex self-start rounded-[var(--button-radius)] px-3 py-1 text-xs font-semibold {{ badge_class }} {{ t.featured ? '' : 'invisible' }}"{% if not t.featured %} aria-hidden="true"{% endif %}>Most popular</p>{% endif %}
           <h3 class="font-display text-lg [font-weight:var(--subheading-weight)]">{{ t.name }}</h3>
-          {% if t.description %}<p class="mt-1 text-sm {{ on_dark ? '' : 'text-muted-foreground' }}">{{ t.description|inline_md }}</p>{% endif %}
+          {% if t.description %}<p class="mt-1 text-sm {{ in_dark ? '' : 'text-muted-foreground' }}">{{ t.description|inline_md }}</p>{% endif %}
           <div class="mt-5 flex items-baseline gap-1">
             <span class="font-display text-4xl [font-weight:var(--display-weight)] tracking-tight">{{ t.price }}</span>
-            {% if t.period %}<span class="text-sm {{ on_dark ? '' : 'text-muted-foreground' }}">/{{ t.period }}</span>{% endif %}
+            {% if t.period %}<span class="text-sm {{ in_dark ? '' : 'text-muted-foreground' }}">/{{ t.period }}</span>{% endif %}
           </div>
           {% if t.features %}
             <ul class="mt-6 mb-8 space-y-3 text-sm">
               {% for f in t.features %}
-                <li class="flex gap-2"><span class="{{ on_dark ? '' : 'text-primary-on-surface' }}">&check;</span><span class="{{ on_dark ? '' : 'text-muted-foreground' }}">{{ f }}</span></li>
+                <li class="flex gap-2"><span class="{{ in_dark ? '' : 'text-primary-on-surface' }}">&check;</span><span class="{{ in_dark ? '' : 'text-muted-foreground' }}">{{ f }}</span></li>
               {% endfor %}
             </ul>
           {% endif %}

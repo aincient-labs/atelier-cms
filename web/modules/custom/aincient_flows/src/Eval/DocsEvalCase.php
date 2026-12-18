@@ -15,7 +15,8 @@ final class DocsEvalCase {
   /**
    * @param string $kind
    *   `covered` (the docs answer it) or `uncovered` (Atelier does not do it;
-   *   the answer must say the docs don't cover it, and invent nothing).
+   *   the answer must say Atelier doesn't do it or the docs don't cover it, and
+   *   invent nothing).
    * @param list<string> $linksAny
    *   Docs paths (e.g. `/docs/quickstart`); the answer links at least one.
    * @param list<string> $mentionAll

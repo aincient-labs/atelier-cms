@@ -78,6 +78,8 @@ pricing section", "put testimonials after the features") and the assistant place
 
 - **`pricing`** — plan tiers side by side, with one tier highlighted. A tier can carry an
   image (a product photo across the top of its card), so it also works for products. Its **Fit** setting either crops the pictures to fill the frame or shows each one whole.
+  **Columns** sets 1 to 4 cards per row; left at its default, the row follows the number of tiers
+  (up to three).
 - **`newsletter`** — an email sign-up band.
 - **`cta`** — a closing call-to-action band. Close every page with one.
 
@@ -219,6 +221,9 @@ picture in the second image" or "crop the gallery images so the tiles look even"
 - **Tone** — every section accepts a tone (`default`, `muted`, `brand`, `inverted`) that
   picks its surface colour from your brand. Adjacent sections alternate automatically so a
   page never blurs together.
+- **Card tone** — pricing, features, testimonials and team also take a tone for their cards
+  (same four values), such as light cards on a `brand` section. Left out, the cards follow the
+  section; a card tone equal to the section's own is ignored, since the cards would disappear.
 - **Columns** — grids (features, gallery, team, pricing, the `grid` container) take a
   column count; the items reflow responsively on smaller screens.
 - **Variant** — some sections offer a named arrangement, such as a `centered` or `split`

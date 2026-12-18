@@ -66,6 +66,11 @@ final class AssetExtractor {
     foreach ($xpath->query('//script[@src]') as $element) {
       $urls[] = $element->getAttribute('src');
     }
+    // A consent-gated script parks its address in data-src until the visitor
+    // accepts (DECISIONS 0550): our own loader still has to ship.
+    foreach ($xpath->query('//script[@data-src]') as $element) {
+      $urls[] = $element->getAttribute('data-src');
+    }
     // A link whose TARGET is a file the page needs (marked `data-asset`), e.g.
     // a gallery lightbox's full-size image (DECISIONS 0523). Plain a[href]
     // points at pages, which the inventory and link checker own.

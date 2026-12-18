@@ -109,8 +109,13 @@ final class BrandEvalRunner {
     try {
       // Fixture: the saved brand this scenario starts from. Tokens are the
       // case's map ({} = registry defaults); status is the design-intent stage.
+      // Fonts are a known start too: no picked families, so the brief and the
+      // typography slice both describe the registry's default fonts. The dev
+      // site's own picks (e.g. Cormorant Garamond, Lora) used to leak into the
+      // brief ("Fonts: …") and contradict the slice.
       $config
         ->set('tokens', $case->savedTokens)
+        ->set('font_families', [])
         ->set('status', [
           'stage' => $case->status === 'locked' ? BrandRepository::STAGE_POLISH : $case->status,
           'locked' => $case->status === 'locked',
@@ -128,6 +133,12 @@ final class BrandEvalRunner {
         $variables += ['context_policy' => \Drupal\aincient_chat\Chat\ContextPolicy::TEXT];
       }
       $clientContext = $variables === [] ? [] : ['variables' => $variables];
+
+      // Every usage row a drush process writes carries the process start as
+      // its timestamp, so a time window cannot isolate one case: the second
+      // case of a run would count the first one's calls too. Subtract what the
+      // window held before this turn instead.
+      $usageBefore = \Drupal::service('aincient_core.usage_query')->totals($since);
 
       $events = ['result' => '', 'error' => ''];
       $stream = \Drupal::service('aincient_chat.processor')
@@ -150,6 +161,10 @@ final class BrandEvalRunner {
       $pipeline = $this->findPipeline($sessionId, $since);
       $pipelineId = $pipeline ? (int) $pipeline->id() : NULL;
       $observed = $this->observe($case, $pipeline, $events, $since);
+      $observed['calls'] = ($observed['calls'] ?? 0) - $usageBefore['calls'];
+      if (($observed['cost_usd'] ?? NULL) !== NULL && $usageBefore['spend'] !== NULL) {
+        $observed['cost_usd'] = round($observed['cost_usd'] - $usageBefore['spend'], 4);
+      }
 
       if ($deleteSession) {
         \Drupal::service('flowdrop_session.service')->deleteSession($session);

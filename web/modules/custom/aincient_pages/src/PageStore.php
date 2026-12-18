@@ -452,6 +452,11 @@ final class PageStore {
     // columns: typed integer in the SDC schema — coerce a form select ("3") or
     // a model string, then clamp into the component's declared column range so
     // it can't exceed the SDC enum (features tops at 3; wider grids allow 4).
+    // An empty value is the editor's "(default)": not set, so the component's
+    // own default applies (pricing: by tier count, atelier-cms#53), never 1.
+    if (isset($props['columns']) && $props['columns'] === '') {
+      unset($props['columns']);
+    }
     if (isset($props['columns'])) {
       $def = $catalog->placeable($name) ?? $catalog->def($name);
       $allowed = isset($def['props']['columns'])
@@ -578,6 +583,13 @@ final class PageStore {
       if (!isset($props['fit']) && $fresh) {
         $props['fit'] = 'whole';
       }
+    }
+    // card_tone (pricing, features, testimonials, team): the card surfaces'
+    // tone, from the same enum as `tone` (narrowed per site). Empty (the
+    // editor's "(default)") or unknown = unset: the cards follow the section.
+    if (isset($declared['card_tone']) && array_key_exists('card_tone', $props)
+      && !in_array($props['card_tone'], $catalog->tonesFor($name), TRUE)) {
+      unset($props['card_tone']);
     }
     // Repeatable rows with a declared bound (slides — 0567): at most `max` rows,
     // and a row field with an `enums` list keeps only a listed value (an

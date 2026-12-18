@@ -90,12 +90,12 @@ final class DocsAnswerVerifier {
       // stop (eval 2026-11-13: a token-capped check let an invented Typeform
       // workaround through). The honest minimum still links the docs.
       $this->logger->warning('Docs answer check failed (provider): @m', ['@m' => $e->getMessage()]);
-      return ['status' => 'error', 'text' => self::fallback($evidenceText), 'unsupported' => []];
+      return ['status' => 'error', 'text' => self::fallback($evidenceText, $answer), 'unsupported' => []];
     }
     $verdict = self::parse($raw);
     if ($verdict === NULL) {
       $this->logger->warning('Docs answer check returned no verdict: @raw', ['@raw' => mb_substr($raw, 0, 300)]);
-      return ['status' => 'error', 'text' => self::fallback($evidenceText), 'unsupported' => []];
+      return ['status' => 'error', 'text' => self::fallback($evidenceText, $answer), 'unsupported' => []];
     }
     $unsupported = $verdict['unsupported'];
     if ($unsupported === []) {
@@ -109,6 +109,9 @@ final class DocsAnswerVerifier {
     $known = $answer . "\n" . $evidenceText;
     $revised = trim($verdict['revised']);
     for ($round = 1; $round <= 2; $round++) {
+      // A link the reply and the evidence don't hold may be invented: drop
+      // the link (keep its words), not the whole otherwise-good rewrite.
+      $revised = self::dropUnknownLinks($revised, $known);
       if ($revised === '' || !self::linksAllowed($revised, $known)) {
         break;
       }
@@ -122,7 +125,7 @@ final class DocsAnswerVerifier {
       $unsupported = array_values(array_unique(array_merge($unsupported, $again['unsupported'])));
       $revised = trim($again['revised']);
     }
-    return ['status' => 'revised', 'text' => self::fallback($evidenceText), 'unsupported' => $unsupported];
+    return ['status' => 'revised', 'text' => self::fallback($evidenceText, $answer), 'unsupported' => $unsupported];
   }
 
   /**
@@ -189,6 +192,27 @@ PROMPT;
       $data['unsupported'],
     ), static fn(string $c): bool => $c !== ''));
     return ['unsupported' => $unsupported, 'revised' => is_string($data['revised'] ?? NULL) ? $data['revised'] : ''];
+  }
+
+  /**
+   * The revision without links the reply and the evidence don't hold.
+   *
+   * A Markdown link keeps its words; a bare URL goes. Known links stay as
+   * they are, so linksAllowed() holds for the result.
+   */
+  public static function dropUnknownLinks(string $revised, string $known): string {
+    $isKnown = static fn(string $url): bool => str_contains($known, rtrim($url, '.,;:'));
+    $revised = preg_replace_callback(
+      '#\[([^\]]*)\]\((https?://[^\s)]+)\)#',
+      static fn(array $m): string => $isKnown($m[2]) ? $m[0] : $m[1],
+      $revised,
+    ) ?? $revised;
+    $revised = preg_replace_callback(
+      '#https?://[^\s)\]>"\']+#',
+      static fn(array $m): string => $isKnown($m[0]) ? $m[0] : '',
+      $revised,
+    ) ?? $revised;
+    return trim(preg_replace('/[ \t]{2,}/', ' ', $revised) ?? $revised);
   }
 
   /**
@@ -294,13 +318,54 @@ PROMPT;
 
   /**
    * The honest minimum: the docs didn't confirm it, here is the closest page.
+   *
+   * The closest page is the one the draft cited, when the evidence has it:
+   * the top search hit can be off-topic (eval T2b: an install-script update
+   * question fell back to `/docs/component-packs` while the draft cited
+   * Quickstart — Upgrade). A draft link the evidence doesn't hold may be
+   * invented, so it never counts; then the first docs URL in the evidence.
    */
-  public static function fallback(string $evidence): string {
+  public static function fallback(string $evidence, string $draft = ''): string {
     $text = "I couldn't confirm that in the Atelier docs, so I'd rather not guess.";
-    if (preg_match('#https://aincient-labs\.com/docs[^\s)\]]*#', $evidence, $m)) {
-      $text .= sprintf(' The closest page is [%s](%s).', $m[0], $m[0]);
+    $url = self::citedSource($draft, $evidence);
+    if ($url === '' && preg_match('#https://aincient-labs\.com/docs[^\s)\]]*#', $evidence, $m)) {
+      $url = $m[0];
+    }
+    if ($url !== '') {
+      $text .= sprintf(' The closest page is [%s](%s).', self::titleFor($url, $evidence) ?? $url, $url);
     }
     return $text;
+  }
+
+  /**
+   * The first docs URL the draft links that the evidence also holds (or '').
+   *
+   * An exact match wins; a draft anchor the evidence lacks falls back to the
+   * page itself when the evidence holds that page.
+   */
+  private static function citedSource(string $draft, string $evidence): string {
+    preg_match_all('#https://aincient-labs\.com/docs[^\s)\]>"\']*#', $draft, $m);
+    foreach ($m[0] as $url) {
+      $url = rtrim($url, '.,;:');
+      if (preg_match('#' . preg_quote($url, '#') . '(?![\w/-])#', $evidence)) {
+        return $url;
+      }
+      $page = strtok($url, '#');
+      if ($page !== $url && preg_match('#' . preg_quote($page, '#') . '(?![\w/-])#', $evidence)) {
+        return $page;
+      }
+    }
+    return '';
+  }
+
+  /**
+   * The evidence's title for a docs URL (a search hit or a read page), if any.
+   */
+  private static function titleFor(string $url, string $evidence): ?string {
+    if (preg_match('~^(?:\d+\. |Docs page: )(.+)\n' . preg_quote($url, '~') . '\s*$~m', $evidence, $m)) {
+      return trim($m[1]);
+    }
+    return NULL;
   }
 
 }

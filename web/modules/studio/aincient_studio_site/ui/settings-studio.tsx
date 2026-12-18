@@ -21,6 +21,7 @@ import {
 import { SnapshotsSection } from "./snapshots-section";
 import { ExamplesSection } from "./examples-section";
 import { ManagersSection } from "./managers-section";
+import { AnalyticsSection } from "./analytics-section";
 
 /**
  * The Settings studio (DECISIONS 0372): the operator settings that belong to
@@ -309,6 +310,10 @@ export function SettingsStudio({ onClose }: { onClose: () => void }) {
               </p>
             </div>
           </div>
+
+          {/* Analytics (DECISIONS 0550) — the owner's own provider; renders
+              nothing without the restricted permission. Own state + Save. */}
+          <AnalyticsSection />
 
           {/* Freeze & Live (DECISIONS 0416) — owns its own state + API; nothing
               here touches the chrome draft or the Publish above. */}

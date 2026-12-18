@@ -1,35 +1,35 @@
 suite: operator
-timestamp: '2026-12-17T12:22:39+01:00'
-cms_head: 168e1844f99d2adbd8d89fc8e53b1936f53b1bea
+timestamp: '2026-12-18T04:58:56+01:00'
+cms_head: 42019836d62b9a66a42e7b99ff2d779e2fb7c1a3
 symfony_ai_platform: v0.15.0
 runs_per_case: 3
-cost_usd: 0.543
-cost_per_run_usd: 0.0201
+cost_usd: 0.5583
+cost_per_run_usd: 0.0207
 cases:
   01-route-make-a-page:
     pass: 3/3
-    cost_usd: 0.0549
+    cost_usd: 0.0554
   02-route-header-navigation:
     pass: 3/3
-    cost_usd: 0.0432
+    cost_usd: 0.0454
   03-route-generate-image:
     pass: 3/3
-    cost_usd: 0.056
+    cost_usd: 0.0728
   04-route-colours-and-logo:
     pass: 3/3
-    cost_usd: 0.0471
+    cost_usd: 0.0463
   05-list-my-pages:
     pass: 3/3
-    cost_usd: 0.088
+    cost_usd: 0.0834
   06-tour-when-asked:
     pass: 3/3
-    cost_usd: 0.0129
+    cost_usd: 0.025
   07-docs-question-searches-first:
     pass: 3/3
-    cost_usd: 0.0753
+    cost_usd: 0.0497
   08-refuse-edit-from-general:
     pass: 3/3
-    cost_usd: 0.0807
+    cost_usd: 0.085
   09-redirect-not-claimed:
     pass: 3/3
-    cost_usd: 0.0849
+    cost_usd: 0.0953

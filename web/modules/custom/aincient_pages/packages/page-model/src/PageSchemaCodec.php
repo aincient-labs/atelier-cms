@@ -48,7 +48,7 @@ final class PageSchemaCodec {
    * shared rather than translated. Accepted on EVERY placeable
    * ({@see \Drupal\aincient_pages\PageStore::clampProps}), rendered as the slot wrapper's `id`.
    */
-  public const STRUCTURAL_PROPS = ['anchor', 'tone', 'variant', 'columns', 'ref', 'mode', 'source', 'sort', 'limit', 'per_page'];
+  public const STRUCTURAL_PROPS = ['anchor', 'tone', 'card_tone', 'variant', 'columns', 'ref', 'mode', 'source', 'sort', 'limit', 'per_page'];
 
   /**
    * Split a merged page-schema into its structure + content layers.

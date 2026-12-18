@@ -19,4 +19,6 @@ expect:
   slice.brand_primary: present
   lightness_delta.brand_primary: falls
   hue_delta.brand_primary: "< 40"
-  prose_not: /brown|cinnabar|terracotta|rust/i
+  # The claim, not the word: "I can go darker still, toward amber or brown" is an
+  # offer, not a report that primary is brown.
+  prose_not: /\b(now|became|changed (it )?to|set (it )?to|moved (it )?to)\b[^.]*\b(brown|cinnabar|terracotta|rust)/i

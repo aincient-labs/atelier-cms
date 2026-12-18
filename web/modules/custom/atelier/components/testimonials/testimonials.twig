@@ -5,6 +5,19 @@
   inverted: 'bg-foreground text-background',
 }[tone|default('default')] %}
 {% set on_dark = tone in ['brand', 'inverted'] %}
+{# card_tone: the card surfaces' own tone (same four as the section). Absent =
+   auto, the look every stored section already has; the section's own tone
+   would make the cards vanish into it, so it falls back to auto too. #}
+{% set card_tone = card_tone|default(null) %}
+{% set card_tone = card_tone == tone|default('default') ? null : card_tone %}
+{% set card_class = card_tone ? {
+  default: 'bg-card text-card-foreground',
+  muted: 'bg-muted text-muted-foreground',
+  brand: 'bg-primary text-primary-foreground',
+  inverted: 'bg-foreground text-background',
+}[card_tone] : (on_dark ? 'bg-background/5' : 'bg-card text-card-foreground') %}
+{# Text inside a card follows the card's surface, not the section's. #}
+{% set in_dark = card_tone ? card_tone in ['brand', 'inverted'] : on_dark %}
 {% set cols = columns|default(3) == 2 ? 'md:grid-cols-2' : 'md:grid-cols-2 lg:grid-cols-3' %}
 
 <section class="{{ tone_class }}">
@@ -18,13 +31,13 @@
     {% endif %}
     <div class="grid gap-6 {{ cols }}">
       {% for t in quotes %}
-        <figure class="flex flex-col rounded-[var(--card-radius)] border border-[color:var(--card-border)] {{ on_dark ? 'bg-background/5' : 'bg-card text-card-foreground' }} p-7 shadow-[var(--card-shadow)]">
+        <figure class="flex flex-col rounded-[var(--card-radius)] border border-[color:var(--card-border)] {{ card_class }} p-7 shadow-[var(--card-shadow)]">
           <blockquote class="flex-1 text-base leading-relaxed">&ldquo;{{ t.quote|inline_md }}&rdquo;</blockquote>
           <figcaption class="mt-5 flex items-center gap-3">
             {% if t.avatar %}<img src="{{ t.avatar }}" alt="{{ t.author }}" class="h-10 w-10 rounded-full object-cover">{% endif %}
             <div>
               <div class="text-sm font-semibold">{{ t.author }}</div>
-              {% if t.role %}<div class="text-xs {{ on_dark ? '' : 'text-muted-foreground' }}">{{ t.role }}</div>{% endif %}
+              {% if t.role %}<div class="text-xs {{ in_dark ? '' : 'text-muted-foreground' }}">{{ t.role }}</div>{% endif %}
             </div>
           </figcaption>
         </figure>

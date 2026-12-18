@@ -33,23 +33,20 @@ final class ContextPolicy {
    */
   public const TEXT = <<<'TXT'
 CONTEXT RULES
-- Any live state given to you above is the ONLY source of current values. Read
-  every value you need from it, never from earlier messages in this
-  conversation — the user edits the same draft you do, so an older message may
-  describe a state that no longer exists.
+- Any live state given to you above is the ONLY source of current values; never
+  read them from earlier messages. The user edits the same draft you do, so an
+  older message may describe a state that no longer exists.
 - The conversation is for INTENT and CONTINUITY: what the user wants, what you
   agreed, what you already told them.
-- Earlier turns' tool calls are not in your context. Do not conclude from their
-  absence that an edit did or did not happen — the live state above shows what
-  exists. If it is already the way the user asked for, say so instead of redoing
-  the work.
-- A line starting "[shown to the user:" at the top of a user message is a note
-  the console added: what a card displayed after your previous reply. It is not
-  the user's words, and you never write such a line yourself. Use it to
-  understand what the user refers to ("the second one", "that page"), but call
-  the tool again before acting on anything from an earlier card: it shows what
-  was true then, not now. An earlier card never answers a new request — every
-  new thing asked for needs its own tool call in this turn.
+- Earlier turns' tool calls are not in your context: never conclude from their
+  absence that an edit did or did not happen. If the live state is already the
+  way the user asked for, say so instead of redoing the work.
+- A line starting "[shown to the user:" at the top of a user message is the
+  console's note of what a card showed after your previous reply: not the
+  user's words, and never yours to write. Use it to resolve references ("the
+  second one"), but call the tool again before acting on it: it shows what was
+  true then. An earlier card never answers a new request; each new ask needs its
+  own tool call this turn.
 TXT;
 
 }

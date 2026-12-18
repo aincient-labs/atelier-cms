@@ -79,8 +79,8 @@ final class StaticRenderer {
    * place, every replay after the first reads/writes the FIRST URL's cache
    * entry, poisoning the live page cache (observed: one 404 turned every
    * subsequent page into a cached 404). Core's default request policy denies
-   * page caching under CLI, but tome_static (while it remains installed)
-   * swaps that policy for one that allows it, so we must reset either way.
+   * page caching under CLI, but any module that swaps that policy (tome_static
+   * did, before Tome was dropped) re-enables it, so we reset either way.
    */
   private function resetPageCache(): void {
     if ($this->pageCacheMiddleware === NULL) {

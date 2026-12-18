@@ -9,6 +9,11 @@ props:
       type: string
       enum: [default, muted, brand, inverted]
       default: default
+    # Card surfaces (atelier-cms#53 follow-up): no default, absent = auto (the
+    # look stored sections have); the section's own tone falls back to auto.
+    card_tone:
+      type: string
+      enum: [default, muted, brand, inverted]
     eyebrow: { type: string }
     heading: { type: string }
     subheading: { type: string }
@@ -28,6 +33,7 @@ thirdPartySettings:
     use: 'The people: head-shots, names, roles.'
     props:
       tone: ''
+      card_tone: ''
       eyebrow: ''
       heading: ''
       subheading: ''

@@ -19,7 +19,7 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * console path, runtime docs check included) and grades each answer with an
  * independent judge against whole docs pages. A case passes only when EVERY
  * run passes: it searched the docs, every claim is supported, an uncovered ask
- * says the docs don't cover it, and the case's own link/mention rules hold.
+ * says Atelier doesn't do it (or the docs don't cover it), and the case's own link/mention rules hold.
  * Real model calls — not part of phpunit-parallel. Run after any change to the
  * operator prompt, the docs tools, the verifier or the docs bundle.
  */

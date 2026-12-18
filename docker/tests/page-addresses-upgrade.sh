@@ -18,6 +18,18 @@ set -euo pipefail
 
 DOCKER_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 OLD_IMAGE="${OLD_IMAGE:-ghcr.io/aincient-labs/atelier-cms:v0.34.1}"
+
+# Below the candidate's upgrade floor (docker/upgrade-floor) converge refuses the
+# old site by design, and every site that can reach this candidate already ran
+# the migration this scenario covers: nothing left to test here (0577).
+floor_of_candidate="$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$(dirname "$0")/../upgrade-floor" | head -1 | tr -d '[:space:]')"
+old_version="${OLD_IMAGE##*:v}"
+if [[ "$old_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+  && [ "$(printf '%s\n%s\n' "$old_version" "$floor_of_candidate" | sort -V | head -1)" = "$old_version" ] \
+  && [ "$old_version" != "$floor_of_candidate" ]; then
+  echo "skipped: $OLD_IMAGE is below this candidate's upgrade floor $floor_of_candidate"
+  exit 0
+fi
 NEW_IMAGE="${NEW_IMAGE:-atelier-cms:candidate}"
 export HASH_SALT="addr-$(openssl rand -hex 16)"
 export HTTP_PORT="${HTTP_PORT:-8094}"

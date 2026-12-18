@@ -269,3 +269,81 @@ aincient_pages.site_constraint:
           per_kind:
             type: boolean
             label: 'A kind naming one of the pair by full id keeps that one'
+
+# Bring-your-own analytics (DECISIONS 0550). Config-ignored owner data.
+aincient_pages.analytics:
+  type: config_object
+  label: 'Bring-your-own analytics'
+  mapping:
+    provider:
+      type: string
+      label: 'Provider (none | umami | plausible | matomo | google | posthog | custom)'
+    waive_consent:
+      type: boolean
+      label: 'Load without consent (cookieless providers only; the owner''s legal call)'
+    umami:
+      type: mapping
+      label: 'Umami'
+      mapping:
+        script_url:
+          type: string
+          label: 'Script URL (https)'
+        website_id:
+          type: string
+          label: 'Website ID (UUID)'
+    plausible:
+      type: mapping
+      label: 'Plausible'
+      mapping:
+        domain:
+          type: string
+          label: 'Domain'
+        script_url:
+          type: string
+          label: 'Script URL (https)'
+    matomo:
+      type: mapping
+      label: 'Matomo'
+      mapping:
+        url:
+          type: string
+          label: 'Tracker base URL (https)'
+        site_id:
+          type: string
+          label: 'Site ID'
+    google:
+      type: mapping
+      label: 'Google Analytics'
+      mapping:
+        measurement_id:
+          type: string
+          label: 'Measurement ID (G-…)'
+    posthog:
+      type: mapping
+      label: 'PostHog'
+      mapping:
+        api_key:
+          type: string
+          label: 'Project API key (phc_…)'
+        host:
+          type: string
+          label: 'PostHog address (https; default the EU cloud)'
+    custom:
+      type: mapping
+      label: 'Custom provider'
+      mapping:
+        script_url:
+          type: string
+          label: 'Script URL (https)'
+        attributes:
+          type: sequence
+          label: 'Named data-* attributes'
+          sequence:
+            type: mapping
+            mapping:
+              name:
+                type: string
+                label: 'Attribute name (data-…)'
+              value:
+                type: string
+                label: 'Plain-text value'

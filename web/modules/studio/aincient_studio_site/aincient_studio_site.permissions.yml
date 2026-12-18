@@ -5,3 +5,12 @@ administer atelier managers:
   title: 'Administer paired Managers'
   description: 'See the Atelier Manager apps paired with this site''s engine and revoke them. Nothing here can pair a Manager.'
   restrict access: true
+
+# Bring-your-own analytics (DECISIONS 0550): which provider counts this site's
+# visitors, and whether the consent gate is waived, is the owner's call (and
+# their legal exposure). No role is granted it by default; the administrator
+# role has every permission.
+administer site analytics:
+  title: 'Connect site analytics'
+  description: 'Connect the analytics provider that counts visitors to the public site, and decide whether it waits for visitor consent.'
+  restrict access: true

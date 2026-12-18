@@ -233,7 +233,12 @@ services:
   # needed, given the brand's font-delivery mode).
   aincient_pages.consent:
     class: Drupal\aincient_pages\ConsentSettings
-    arguments: ['@aincient_pages.brand', '@config.factory']
+    arguments: ['@aincient_pages.brand', '@config.factory', '@aincient_pages.analytics']
+  # Bring-your-own analytics (DECISIONS 0550): the owner's provider settings and
+  # the one consent-gated tag public pages carry.
+  aincient_pages.analytics:
+    class: Drupal\aincient_pages\AnalyticsSettings
+    arguments: ['@config.factory', '@extension.list.module']
   aincient_pages.font_pairings:
     class: Aincient\PageModel\FontPairings
   aincient_pages.preset_catalog:

@@ -82,7 +82,9 @@ final class ThreadNamer {
     }
 
     $instruction = 'Name this conversation for a sidebar: state the OUTCOME being worked toward '
-      . 'in five words or fewer, sentence case (capitalize only the first word and proper nouns). '
+      . 'in two to four words, never more than five, like "Spring menu page" or "Newsletter signup section". '
+      . 'A noun phrase, not a sentence: drop "with", "for", "a" and the details. '
+      . 'Sentence case (capitalize only the first word and proper nouns). '
       . 'No quotes, no trailing punctuation, no "Re:", never echo the request verbatim. '
       . 'Return only the name.';
     $prompt = $instruction

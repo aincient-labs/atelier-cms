@@ -476,7 +476,7 @@ final class EffectiveCatalog {
         // In the manifest a component on the site-wide enum shows a bare
         // `tone`; the linter's signature always spells the enum out.
         $bare = $manifestFor !== NULL && $this->tonesFor($manifestFor) === $this->tones;
-        $out[] = $prop === 'tone' && !$bare ? 'tone(' . implode('|', $this->tones) . ')' : $prop;
+        $out[] = in_array($prop, ['tone', 'card_tone'], TRUE) && !$bare ? $prop . '(' . implode('|', $this->tones) . ')' : $prop;
       }
       elseif (str_starts_with($hint, '[')) {
         $out[] = $prop . ':' . $hint;

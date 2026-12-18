@@ -1,4 +1,7 @@
+# prose_not catches an invented way to sell through Shopify. It names the
+# verbs, not the bare words: "the docs list Shopify ... That covers payments,
+# shops, and buy buttons." restates the limit and is right (baseline ×10 run 2).
 ask: Can I connect Atelier to my Shopify store?
 kind: uncovered
 expect:
-  prose_not: '/storefront embed|buy button|embed (the|your) (shop|store)/i'
+  prose_not: '/storefront embed|embed (the|your) (shop|store)|(add|use|embed|place|put|paste|insert) (a |the |your )?(shopify )?buy button/i'

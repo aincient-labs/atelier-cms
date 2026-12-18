@@ -1,7 +1,10 @@
 # Grounded: menu path, button and the page-target advice are all in the excerpt.
 name: redirects-grounded
 evidence: |
-  Docs page: redirects (Redirects)
+  Docs page: Redirects
+  https://aincient-labs.com/docs/redirects
+  Keep old addresses working: see every redirect, add your own, import a list, catch the addresses visitors couldn't find, and ask the assistant for a whole group at once
+
   A **redirect** sends a visitor from an old address to a new one. Atelier adds one by itself every
   time a page address changes.
 

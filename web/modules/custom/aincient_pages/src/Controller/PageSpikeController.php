@@ -6,6 +6,7 @@ namespace Drupal\aincient_pages\Controller;
 
 use Drupal\aincient_core\Asset\AssetVersion;
 use Drupal\aincient_pages\BlockStore;
+use Drupal\aincient_pages\AnalyticsSettings;
 use Drupal\aincient_pages\BrandRepository;
 use Drupal\aincient_pages\CollectionInventory;
 use Drupal\aincient_pages\CollectionResolver;
@@ -66,6 +67,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
     private readonly PageMetatags $metatags,
     private readonly ComponentCatalogInterface $catalog,
     private readonly LanguageManagerInterface $languageManager,
+    private readonly AnalyticsSettings $analytics,
   ) {}
 
   public static function create(ContainerInterface $container): self {
@@ -86,6 +88,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
       $container->get('aincient_pages.metatags'),
       $container->get('aincient_pages.catalog'),
       $container->get('language_manager'),
+      $container->get('aincient_pages.analytics'),
     );
   }
 
@@ -833,6 +836,10 @@ final class PageSpikeController implements ContainerInjectionInterface {
     if (array_key_exists('fit', $props) && !in_array($props['fit'], PageStore::FITS, TRUE)) {
       unset($props['fit']);
     }
+    // A stored card_tone outside the shared enum would trip the SDC (500).
+    if (array_key_exists('card_tone', $props) && !in_array($props['card_tone'], ComponentCatalog::TONES, TRUE)) {
+      unset($props['card_tone']);
+    }
     if ($name === 'logos' && array_key_exists('size', $props) && !in_array($props['size'], PageStore::SIZES, TRUE)) {
       unset($props['size']);
     }
@@ -1247,6 +1254,14 @@ final class PageSpikeController implements ContainerInjectionInterface {
         . "\n  <script type=\"application/json\" id=\"aincient-consent-config\">$consentJson</script>"
         . "\n  <script src=\"$consentJs\" defer></script>";
     }
+    // The owner's analytics tag (DECISIONS 0550): consent-gated unless waived.
+    // Same rule as the banner — a live-site affordance, never in a studio
+    // preview, so an editor's own previews are not counted as visits.
+    $analyticsTag = '';
+    if ($showConsent) {
+      $tag = $this->analytics->tagHtml();
+      $analyticsTag = $tag !== '' ? "\n  $tag" : '';
+    }
     // Pack stylesheets (W5): catalog-declared, pre-compiled CSS from enabled
     // component packs — linked AFTER ours, in pack order, so pack rules win
     // ties against the bundle while the brand :root override (below) still
@@ -1269,7 +1284,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">$faviconLink$brandFontLink$fontLink$emojiLink
-  <link rel="stylesheet" href="$cssUrl">$packLinks$brandStyle$consentBlock$metaBlock$titleTag
+  <link rel="stylesheet" href="$cssUrl">$packLinks$brandStyle$consentBlock$analyticsTag$metaBlock$titleTag
 </head>
 <body class="min-h-screen bg-background text-foreground antialiased font-sans">
 $content

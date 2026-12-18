@@ -144,6 +144,20 @@ function aincient_theme_preprocess_html(array &$variables): void {
       'aincient_consent_config',
     ];
   }
+  // The owner's analytics tag (DECISIONS 0550), the same one the page shell
+  // writes: consent-gated (type="text/plain", activated by consent.js) unless
+  // the owner waived the gate for a cookieless provider.
+  if (\Drupal::hasService('aincient_pages.analytics')) {
+    $analytics = \Drupal::service('aincient_pages.analytics');
+    $attributes = $analytics->scriptAttributes();
+    if ($attributes !== NULL) {
+      $variables['#attached']['html_head'][] = [
+        ['#tag' => 'script', '#attributes' => $attributes, '#value' => ''],
+        'aincient_analytics',
+      ];
+    }
+    $variables['#cache']['tags'][] = 'config:' . $analytics::CONFIG;
+  }
   $style = \Drupal::service('aincient_pages.chrome')->brandStyle();
   if ($style !== '') {
     // Scoped to `html:root` so it always beats the stylesheet's preset :root

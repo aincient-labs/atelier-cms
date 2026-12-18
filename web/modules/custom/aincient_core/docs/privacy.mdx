@@ -4,8 +4,8 @@ description: "Atelier is privacy-first by default — fonts are self-hosted or c
 ---
 
 Atelier is built for an EU-first world, so it never quietly sends your visitors' data to a
-third party. Anything that would reach an outside service — web fonts today, analytics and
-embeds later — is either served from your own site or gated behind the visitor's consent.
+third party. Anything that would reach an outside service — web fonts, your own [analytics](/analytics) service,
+and embeds later — is either served from your own site or gated behind the visitor's consent.
 
 {/* VIDEO PLACEHOLDER (hidden) — walkthrough pending; see docs/demo/video-index.md.
     When filmed, restore the embed:
@@ -39,7 +39,8 @@ strongest privacy choice; it fetches the font once when you publish.
 
 ## The consent banner
 
-When your site loads something from a third party (right now, that's Google-delivered fonts),
+When your site loads something from a third party (Google-delivered fonts, or the analytics service
+you connected),
 visitors see a privacy banner the first time they arrive.
 
 <Steps>
@@ -65,7 +66,7 @@ The banner uses **your** brand's colours and typography, so it looks like part o
 |---|---|
 | **Necessary** | Essential for the site to work. Always on. |
 | **External fonts** | Brand typefaces loaded from Google Fonts (only when you choose Google delivery). |
-| **Analytics** | Anonymous usage measurement. Reserved for a future feature. |
+| **Analytics** | The [analytics service](/analytics) you connected in Settings (only when you connect one). |
 | **Embeds** | Third-party embeds such as video or maps. Reserved for a future feature. |
 
 <Tip>

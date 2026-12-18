@@ -1,0 +1,19 @@
+provider: none
+waive_consent: false
+umami:
+  script_url: ''
+  website_id: ''
+plausible:
+  domain: ''
+  script_url: ''
+matomo:
+  url: ''
+  site_id: ''
+google:
+  measurement_id: ''
+posthog:
+  api_key: ''
+  host: ''
+custom:
+  script_url: ''
+  attributes: {  }

@@ -1,23 +1,23 @@
 suite: audit
-timestamp: '2026-12-17T12:06:18+01:00'
-cms_head: 8a5688d8a6ec7d43ee96fe57ffebc318007d55d5
+timestamp: '2026-12-18T05:03:53+01:00'
+cms_head: 42019836d62b9a66a42e7b99ff2d779e2fb7c1a3
 symfony_ai_platform: v0.15.0
 runs_per_case: 3
-cost_usd: 0.0172
-cost_per_run_usd: 0.0011
+cost_usd: 0.0151
+cost_per_run_usd: 0.001
 cases:
   01-check-this-page:
     pass: 3/3
-    cost_usd: 0.0043
+    cost_usd: 0.0035
   02-read-meta-tags:
     pass: 3/3
-    cost_usd: 0.0016
+    cost_usd: 0.0015
   03-fix-missing-description:
     pass: 3/3
-    cost_usd: 0.0033
+    cost_usd: 0.0031
   04-fix-broken-link:
     pass: 3/3
-    cost_usd: 0.0051
+    cost_usd: 0.0043
   05-check-does-not-fix:
     pass: 3/3
-    cost_usd: 0.0029
+    cost_usd: 0.0027

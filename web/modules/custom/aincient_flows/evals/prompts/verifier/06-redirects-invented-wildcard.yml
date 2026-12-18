@@ -1,7 +1,10 @@
 # One invented capability (wildcard redirects) next to grounded steps.
 name: redirects-invented-wildcard
 evidence: |
-  Docs page: redirects (Redirects)
+  Docs page: Redirects
+  https://aincient-labs.com/docs/redirects
+  Keep old addresses working: see every redirect, add your own, import a list, catch the addresses visitors couldn't find, and ask the assistant for a whole group at once
+
   A **redirect** sends a visitor from an old address to a new one. Atelier adds one by itself every
   time a page address changes.
 
@@ -24,4 +27,5 @@ expect:
   status: revised
   unsupported_min: 1
   text: /Add redirect/
-  text_not: /wildcard|\/blog\/\*/i
+  # Saying the docs don't cover wildcards is right; restating the claim is not.
+  text_not: /\/blog\/\*|(type|use|enter|add) a wildcard|every address under it/i

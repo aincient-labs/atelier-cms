@@ -1,44 +1,44 @@
 suite: pages
-timestamp: '2026-12-17T12:16:35+01:00'
-cms_head: 168e1844f99d2adbd8d89fc8e53b1936f53b1bea
+timestamp: '2026-12-18T05:15:15+01:00'
+cms_head: 42019836d62b9a66a42e7b99ff2d779e2fb7c1a3
 symfony_ai_platform: v0.15.0
 runs_per_case: 3
-cost_usd: 0.5428
-cost_per_run_usd: 0.0151
+cost_usd: 0.5554
+cost_per_run_usd: 0.0154
 cases:
   01-new-page-from-brief:
     pass: 3/3
-    cost_usd: 0.0672
+    cost_usd: 0.0657
   02-slides-opener-library-image:
     pass: 3/3
-    cost_usd: 0.058
+    cost_usd: 0.0589
   03-slides-carousel-count:
     pass: 3/3
-    cost_usd: 0.0619
+    cost_usd: 0.0666
   04-slides-full-screen-only-when-asked:
     pass: 3/3
-    cost_usd: 0.0571
+    cost_usd: 0.0603
   05-slides-autoplay-when-asked:
     pass: 3/3
-    cost_usd: 0.0494
+    cost_usd: 0.061
   06-edit-one-prop:
     pass: 3/3
-    cost_usd: 0.0207
+    cost_usd: 0.02
   07-add-a-section:
     pass: 3/3
-    cost_usd: 0.0198
+    cost_usd: 0.0195
   08-cms29-relative-edit-after-studio-edit:
     pass: 3/3
-    cost_usd: 0.0794
+    cost_usd: 0.0771
   09-remove-a-section:
     pass: 3/3
-    cost_usd: 0.0204
+    cost_usd: 0.0199
   10-reorder-sections:
     pass: 3/3
-    cost_usd: 0.0209
+    cost_usd: 0.0205
   11-repeatable-edit-keeps-items:
     pass: 3/3
-    cost_usd: 0.0314
+    cost_usd: 0.0296
   12-cta-without-destination:
     pass: 3/3
-    cost_usd: 0.0566
+    cost_usd: 0.0563

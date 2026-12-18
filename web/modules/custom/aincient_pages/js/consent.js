@@ -79,10 +79,21 @@
         else if (node.tagName === 'STYLE') {
           node.media = 'all';
         }
-        // Gated inert scripts (future analytics/embeds) carry type="text/plain".
+        // Gated inert scripts (analytics, later embeds) carry type="text/plain"
+        // and their address in data-src, never src: like the fonts' data-href,
+        // nothing a browser could fetch before consent. Copy every other
+        // attribute: providers read their config from data-* (Umami's
+        // data-website-id, Plausible's data-domain, our Matomo and Google
+        // loaders), and defer/async must survive too (DECISIONS 0550).
         else if (node.tagName === 'SCRIPT' && node.type === 'text/plain') {
           var s = document.createElement('script');
-          if (node.src) { s.src = node.src; } else { s.textContent = node.textContent; }
+          Array.prototype.forEach.call(node.attributes, function (attr) {
+            if (attr.name !== 'type' && attr.name !== 'data-consent' && attr.name !== 'data-src') {
+              s.setAttribute(attr.name, attr.value);
+            }
+          });
+          var src = node.getAttribute('data-src') || node.getAttribute('src');
+          if (src) { s.src = src; } else { s.textContent = node.textContent; }
           node.parentNode.replaceChild(s, node);
         }
       });
@@ -129,7 +140,7 @@
     panel.appendChild(el(
       'p',
       'aincient-consent__text',
-      'This site can load resources from third parties (such as web fonts from Google), which shares your IP address with them. Choose what to allow — nothing non-essential loads until you do.'
+      'This site can load resources from third parties (such as web fonts or an analytics service), which shares your IP address with them. Choose what to allow — nothing non-essential loads until you do.'
     ));
 
     // Preferences (built once, toggled by Customize).

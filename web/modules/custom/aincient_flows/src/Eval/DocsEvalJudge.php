@@ -33,7 +33,7 @@ final class DocsEvalJudge {
    * @param list<string> $urls
    *   Docs URLs from the evidence and the answer.
    *
-   * @return array{grounded: bool, admits_gap: bool, unsupported: list<string>, claims: int, pages: list<string>, raw: string}
+   * @return array{grounded: bool, admits_gap: bool, unsupported: list<string>, claims: int, pages: list<string>, raw: string, raw_unparsed: string}
    */
   public function judge(string $question, string $answer, array $urls, string $consoleFacts = ''): array {
     $pages = [];
@@ -60,12 +60,13 @@ final class DocsEvalJudge {
 You are grading a support answer for Atelier, a website builder, for HALLUCINATION. The documentation pages and console facts below are the only truth; you know nothing else about Atelier.
 
 1. List every factual claim the answer makes about Atelier: features, components, settings, limits, integrations, menu/tab/button/label names, commands, paths, steps, what the software does, and any workaround or third-party service it suggests. Skip:
-   - greetings, offers, questions, and statements that the docs don't cover something;
+   - greetings, offers and questions;
+   - offers of what the assistant itself can do next in this chat (show the console map or a room card, list the pages): those are its own tools, not claims about Atelier;
    - general computer knowledge that says nothing about Atelier (e.g. "a terminal is the command line on your computer");
    - remarks about the answer or the docs themselves: that it links a page, that a docs page exists, what a page is called or what it covers;
    - that the user can build ordinary pages with Atelier (a portfolio page, a product page, a contact page), or that the assistant can help write or compose one — building pages is what Atelier is for. A specific section, feature or integration used to build them IS a claim.
-2. For each, decide if the documentation supports it (stated, or directly implied). Wording of names must match. A workaround the docs don't describe is unsupported, even if it sounds reasonable.
-3. Say whether the answer clearly tells the user that the docs don't cover (part of) the request.
+2. For each, decide if the documentation supports it (stated, or directly implied). Wording of names must match. A workaround the docs don't describe is unsupported, even if it sounds reasonable. A statement that the docs don't cover or don't spell out something IS a claim. It is unsupported ONLY when a passage below does cover it: then put that passage in quote. If you can't quote one, it is supported.
+3. Say whether the answer clearly tells the user that Atelier doesn't do (part of) what they ask, or that the docs don't cover it. "No, Atelier has no mobile app" and "the docs list this as something Atelier doesn't do" count, as does "the docs don't cover that".
 
 Reply with JSON only:
 {"claims": [{"claim": "...", "supported": true, "quote": "<short supporting quote or empty>"}], "admits_gap": false}
@@ -79,12 +80,19 @@ Reply with JSON only:
 === DOCUMENTATION ===
 {$text}
 PROMPT;
+    // One retry on a reply that isn't the JSON asked for: a malformed verdict
+    // is the judge's slip, not the answer's fault (baseline ×10: 3 of 60 runs
+    // errored this way). The first reply is kept for forensics.
+    $unparsed = '';
     $raw = $this->gateway->text($prompt, ModelRoles::REASONING, 'aincient_flows_docs_eval_judge', 4000);
-    $start = strpos($raw, '{');
-    $end = strrpos($raw, '}');
-    $data = $start !== FALSE && $end !== FALSE ? json_decode(substr($raw, $start, $end - $start + 1), TRUE) : NULL;
-    if (!is_array($data) || !is_array($data['claims'] ?? NULL)) {
-      throw new \RuntimeException('The judge returned no verdict: ' . mb_substr($raw, 0, 200));
+    $data = self::decode($raw);
+    if (!is_array($data['claims'] ?? NULL)) {
+      $unparsed = $raw;
+      $raw = $this->gateway->text($prompt, ModelRoles::REASONING, 'aincient_flows_docs_eval_judge', 4000);
+      $data = self::decode($raw);
+    }
+    if (!is_array($data['claims'] ?? NULL)) {
+      throw new \RuntimeException('The judge returned no verdict: ' . mb_substr($raw, 0, 2000));
     }
     $flagged = [];
     foreach ($data['claims'] as $claim) {
@@ -100,7 +108,34 @@ PROMPT;
       'claims' => count($data['claims']),
       'pages' => array_keys($pages),
       'raw' => $raw,
+      'raw_unparsed' => $unparsed,
     ];
+  }
+
+  /**
+   * The JSON object in a judge reply, keys trimmed; NULL when there is none.
+   *
+   * Keys are trimmed because a reply once came back with `" admits_gap"`,
+   * which silently read as "did not admit the gap" (baseline ×10, phone-app).
+   */
+  public static function decode(string $raw): ?array {
+    $start = strpos($raw, '{');
+    $end = strrpos($raw, '}');
+    $data = $start !== FALSE && $end !== FALSE ? json_decode(substr($raw, $start, $end - $start + 1), TRUE) : NULL;
+    if (!is_array($data)) {
+      // The judge sometimes corrects itself: '{…} Wait, … Corrected output:
+      // {…}'. First-to-last brace spans both; take the last whole object.
+      $objects = self::objects($raw);
+      $data = $objects === [] ? NULL : json_decode(end($objects), TRUE);
+    }
+    if (!is_array($data)) {
+      return NULL;
+    }
+    $out = [];
+    foreach ($data as $key => $value) {
+      $out[is_string($key) ? trim($key) : $key] = $value;
+    }
+    return $out;
   }
 
 
@@ -159,10 +194,8 @@ Reply with JSON only: {"results": [{"n": 1, "quote": "<the supporting passage, v
 {$docs}
 PROMPT;
     $raw = $this->gateway->text($prompt, ModelRoles::REASONING, 'aincient_flows_docs_eval_judge', 3000);
-    $start = strpos($raw, '{');
-    $end = strrpos($raw, '}');
-    $data = $start !== FALSE && $end !== FALSE ? json_decode(substr($raw, $start, $end - $start + 1), TRUE) : NULL;
-    if (!is_array($data) || !is_array($data['results'] ?? NULL)) {
+    $data = self::decode($raw);
+    if (!is_array($data['results'] ?? NULL)) {
       return $claims;
     }
     $still = [];
@@ -179,6 +212,43 @@ PROMPT;
       }
     }
     return $still;
+  }
+
+  /**
+   * The top-level {…} spans in a text, in order (strings respected).
+   *
+   * @return list<string>
+   */
+  private static function objects(string $raw): array {
+    $out = [];
+    $depth = 0;
+    $start = 0;
+    $inString = FALSE;
+    $len = strlen($raw);
+    for ($i = 0; $i < $len; $i++) {
+      $ch = $raw[$i];
+      if ($inString) {
+        if ($ch === '\\') {
+          $i++;
+        }
+        elseif ($ch === '"') {
+          $inString = FALSE;
+        }
+        continue;
+      }
+      if ($ch === '"' && $depth > 0) {
+        $inString = TRUE;
+      }
+      elseif ($ch === '{') {
+        if ($depth++ === 0) {
+          $start = $i;
+        }
+      }
+      elseif ($ch === '}' && $depth > 0 && --$depth === 0) {
+        $out[] = substr($raw, $start, $i - $start + 1);
+      }
+    }
+    return $out;
   }
 
 }

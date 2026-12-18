@@ -9,8 +9,8 @@ use Drupal\Core\Config\ConfigFactoryInterface;
 /**
  * The GDPR consent model for a site's PUBLIC pages.
  *
- * AIncient is an EU-first product, so third-party requests (web fonts now;
- * analytics/embeds later) are consent-GATED by default rather than fired on page
+ * AIncient is an EU-first product, so third-party requests (web fonts and the
+ * owner's own analytics provider now; embeds later) are consent-GATED by default rather than fired on page
  * load. This service computes the consent categories + whether the banner is
  * even needed, and hands the front-end ({@see js/consent.js}) a JSON descriptor.
  *
@@ -33,6 +33,7 @@ final class ConsentSettings {
   public function __construct(
     private readonly BrandRepository $brand,
     private readonly ConfigFactoryInterface $configFactory,
+    private readonly AnalyticsSettings $analytics,
   ) {}
 
   /**
@@ -63,6 +64,12 @@ final class ConsentSettings {
     // self-host (or system fonts) nothing leaves the origin for typography.
     $fontsActive = ($this->brand->webFont()['mode'] ?? 'none') === BrandRepository::DELIVERY_GOOGLE;
 
+    // Analytics is live when the owner connected a provider and did not waive
+    // the gate for it (DECISIONS 0550). A waived provider loads as a plain
+    // script and so asks for nothing here.
+    $analyticsProvider = $this->analytics->providerLabel();
+    $analyticsActive = $this->analytics->needsConsent();
+
     return [
       [
         'id' => 'necessary',
@@ -82,8 +89,10 @@ final class ConsentSettings {
         'id' => 'analytics',
         'label' => 'Analytics',
         'required' => FALSE,
-        'active' => FALSE,
-        'desc' => 'Anonymous usage measurement. Not in use on this site yet.',
+        'active' => $analyticsActive,
+        'desc' => $analyticsActive
+          ? sprintf('Counts visits with %s, the analytics service this site uses. Your IP address is shared with it while enabled.', $analyticsProvider)
+          : 'Anonymous usage measurement. Not in use on this site yet.',
       ],
       [
         'id' => 'embeds',

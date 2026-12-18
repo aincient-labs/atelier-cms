@@ -1,11 +1,11 @@
 ---
 title: "Settings"
-description: "The site email address, how brand fonts load, Freeze & Live snapshots, and removing example content"
+description: "The site email address, how brand fonts load, analytics, Freeze & Live snapshots, and removing example content"
 ---
 
 **Settings** holds the few site-wide switches that aren't about how the site looks: the address
-system mail comes from, how your brand fonts reach visitors, snapshots of the published site,
-and the example content a fresh site starts with. Open it from the **Site** menu in the
+system mail comes from, how your brand fonts reach visitors, the analytics service that counts
+visits, snapshots of the published site, and the example content a fresh site starts with. Open it from the **Site** menu in the
 console's top bar.
 
 {/* VIDEO PLACEHOLDER (hidden) — walkthrough pending; see docs/demo/video-index.md.
@@ -32,6 +32,13 @@ Choose how your brand fonts reach your public pages:
 
 More in [Privacy & consent](/privacy).
 
+## Analytics
+
+Connect the analytics service you already use (Umami, Plausible, Matomo, Google Analytics,
+PostHog or another one) so it
+counts visits to your public pages. It loads only after visitors consent. Only the site owner sees
+this section, and it has its own **Save analytics** button. See [Analytics](/analytics).
+
 ## Snapshots
 
 Freeze the published site so visitors see a fixed version while you keep editing, and switch
@@ -46,7 +53,7 @@ A new site can start with example pages and blocks. While any are left, Settings
 
 <Note>
   Changes to the site email and font delivery are a **draft** until you press **Publish**.
-  Snapshots act right away: freezing or switching versions does not wait for Publish.
+  Analytics saves with its own button, and snapshots act right away: neither waits for Publish.
 </Note>
 
 ## Not here

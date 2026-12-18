@@ -48,11 +48,18 @@ class Exporter {
 
     $this->prepareOutputDirectory($out);
 
+    // A base URL with a path (a GitHub Pages project site, atelier-cms#56)
+    // can't be rendered at that path: render against its origin and prefix
+    // what is written instead. $render is what every request and URL
+    // comparison below uses; $basePath rewrites the written output.
+    $basePath = BasePath::fromBaseUrl($options->baseUrl);
+    $render = $basePath->hasPrefix() ? $basePath->origin : $options->baseUrl;
+
     $notify('Rendering pages …');
     $exported_assets = [];
     $redirects = [];
     foreach ($this->pathInventory->collect() as $path) {
-      $outcome = $this->renderer->renderPath($path, $options->baseUrl);
+      $outcome = $this->renderer->renderPath($path, $render);
       if ($outcome->error !== NULL) {
         $result->failures[$path] = $outcome->error;
         continue;
@@ -66,21 +73,28 @@ class Exporter {
         continue;
       }
       $destination = PathUtil::destination($path);
-      $this->write($out . '/' . $destination, $outcome->content);
+      $this->write($out . '/' . $destination, $outcome->isHtml() ? $basePath->html($outcome->content) : $outcome->content);
       $result->pages[$path] = $destination;
       if ($outcome->isHtml()) {
+        // Assets are found in the page as rendered (site-root addresses).
         foreach (AssetExtractor::fromHtml($outcome->content) as $url) {
-          if (($asset = $this->toLocalPath($url, $options->baseUrl)) !== NULL) {
-            $this->exportAsset($asset, $options, $out, $exported_assets, $result);
+          if (($asset = $this->toLocalPath($url, $render)) !== NULL) {
+            $this->exportAsset($asset, $options, $out, $exported_assets, $result, $basePath, $render);
           }
         }
       }
     }
 
+    // No page at all is never a successful export: the base URL can't be
+    // served (atelier-cms#56 reported "[OK] 0 pages") or nothing is published.
+    if ($result->pages === []) {
+      $result->failures['/'] = sprintf('No page could be exported from %s: every page returned %s. Check the base URL; a site in a sub-folder is exported with the full address, e.g. https://you.github.io/your-repo.', $options->baseUrl, $result->skipped ? 'an error (' . implode(', ', array_unique($result->skipped)) . ')' : 'nothing');
+    }
+
     $notify('Writing 404, robots.txt, redirects, sitemap …');
-    $this->exportNotFoundPage($options, $out, $exported_assets, $result);
+    $this->exportNotFoundPage($options, $out, $exported_assets, $result, $basePath, $render);
     $this->copyRobotsTxt($out);
-    $this->writeRedirects($out, $redirects, $result->pages, $options);
+    $this->writeRedirects($out, $redirects, $result->pages, $options, $basePath, $render);
     $this->writeSitemap($out, $options->baseUrl, array_keys($result->pages));
 
     if ($options->runLinkCheck) {
@@ -118,7 +132,7 @@ class Exporter {
    * @param array<string, bool> $exported
    *   Seen-set of asset paths, shared across the run.
    */
-  private function exportAsset(string $path, ExportOptions $options, string $out, array &$exported, ExportResult $result): void {
+  private function exportAsset(string $path, ExportOptions $options, string $out, array &$exported, ExportResult $result, BasePath $basePath, string $render): void {
     // The query string matters for rendering (lazy CSS/JS aggregates are
     // generated from their query args) but not for identity or destination.
     $bare = urldecode(preg_replace(['/\?.*/', '/#.*/'], '', $path));
@@ -140,7 +154,7 @@ class Exporter {
       }
     }
     else {
-      $outcome = $this->renderer->renderPath($path, $options->baseUrl);
+      $outcome = $this->renderer->renderPath($path, $render);
       if ($outcome->status !== 200) {
         // Referenced by a page but not servable: a derivative that failed to
         // build, an aggregate that vanished. The link checker only walks
@@ -167,13 +181,16 @@ class Exporter {
     // CSS pulls in fonts/images/@imports of its own; resolve relative refs
     // against the stylesheet location and recurse (seen-set bounds it).
     if ($css_content !== NULL) {
+      if ($basePath->hasPrefix()) {
+        $this->write($destination, $basePath->css($css_content));
+      }
       foreach (AssetExtractor::fromCss($css_content) as $url) {
-        $nested = $this->toLocalPath($url, $options->baseUrl);
+        $nested = $this->toLocalPath($url, $render);
         if ($nested === NULL && !preg_match('#^[a-z][a-z0-9+.-]*:#i', $url) && !str_starts_with($url, '//')) {
           $nested = PathUtil::normalize(dirname($bare) . '/' . preg_replace(['/\?.*/', '/#.*/'], '', $url));
         }
         if ($nested !== NULL) {
-          $this->exportAsset($nested, $options, $out, $exported, $result);
+          $this->exportAsset($nested, $options, $out, $exported, $result, $basePath, $render);
         }
       }
     }
@@ -182,13 +199,13 @@ class Exporter {
   /**
    * Renders a guaranteed-missing path and saves the themed 404 page.
    */
-  private function exportNotFoundPage(ExportOptions $options, string $out, array &$exported, ExportResult $result): void {
-    $outcome = $this->renderer->renderPath('/aincient-export/404-probe', $options->baseUrl);
+  private function exportNotFoundPage(ExportOptions $options, string $out, array &$exported, ExportResult $result, BasePath $basePath, string $render): void {
+    $outcome = $this->renderer->renderPath('/aincient-export/404-probe', $render);
     if ($outcome->status === 404 && $outcome->content !== NULL) {
-      $this->write($out . '/404.html', $outcome->content);
+      $this->write($out . '/404.html', $basePath->html($outcome->content));
       foreach (AssetExtractor::fromHtml($outcome->content) as $url) {
-        if (($asset = $this->toLocalPath($url, $options->baseUrl)) !== NULL) {
-          $this->exportAsset($asset, $options, $out, $exported, $result);
+        if (($asset = $this->toLocalPath($url, $render)) !== NULL) {
+          $this->exportAsset($asset, $options, $out, $exported, $result, $basePath, $render);
         }
       }
     }
@@ -207,7 +224,7 @@ class Exporter {
    * A redirect entity's source carries no language prefix; its language does.
    * The old address a visitor has is the prefixed one, so it is added here.
    */
-  private function writeRedirects(string $out, array $renderRedirects, array $pages, ExportOptions $options): void {
+  private function writeRedirects(string $out, array $renderRedirects, array $pages, ExportOptions $options, BasePath $basePath, string $render): void {
     $entries = [];
     if ($this->moduleHandler->moduleExists('redirect')) {
       $prefixes = (array) (\Drupal::config('language.negotiation')->get('url.prefixes') ?? []);
@@ -226,15 +243,17 @@ class Exporter {
         }
         $entries[] = [
           'source' => $prefix . '/' . ltrim($redirect->getSourcePathWithQuery(), '/'),
-          'target' => $this->localTarget($target, $options->baseUrl),
+          'target' => $basePath->path($this->localTarget($target, $render)),
           'status' => (int) $redirect->getStatusCode(),
         ];
       }
     }
     foreach ($renderRedirects as $path => $redirect) {
-      $entries[] = ['source' => $path, 'target' => $this->localTarget((string) $redirect['target'], $options->baseUrl), 'status' => (int) $redirect['status']];
+      $entries[] = ['source' => $path, 'target' => $basePath->path($this->localTarget((string) $redirect['target'], $render)), 'status' => (int) $redirect['status']];
     }
-    RedirectFiles::write($entries, $pages, $options->baseUrl, $options->snapshot, function (string $file, string $content) use ($out): void {
+    // Targets now carry any sub-path prefix; refresh pages build their
+    // absolute canonical from the origin so it isn't prefixed twice.
+    RedirectFiles::write($entries, $pages, $render, $options->snapshot, function (string $file, string $content) use ($out): void {
       $this->write($out . '/' . $file, $content);
     });
   }

@@ -7,6 +7,28 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.44.0] — 2026-12-18
+
+**Your own analytics, card colours, and GitHub Pages in a subfolder.**
+- Connect your own analytics in **Settings → Analytics**: Umami, Plausible, Matomo, Google
+  Analytics, PostHog or another service. Nothing loads, and no request reaches the service,
+  until the visitor accepts analytics in the cookie banner.
+- Pricing, features, testimonials and team sections have a **Card tone**: give the cards their
+  own colour, for example inverted cards on a brand-coloured section. **Automatic** keeps the
+  look you have now.
+- Choose 1, 2, 3 or 4 **Columns** for a pricing section.
+- **Duplicate section** in a section's menu copies it, with everything in it, right below.
+- A static export for an address with a path, such as a GitHub Pages project site
+  (`https://you.github.io/mysite`), now works there: every link, image and stylesheet starts
+  with `/mysite/`. An export that produces no pages now fails with a reason instead of
+  finishing empty.
+- The assistants are more dependable: clearer conversation names, and the docs check keeps
+  useful links when it rewrites an answer.
+
+### Changed
+- Updating from a version older than 0.43.0 takes the site through 0.43.0 first. The Atelier
+  app does this for you; a site updated by hand is refused, untouched, with the steps to take.
+
 ## [0.43.0] — 2026-12-17
 
 **Calmer motion, links that lead somewhere, and site search removed.**

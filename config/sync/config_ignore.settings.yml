@@ -7,6 +7,7 @@ ignored_config_entities:
   - aincient_core.model_roles
   - aincient_core.pricing
   - aincient_mail.settings
+  - aincient_pages.analytics
   - aincient_pages.brand
   - aincient_pages.chrome
   - aincient_pages.identity

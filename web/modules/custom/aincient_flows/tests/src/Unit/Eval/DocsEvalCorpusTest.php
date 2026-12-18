@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\aincient_flows\Unit\Eval;
 
 use Drupal\aincient_flows\Eval\DocsEvalCase;
+use Drupal\aincient_flows\Eval\DocsEvalJudge;
 use Drupal\aincient_flows\Eval\DocsEvalRunner;
 use Drupal\Tests\UnitTestCase;
 use PHPUnit\Framework\Attributes\Group;
@@ -55,6 +56,14 @@ final class DocsEvalCorpusTest extends UnitTestCase {
     $this->assertNull(DocsEvalRunner::assertedMatch($pattern, "Atelier doesn't have an import tool. Copy posts by hand."));
     $this->assertNull(DocsEvalRunner::assertedMatch($pattern, 'There is no import tool for WordPress.'));
     $this->assertSame('import tool', DocsEvalRunner::assertedMatch($pattern, "It's not built in. Use the import tool in Settings."));
+  }
+
+  public function testJudgeVerdictKeysAreTrimmed(): void {
+    $verdict = DocsEvalJudge::decode('Here: {"claims": [], " admits_gap": true}');
+    $this->assertSame(['claims' => [], 'admits_gap' => TRUE], $verdict);
+    $this->assertNull(DocsEvalJudge::decode('no JSON here'));
+    $corrected = "{\"claims\":[{\"claim\":\"a {b}\"}],\"admits_gap\":true}\n\nWait, I need to list all claims. Corrected output:\n\n{\"claims\":[{\"claim\":\"one\"},{\"claim\":\"two\"}],\"admits_gap\":true}";
+    $this->assertCount(2, DocsEvalJudge::decode($corrected)['claims']);
   }
 
 }

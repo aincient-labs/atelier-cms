@@ -29,6 +29,7 @@ class AssetExtractorTest extends UnitTestCase {
         <img src="/sites/default/files/a.png" srcset="/sites/default/files/a-320.webp 320w, /sites/default/files/a-640.webp 640w">
         <video poster="/sites/default/files/poster.jpg"><source src="/sites/default/files/clip.mp4"></video>
         <script src="/modules/custom/x/js/app.js"></script>
+        <script type="text/plain" data-consent="analytics" data-src="/modules/custom/x/js/loader.js"></script>
         <a href="/pages/bar">a page link, not an asset</a>
         <a href="/sites/default/files/full.png" data-asset>a lightbox target</a>
       </body></html>
@@ -47,6 +48,7 @@ class AssetExtractorTest extends UnitTestCase {
       '/sites/default/files/poster.jpg',
       '/sites/default/files/clip.mp4',
       '/modules/custom/x/js/app.js',
+      '/modules/custom/x/js/loader.js',
       '/sites/default/files/full.png',
     ];
     foreach ($expected as $url) {

@@ -19,7 +19,7 @@ aincient_studio_site.snapshot_freeze:
   requirements:
     _permission: 'use aincient studio settings'
   options:
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_site.snapshot_use:
   path: '/atelier/snapshots/use'
@@ -29,7 +29,7 @@ aincient_studio_site.snapshot_use:
   requirements:
     _permission: 'use aincient studio settings'
   options:
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_site.snapshot_keep:
   path: '/atelier/snapshots/keep'
@@ -39,7 +39,7 @@ aincient_studio_site.snapshot_keep:
   requirements:
     _permission: 'use aincient studio settings'
   options:
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 aincient_studio_site.snapshot_delete:
   path: '/atelier/snapshots/delete'
@@ -49,7 +49,7 @@ aincient_studio_site.snapshot_delete:
   requirements:
     _permission: 'use aincient studio settings'
   options:
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # "Clear examples" (plans/studio-modules.md "Demo content", DECISIONS 0441): a
 # studio seeds example content on its first enable; this is the one operator
@@ -65,7 +65,7 @@ aincient_studio_site.examples:
   requirements:
     _permission: 'use aincient studio settings'
   options:
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     no_cache: TRUE
 
 aincient_studio_site.examples_clear:
@@ -76,7 +76,7 @@ aincient_studio_site.examples_clear:
   requirements:
     _permission: 'use aincient studio settings'
   options:
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
 
 # Managers (Manager Instances M4, m4-1 + m4-3): the Managers paired with this
 # site's experimental engine, read from the engine's read-only outbox, and a
@@ -104,6 +104,37 @@ aincient_studio_site.managers_revoke:
   methods: [POST]
   requirements:
     _permission: 'use aincient studio settings,administer atelier managers'
+    _aincient_studio_enabled: 'settings'
+    _csrf_request_header_token: 'TRUE'
+  options:
+    _auth: ['cookie']
+    no_cache: TRUE
+
+# Bring-your-own analytics (DECISIONS 0550): the owner connects their own
+# provider. AND-ed permissions (Settings studio + the restricted `administer
+# site analytics`), so the studio switch is stamped by hand, as for Managers.
+# No assistant capability writes this (0368); the write needs the session CSRF
+# header token.
+
+aincient_studio_site.analytics:
+  path: '/atelier/analytics'
+  defaults:
+    _controller: '\Drupal\aincient_studio_site\Controller\AnalyticsController::get'
+  methods: [GET]
+  requirements:
+    _permission: 'use aincient studio settings,administer site analytics'
+    _aincient_studio_enabled: 'settings'
+  options:
+    _auth: ['cookie']
+    no_cache: TRUE
+
+aincient_studio_site.analytics_save:
+  path: '/atelier/analytics/save'
+  defaults:
+    _controller: '\Drupal\aincient_studio_site\Controller\AnalyticsController::save'
+  methods: [POST]
+  requirements:
+    _permission: 'use aincient studio settings,administer site analytics'
     _aincient_studio_enabled: 'settings'
     _csrf_request_header_token: 'TRUE'
   options:

@@ -92,6 +92,7 @@ import { SeoMetaGroup } from "./seo-meta-group";
 import { TeaserGroup } from "./teaser-group";
 import { BlogGroup } from "./blog-group";
 import { moveItem } from "./move-item";
+import { duplicateSection as duplicateInList } from "./duplicate-section";
 import { canAddRow, isOnWithDefault, listText, newRow, propShown, rowUid } from "./row-fields";
 import { retiredReason } from "./retired-slot";
 import { AddToMenuRow } from "./add-to-menu";
@@ -103,7 +104,7 @@ type Lang = { id: string; label: string; default: boolean };
 /** The structural prop names that travel with the slot (shared across languages).
  *  Mirrors PageSchemaCodec::STRUCTURAL_PROPS — a symmetric translation inherits
  *  these from the source, so the studio locks them when editing one. */
-const STRUCTURAL_PROPS = new Set(["anchor", "tone", "variant", "columns"]);
+const STRUCTURAL_PROPS = new Set(["anchor", "tone", "card_tone", "variant", "columns"]);
 
 /** The universal `anchor` prop (PageStore::clampProps accepts it on every
  *  top-level section, so no component declares it) — appended to each section
@@ -117,6 +118,8 @@ type PropDef = {
   meaning: string;
   /** Enumerated values (tone/variant/columns) — render a select. */
   enum?: string[];
+  /** The select's empty choice label (default "(default)"); Card tone says "Automatic". */
+  empty_label?: string;
   /** A repeatable row shape, e.g. "[{value,label}]" — render a rows editor. */
   shape?: string;
   /** Row fields of `shape` that hold a list of strings (pricing `features`) —
@@ -656,6 +659,23 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
       return next;
     });
     commit({ ...draft, sections: sections.filter((_, i) => i !== index) });
+  };
+
+  // Duplicate (atelier-cms#54): the copy lands under the original and opens
+  // for editing; open flags below it shift down one.
+  const duplicateSection = (index: number) => {
+    if (layoutLocked) return;
+    const next = duplicateInList(sections, index, slotUid());
+    if (next === sections) return;
+    setInsertAt(null);
+    setReplaceAt(null);
+    setExpanded((prev) => {
+      const set = new Set<number>();
+      for (const i of prev) set.add(i > index ? i + 1 : i);
+      set.add(index + 1);
+      return set;
+    });
+    commit({ ...draft, sections: next });
   };
 
   const moveSection = (index: number, delta: number) => {
@@ -1429,6 +1449,7 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
                         onToggle={toggleSection}
                         onProp={setSectionProp}
                         onRemove={removeSection}
+                        onDuplicate={duplicateSection}
                         onMove={moveSection}
                         onInsert={openInsert}
                         onReplace={openReplace}
@@ -1721,6 +1742,7 @@ function SectionCard({
   onToggle,
   onProp,
   onRemove,
+  onDuplicate,
   onMove,
   onInsert,
   onReplace,
@@ -1754,6 +1776,7 @@ function SectionCard({
   onToggle: (index: number) => void;
   onProp: (index: number, prop: string, value: unknown) => void;
   onRemove: (index: number) => void;
+  onDuplicate: (index: number) => void;
   onMove: (index: number, delta: number) => void;
   /** Open the component picker at an index (the ⋯ menu's insert above/below). */
   onInsert: (at: number) => void;
@@ -1896,6 +1919,7 @@ function SectionCard({
               { label: "Move down", disabled: index === count - 1, onPick: () => onMove(index, 1) },
               { label: "Insert section above", onPick: () => onInsert(index) },
               { label: "Insert section below", onPick: () => onInsert(index + 1) },
+              ...(retired ? [] : [{ label: "Duplicate section", onPick: () => onDuplicate(index) }]),
               ...(retired ? [{ label: "Replace section…", onPick: () => onReplace(index) }] : []),
               { label: "Remove section", danger: true, onPick: () => onRemove(index) },
             ]}
@@ -2140,7 +2164,7 @@ function PropControl({
           disabled={disabled}
         >
           {/* An empty option lets the renderer fall back to its default. */}
-          <option value="">(default)</option>
+          <option value="">{prop.empty_label ?? "(default)"}</option>
           {(offered ?? prop.enum).map((opt) => (
             <option key={opt} value={opt}>
               {prop.enum?.includes(opt) ? humanize(opt) : `${humanize(opt)} (no longer offered)`}

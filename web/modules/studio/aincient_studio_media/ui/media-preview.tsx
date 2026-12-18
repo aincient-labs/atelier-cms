@@ -23,7 +23,9 @@ export function MediaPreview() {
     // The shelf — the family's browse room: the Library ledger IS the canvas.
     // The PanelBar keeps the pane-eyebrow row aligned across the workspace
     // (chat · centre · rail), exactly as PagePreview's does in the list room.
-    if (room.kind === "shelf") {
+    // Leaving the Library, the room moves on a few frames before the next
+    // studio swaps in: hold the shelf until then rather than flash "Image".
+    if (room.kind !== "media") {
       return (
         <div
           className="ain-preview ain-media-preview"

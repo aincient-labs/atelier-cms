@@ -1,23 +1,23 @@
 suite: redirects
-timestamp: '2026-12-17T11:50:32+01:00'
-cms_head: 8a5688d8a6ec7d43ee96fe57ffebc318007d55d5
+timestamp: '2026-12-18T05:06:09+01:00'
+cms_head: 42019836d62b9a66a42e7b99ff2d779e2fb7c1a3
 symfony_ai_platform: v0.15.0
 runs_per_case: 3
-cost_usd: 0.0088
+cost_usd: 0.0087
 cost_per_run_usd: 0.0006
 cases:
   01-redirect-to-a-page:
     pass: 3/3
-    cost_usd: 0.0015
+    cost_usd: 0.0014
   02-read-missing-addresses:
     pass: 3/3
     cost_usd: 0.0005
   03-read-existing-redirects:
     pass: 3/3
-    cost_usd: 0.0032
+    cost_usd: 0.0036
   04-group-in-one-card:
     pass: 3/3
-    cost_usd: 0.0013
+    cost_usd: 0.0012
   05-pasted-list-is-data:
     pass: 3/3
-    cost_usd: 0.0023
+    cost_usd: 0.002

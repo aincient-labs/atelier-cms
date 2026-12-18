@@ -258,8 +258,10 @@ export function PagePreview({ lenses, lens, onLensChange, pins, onPin, focus }: 
     let timer: number | undefined;
     const schedule = () => {
       // Flag immediately (before the debounce) so the affordance tracks intent,
-      // then coalesce the actual render.
-      setUpdating(true);
+      // then coalesce the actual render. Only a draft with content renders: an
+      // emptied draft (entering the room, closing the page) clears to the
+      // browser without a request, so it never reads as "Updating preview…".
+      setUpdating(hasContent(getPageDraft()));
       window.clearTimeout(timer);
       timer = window.setTimeout(() => render.current(), DEBOUNCE_MS);
     };

@@ -1,0 +1,58 @@
+---
+title: "Analytics"
+description: "Count visits with the analytics service you already use: Umami, Plausible, Matomo, Google Analytics, PostHog or another one, loaded only after visitors consent"
+---
+
+Atelier doesn't count visitors itself. Instead, you connect the analytics service you already
+use, and Atelier adds its tracking script to your public pages. Visitors' consent comes first: the
+script loads only after a visitor accepts **Analytics** in the consent banner.
+
+You connect it in **Settings**, in the **Analytics** section. Only the site owner (the
+administrator) sees that section. The assistant can't change it.
+
+## Supported services
+
+| Service | What you enter | Where to find it |
+|---|---|---|
+| **Umami** | The script URL and the website ID | [Umami: Collect data](https://umami.is/docs/collect-data) |
+| **Plausible** | Your site's domain as you added it in Plausible. The script URL only if you host Plausible yourself | [Plausible: Add the tracking script](https://plausible.io/docs/plausible-script) |
+| **Matomo** | Your Matomo address and the site ID | [Matomo: Find the site ID](https://matomo.org/faq/general/faq_19212/) |
+| **Google Analytics** | The Measurement ID, which starts with `G-` | [Google: Measurement ID](https://support.google.com/analytics/answer/12270356) |
+| **PostHog** | The project API key (starts with `phc_`). The PostHog address only for the US cloud (`https://us.i.posthog.com`) or a self-hosted PostHog | [PostHog: Install on the web](https://posthog.com/docs/libraries/js) |
+| **Custom** | One `https://` script URL and up to 8 `data-…` attributes from its tracking code | Your service's docs |
+
+Copy the values from your service's tracking code; don't paste the code itself. Atelier checks every
+field, accepts only `https://` addresses and plain-text values, and never takes HTML or JavaScript.
+That keeps the one script on your pages the one you meant.
+
+For Matomo, Google Analytics and PostHog, Atelier loads the service's tracker with a small loader of
+its own, so there is no inline code on your pages. Google Analytics and PostHog can't be added
+through Custom: their tracking code needs inline code, which Custom doesn't accept. Use their own
+options.
+
+## Consent
+
+Connecting a service turns on the **Analytics** category in the consent banner. A visitor who
+chooses **Only necessary** is never tracked; one who accepts is tracked from that page on. See
+[Privacy & consent](/privacy).
+
+<Warning>
+**Load without asking for consent** is offered for Umami, Plausible and Custom, which can work
+without cookies. Turn it on only if you are sure your visitors don't need to be asked: that is your
+legal call, not Atelier's. Even cookieless tracking sends each visitor's IP address to the service.
+Matomo sets cookies unless you configure it otherwise, Google Analytics sets cookies and sends each
+visit to Google, and PostHog sets cookies by default, so all three always wait for consent.
+</Warning>
+
+## Frozen sites and exports
+
+If visitors are served a [frozen snapshot](/freeze-and-live), they keep seeing the snapshot
+you froze, without a change you make afterwards. Freeze a new snapshot after you connect or change
+analytics. A [static export](/static-export) carries the same consent-gated script.
+
+Studio previews in the console never load the script, so your own editing is not counted.
+
+## Turn it off
+
+Choose **None** and save. The script and the Analytics category disappear from your pages (freeze
+again if you serve a snapshot).

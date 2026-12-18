@@ -51,7 +51,6 @@ servers:
         description: The injected `window.aincientChat.apiBase` (config `aincient_chat.settings:api_base`).
 security:
   - drupalSession: []
-  - basicAuth: []
 tags:
   - name: shell
     description: Console shell and session helpers (site root, not apiBase).
@@ -124,7 +123,7 @@ paths:
     post:
       tags: [shell]
       operationId: saveAccount
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Update the signed-in user's account (aincient_chat.account_save).
       description: Used by the chat's name invite (`{name}` only) and the account pane.
       requestBody:
@@ -151,7 +150,7 @@ paths:
     post:
       tags: [chat]
       operationId: chatTurn
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Run one chat turn and stream its events (aincient_chat.chat).
       requestBody:
         required: true
@@ -172,7 +171,7 @@ paths:
     post:
       tags: [chat]
       operationId: resolveInterrupt
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Answer a paused human-in-the-loop turn and stream the continuation.
       requestBody:
         required: true
@@ -208,7 +207,7 @@ paths:
     delete:
       tags: [chat]
       operationId: deleteThread
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Delete a thread and its turns.
       responses:
         '200':
@@ -253,7 +252,7 @@ paths:
     post:
       tags: [chat]
       operationId: archiveThread
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Archive or unarchive a thread.
       requestBody:
         content:
@@ -282,7 +281,7 @@ paths:
     post:
       tags: [chat]
       operationId: sealThread
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Seal (wrap up) or reopen a thread; legacy wire name "lock".
       requestBody:
         content:
@@ -314,7 +313,7 @@ paths:
     post:
       tags: [chat]
       operationId: clearThread
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Seal a thread for a fresh start on the same resource.
       responses:
         '200':
@@ -337,7 +336,7 @@ paths:
     post:
       tags: [chat]
       operationId: resetThreadMemory
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Clear the agent's conversation memory, keeping the transcript.
       responses:
         '200':
@@ -358,7 +357,7 @@ paths:
     post:
       tags: [chat]
       operationId: attachContext
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Ingest one composer attachment (image or text document) into the context store.
       description: The thread need not exist yet. The returned `ref` goes into the next turn's `context_refs`.
       requestBody:
@@ -453,7 +452,7 @@ paths:
     post:
       tags: [pages]
       operationId: applyPageOps
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Apply agent ops to a draft schema (stateless; nothing stored).
       requestBody:
         required: true
@@ -473,7 +472,7 @@ paths:
     post:
       tags: [pages]
       operationId: previewPage
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Render a draft schema to chrome-less HTML (stateless).
       requestBody:
         required: true
@@ -492,7 +491,7 @@ paths:
     post:
       tags: [pages]
       operationId: savePageDraft
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Save the working schema as a forward draft (create when no node_id).
       requestBody:
         required: true
@@ -510,7 +509,7 @@ paths:
     post:
       tags: [pages]
       operationId: publishPage
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Write the latest schema (if sent) and publish it.
       requestBody:
         required: true
@@ -528,7 +527,7 @@ paths:
     post:
       tags: [pages]
       operationId: pageSubmitReview
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Transition submit_for_review (needs update access).
       requestBody: {$ref: '#/components/requestBodies/Transition'}
       responses: &pageTransitionResponses
@@ -542,7 +541,7 @@ paths:
     post:
       tags: [pages]
       operationId: pageApprove
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Transition approve (reviewer; no update access needed).
       requestBody: {$ref: '#/components/requestBodies/Transition'}
       responses: *pageTransitionResponses
@@ -550,7 +549,7 @@ paths:
     post:
       tags: [pages]
       operationId: pageReject
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Transition reject.
       requestBody: {$ref: '#/components/requestBodies/Transition'}
       responses: *pageTransitionResponses
@@ -558,7 +557,7 @@ paths:
     post:
       tags: [pages]
       operationId: pageArchive
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Transition archive.
       requestBody: {$ref: '#/components/requestBodies/Transition'}
       responses: *pageTransitionResponses
@@ -566,7 +565,7 @@ paths:
     post:
       tags: [pages]
       operationId: pageRestore
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Transition restore.
       requestBody: {$ref: '#/components/requestBodies/Transition'}
       responses: *pageTransitionResponses
@@ -574,7 +573,7 @@ paths:
     post:
       tags: [pages]
       operationId: pageTransition
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Run any held transition of the page's workflow by id.
       requestBody: {$ref: '#/components/requestBodies/NamedTransition'}
       responses: *pageTransitionResponses
@@ -584,7 +583,7 @@ paths:
     post:
       tags: [pages]
       operationId: divergeTranslation
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Give a translation its own layout (copy-on-write).
       description: Permission `diverge aincient page layout` (plus Content studio enabled).
       requestBody: {$ref: '#/components/requestBodies/LayoutMode'}
@@ -605,7 +604,7 @@ paths:
     post:
       tags: [pages]
       operationId: convergeTranslation
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Re-inherit the source layout for a translation.
       requestBody: {$ref: '#/components/requestBodies/LayoutMode'}
       responses: *modeResponses
@@ -631,7 +630,7 @@ paths:
     post:
       tags: [pages]
       operationId: saveBlockDraft
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Save a block fragment as a draft (create when no node_id). Not lock-fenced.
       requestBody:
         required: true
@@ -649,7 +648,7 @@ paths:
     post:
       tags: [pages]
       operationId: publishBlock
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Write the latest fragment (if sent) and publish the block.
       requestBody:
         required: true
@@ -661,7 +660,7 @@ paths:
     post:
       tags: [pages]
       operationId: blockSubmitReview
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Block transition submit_for_review.
       requestBody: {$ref: '#/components/requestBodies/Transition'}
       responses: *blockWriteResponses
@@ -669,7 +668,7 @@ paths:
     post:
       tags: [pages]
       operationId: blockApprove
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Block transition approve.
       requestBody: {$ref: '#/components/requestBodies/Transition'}
       responses: *blockWriteResponses
@@ -677,7 +676,7 @@ paths:
     post:
       tags: [pages]
       operationId: blockReject
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Block transition reject.
       requestBody: {$ref: '#/components/requestBodies/Transition'}
       responses: *blockWriteResponses
@@ -685,7 +684,7 @@ paths:
     post:
       tags: [pages]
       operationId: blockArchive
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Block transition archive.
       requestBody: {$ref: '#/components/requestBodies/Transition'}
       responses: *blockWriteResponses
@@ -693,7 +692,7 @@ paths:
     post:
       tags: [pages]
       operationId: blockRestore
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Block transition restore.
       requestBody: {$ref: '#/components/requestBodies/Transition'}
       responses: *blockWriteResponses
@@ -701,7 +700,7 @@ paths:
     post:
       tags: [pages]
       operationId: blockTransition
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Run any held transition of the block's workflow by id.
       requestBody: {$ref: '#/components/requestBodies/NamedTransition'}
       responses: *blockWriteResponses
@@ -709,7 +708,7 @@ paths:
     post:
       tags: [pages]
       operationId: acquirePageLock
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Take (or report) the single-writer editor lock for a page translation.
       description: Permission `use aincient studio content` OR `use aincient studio checks`.
       requestBody:
@@ -731,7 +730,7 @@ paths:
     post:
       tags: [pages]
       operationId: releasePageLock
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Release the editor lock (a non-matching token no-ops unless force).
       requestBody:
         required: true
@@ -808,7 +807,7 @@ paths:
     post:
       tags: [media]
       operationId: uploadMedia
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Create an image-media item from an upload.
       requestBody:
         required: true
@@ -876,7 +875,7 @@ paths:
     post:
       tags: [media]
       operationId: saveMediaMetadata
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Update an image's name and/or alt text (only keys present are written).
       requestBody:
         required: true
@@ -908,7 +907,7 @@ paths:
     post:
       tags: [media]
       operationId: replaceMediaFile
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Swap the image file, keeping the media token.
       requestBody:
         required: true
@@ -926,7 +925,7 @@ paths:
     post:
       tags: [media]
       operationId: replaceMediaFrom
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Overwrite this image with another item's bytes, keeping this token.
       requestBody:
         required: true
@@ -944,7 +943,7 @@ paths:
     post:
       tags: [media]
       operationId: deleteMedia
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Delete an image-media item.
       responses:
         '200':
@@ -979,7 +978,7 @@ paths:
     post:
       tags: [brand]
       operationId: publishBrand
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Publish the working token diff (the brand's one global write).
       requestBody:
         required: true
@@ -1004,7 +1003,7 @@ paths:
     post:
       tags: [brand]
       operationId: setBrandStatus
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Persist the design-intent status (stage + lock) immediately.
       requestBody:
         required: true
@@ -1051,7 +1050,7 @@ paths:
     post:
       tags: [brand]
       operationId: saveChrome
-      security: [{drupalSession: [], csrfToken: []}, {basicAuth: []}]
+      security: [{drupalSession: [], csrfToken: []}]
       summary: Persist the provided chrome/identity/menus/privacy keys (merge by key).
       requestBody:
         required: true
@@ -1095,10 +1094,6 @@ components:
         Drupal session cookie. The real name is `SESS<hash>` (HTTP) or `SSESS<hash>` (HTTPS),
         derived from the site; a client gets it by logging in (`POST /user/login`) and sends it
         with `credentials: same-origin`. Cookie is `SameSite=Lax`.
-    basicAuth:
-      type: http
-      scheme: basic
-      description: "Drupal `basic_auth` (every route declares `_auth: [cookie, basic_auth]`). For integrations and tests."
     csrfToken:
       type: apiKey
       in: header

@@ -9,6 +9,11 @@ props:
       type: string
       enum: [default, muted, brand, inverted]
       default: default
+    # Card surfaces (atelier-cms#53 follow-up): no default, absent = auto (the
+    # look stored sections have); the section's own tone falls back to auto.
+    card_tone:
+      type: string
+      enum: [default, muted, brand, inverted]
     eyebrow: { type: string }
     heading: { type: string }
     subheading: { type: string }
@@ -18,6 +23,11 @@ props:
     fit:
       type: string
       enum: [crop, whole]
+    # Columns (atelier-cms#53): no default, absent = by tier count (1, 2, then
+    # 3 per row), so a stored section never changes.
+    columns:
+      type: integer
+      enum: [1, 2, 3, 4]
     tiers:
       type: array
       description: 'Array of { name, image, price, period, description, features (string[]), cta_label, cta_url, featured (bool) }. image optional (a product or plan picture, full card width at the top in a 4:3 frame; fit says crop or whole).'
@@ -34,13 +44,15 @@ thirdPartySettings:
         image: image
         view_mode: gallery_c2
         view_modes: { crop: gallery_c2, whole: gallery_whole_c2 }
-    use: 'Plan tiers side by side; mark one featured. Give every tier an image or none (images suit product tiers). Follow with faq or cta.'
+    use: 'Plan tiers side by side; mark one featured. Leave columns empty (follows the tier count) unless asked; 4 suits four or eight tiers. Give every tier an image or none (images suit product tiers). Follow with faq or cta.'
     props:
       tone: ''
+      card_tone: ''
       eyebrow: ''
       heading: ''
       subheading: ''
       fit: crop|whole
+      columns: 1|2|3|4
       tiers: '[{name,image,price,period,description,features,cta_label,cta_url,featured}]'
     # Preview fixtures for the Components studio (DECISIONS 0455) — page-schema props.
     examples:

@@ -841,3 +841,25 @@ function aincient_pages_update_10022(): void {
     $schema->createTable(\Drupal\aincient_pages\Redirects::TABLE, _aincient_pages_missing_address_schema());
   }
 }
+
+/**
+ * Add the bring-your-own analytics settings, empty (DECISIONS 0550).
+ *
+ * The object is config-ignored owner data, so a converge `cim` never creates
+ * it on an existing site; this does. Starts with no provider.
+ */
+function aincient_pages_update_10023(): void {
+  $config = \Drupal::configFactory()->getEditable(\Drupal\aincient_pages\AnalyticsSettings::CONFIG);
+  if ($config->isNew()) {
+    $config->setData([
+      'provider' => 'none',
+      'waive_consent' => FALSE,
+      'umami' => ['script_url' => '', 'website_id' => ''],
+      'plausible' => ['domain' => '', 'script_url' => ''],
+      'matomo' => ['url' => '', 'site_id' => ''],
+      'google' => ['measurement_id' => ''],
+      'posthog' => ['api_key' => '', 'host' => ''],
+      'custom' => ['script_url' => '', 'attributes' => []],
+    ])->save();
+  }
+}

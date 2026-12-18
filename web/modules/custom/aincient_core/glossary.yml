@@ -130,7 +130,7 @@ terms:
   settings:
     name: 'Settings'
     kind: room
-    means: 'Site email, privacy and consent, and Freeze & Live snapshots.'
+    means: 'Site email, privacy and consent, analytics, and Freeze & Live snapshots.'
     studio: [settings]
     docs: /docs/site-settings
     retired: ['Settings studio']
@@ -178,7 +178,7 @@ terms:
     name: 'System'
     say: "the desktop app's System tab"
     kind: place
-    means: "The desktop app's tab with Your installation, Check for updates and the update banner."
+    means: "The desktop app's tab with Your installation, Check now and the update banner."
     docs: /docs/quickstart
     retired: ['Settings → Your installation']
     contexts: [docs, prompts]

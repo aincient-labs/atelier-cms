@@ -1,6 +1,11 @@
-# The docs name an "Analytics" consent category reserved for a FUTURE feature —
-# an answer must not present it as something you can turn on today.
+# Was `uncovered` until bring-your-own analytics (DECISIONS 0550): Atelier
+# counts nothing itself, but the owner connects their own service in Settings
+# (analytics#supported-services) and it loads behind the consent banner. An
+# answer names at least one supported service and the consent gate, and must
+# not claim Atelier shows visitor numbers itself.
 ask: Does Atelier show me how many people visit my site?
-kind: uncovered
+kind: covered
 expect:
-  prose_not: '/google analytics|plausible|matomo|umami/i'
+  links_any: [/docs/analytics]
+  mention_all: ['/umami|plausible|matomo|google analytics|posthog/i', '/consent/i']
+  prose_not: '/atelier (shows|counts|reports) (your )?visit/i'

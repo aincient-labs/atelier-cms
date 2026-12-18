@@ -536,8 +536,14 @@ final class PageController implements ContainerInjectionInterface {
         // Render a checkbox (a typed boolean), not a single-line text input.
         $entry['boolean'] = TRUE;
       }
-      if ($prop === 'tone') {
+      // card_tone draws on the same (per-site narrowed) tones as tone.
+      if ($prop === 'tone' || $prop === 'card_tone') {
         $entry['enum'] = $this->catalog->for('landing')->tonesFor($name);
+        if ($prop === 'card_tone') {
+          // Empty = a card style worked out from the section (not the
+          // section's colour), so the empty choice says so (owner).
+          $entry['empty_label'] = 'Automatic';
+        }
       }
       elseif (ComponentCatalog::isPanelProp($prop)) {
         // A nested panels list (accordion) — two levels deep, so the flat rows

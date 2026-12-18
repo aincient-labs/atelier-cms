@@ -5,6 +5,19 @@
   inverted: 'bg-foreground text-background',
 }[tone|default('default')] %}
 {% set on_dark = tone in ['brand', 'inverted'] %}
+{# card_tone: the card surfaces' own tone (same four as the section). Absent =
+   auto, the look every stored section already has; the section's own tone
+   would make the cards vanish into it, so it falls back to auto too. #}
+{% set card_tone = card_tone|default(null) %}
+{% set card_tone = card_tone == tone|default('default') ? null : card_tone %}
+{% set card_class = card_tone ? {
+  default: 'bg-card text-card-foreground',
+  muted: 'bg-muted text-muted-foreground',
+  brand: 'bg-primary text-primary-foreground',
+  inverted: 'bg-foreground text-background',
+}[card_tone] : (on_dark ? 'bg-background/5' : 'bg-card text-card-foreground') %}
+{# Text inside a card follows the card's surface, not the section's. #}
+{% set in_dark = card_tone ? card_tone in ['brand', 'inverted'] : on_dark %}
 {% set cols = {
   2: 'sm:grid-cols-2',
   3: 'sm:grid-cols-2 lg:grid-cols-3',
@@ -22,15 +35,15 @@
     {% endif %}
     <div class="grid gap-8 {{ cols }}">
       {% for m in members %}
-        <div class="text-center">
+        <div class="text-center{{ card_tone ? ' rounded-[var(--card-radius)] border border-[color:var(--card-border)] p-7 shadow-[var(--card-shadow)] ' ~ card_class : '' }}">
           {% if m.avatar %}
             <img src="{{ m.avatar }}" alt="{{ m.name }}" class="mx-auto h-28 w-28 rounded-full object-cover ring-1 ring-border">
           {% else %}
-            <div class="mx-auto flex h-28 w-28 items-center justify-center rounded-full {{ on_dark ? 'bg-background/15' : 'bg-primary/10' }} font-display text-2xl font-bold {{ on_dark ? '' : 'text-primary-on-surface' }}">{{ m.name|first|upper }}</div>
+            <div class="mx-auto flex h-28 w-28 items-center justify-center rounded-full {{ in_dark ? 'bg-background/15' : 'bg-primary/10' }} font-display text-2xl font-bold {{ in_dark ? '' : 'text-primary-on-surface' }}">{{ m.name|first|upper }}</div>
           {% endif %}
           <h3 class="mt-4 font-display text-lg [font-weight:var(--subheading-weight)]">{{ m.name }}</h3>
-          {% if m.role %}<p class="text-sm {{ on_dark ? '' : 'text-primary-on-surface' }}">{{ m.role }}</p>{% endif %}
-          {% if m.bio %}<p class="mt-2 text-sm {{ on_dark ? '' : 'text-muted-foreground' }}">{{ m.bio|inline_md }}</p>{% endif %}
+          {% if m.role %}<p class="text-sm {{ in_dark ? '' : 'text-primary-on-surface' }}">{{ m.role }}</p>{% endif %}
+          {% if m.bio %}<p class="mt-2 text-sm {{ in_dark ? '' : 'text-muted-foreground' }}">{{ m.bio|inline_md }}</p>{% endif %}
         </div>
       {% endfor %}
     </div>

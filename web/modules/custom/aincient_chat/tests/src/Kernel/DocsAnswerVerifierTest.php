@@ -95,6 +95,41 @@ final class DocsAnswerVerifierTest extends KernelTestBase {
     $this->assertStringNotContainsString('shopify.example', $result['text']);
   }
 
+  public function testFallbackLinksThePageTheDraftCited(): void {
+    // Eval T2b: the top search hit was off-topic; the draft cited Quickstart.
+    $evidence = "Docs sections matching \"update install script\", best first.\n\n"
+      . "1. Component packs — Ship an image\nhttps://aincient-labs.com/docs/component-packs#ship-an-image\nNot a deployment script.\n\n"
+      . "2. Quickstart — Upgrade\nhttps://aincient-labs.com/docs/quickstart#upgrade\nRe-run the installer.";
+    $this->scriptInferenceTexts([
+      json_encode(['unsupported' => ['keeps your pages'], 'revised' => 'Re-run it.']),
+      json_encode(['unsupported' => ['still a claim'], 'revised' => 'Re-run it.']),
+      json_encode(['unsupported' => ['still a claim'], 'revised' => 'Re-run it.']),
+    ]);
+    $draft = 'Re-run the installer; your pages are kept. Source: [Upgrade](https://aincient-labs.com/docs/quickstart#upgrade)';
+    $result = $this->verifier()->verify($draft, [$evidence]);
+    $this->assertSame('revised', $result['status']);
+    $this->assertStringContainsString("couldn't confirm that", $result['text']);
+    $this->assertStringContainsString('[Quickstart — Upgrade](https://aincient-labs.com/docs/quickstart#upgrade)', $result['text']);
+    $this->assertStringNotContainsString('component-packs', $result['text']);
+
+    // A draft anchor the evidence lacks: the cited page itself.
+    $this->assertStringContainsString(
+      '(https://aincient-labs.com/docs/quickstart)',
+      DocsAnswerVerifier::fallback($evidence, 'See https://aincient-labs.com/docs/quickstart#install.'),
+    );
+    // A draft link the evidence never held may be invented: the top hit, as before.
+    $this->assertStringContainsString(
+      '[Component packs — Ship an image](https://aincient-labs.com/docs/component-packs#ship-an-image)',
+      DocsAnswerVerifier::fallback($evidence, 'See https://aincient-labs.com/docs/backups.'),
+    );
+    // A prefix of a real page is not that page.
+    $this->assertStringNotContainsString(
+      '/docs/quick)',
+      DocsAnswerVerifier::fallback($evidence, 'See https://aincient-labs.com/docs/quick.'),
+    );
+    $this->assertSame("I couldn't confirm that in the Atelier docs, so I'd rather not guess.", DocsAnswerVerifier::fallback('No docs section matches "x".', 'Hi.'));
+  }
+
   public function testAFailedCheckFailsClosed(): void {
     // An unchecked reply is what the check exists to stop: unreadable verdict
     // or provider failure → the honest minimum, never the unchecked text.
@@ -140,6 +175,15 @@ final class DocsAnswerVerifierTest extends KernelTestBase {
     $this->assertSame(['unsupported' => ['a'], 'revised' => ''], DocsAnswerVerifier::parse('Sure: {"unsupported": ["a", ""], "revised": null}'));
     $this->assertTrue(DocsAnswerVerifier::linksAllowed('See https://aincient-labs.com/docs/x.', 'https://aincient-labs.com/docs/x'));
     $this->assertFalse(DocsAnswerVerifier::linksAllowed('See https://evil.example/', 'https://aincient-labs.com/docs/x'));
+    // An unknown link is dropped (its words kept), a known one stays.
+    $known = 'https://aincient-labs.com/docs/x';
+    $this->assertSame(
+      'See [the page](https://aincient-labs.com/docs/x) and backups.',
+      DocsAnswerVerifier::dropUnknownLinks('See [the page](https://aincient-labs.com/docs/x) and [backups](https://aincient-labs.com/docs/backups).', $known),
+    );
+    $this->assertSame('Open the page.', DocsAnswerVerifier::dropUnknownLinks('Open https://evil.example/ the page.', $known));
+    $this->assertSame('Go', DocsAnswerVerifier::dropUnknownLinks('[Go](https://evil.example/x)', $known));
+    $this->assertTrue(DocsAnswerVerifier::linksAllowed(DocsAnswerVerifier::dropUnknownLinks('[a](https://evil.example/) https://evil.example/b [https://evil.example/c](https://evil.example/c)', $known), $known));
   }
 
   private function verifier(): DocsAnswerVerifier {

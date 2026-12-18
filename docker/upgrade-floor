@@ -34,5 +34,10 @@
 # anything from v0.22.0 on (converge refused: missing code). v0.5.1 still ships
 # it and uninstalls it.
 #
+# 0.43.0 since Atelier 0.44.0 (0577): 0.43.0 is the required waypoint that
+# uninstalls search, search_user, rest, serialization, basic_auth and
+# text_with_summary; from 0.44.0 on, releases may drop code those uninstalls
+# need. Older sites step through 0.43.0 (and 0.5.1 before it) automatically.
+#
 # Format: one bare X.Y.Z (no leading v), comments and blank lines ignored.
-0.5.1
+0.43.0

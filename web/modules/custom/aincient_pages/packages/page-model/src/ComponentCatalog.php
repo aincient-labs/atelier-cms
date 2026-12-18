@@ -125,6 +125,7 @@ final class ComponentCatalog {
   public const PROP_VOCAB = [
     'anchor' => 'optional in-page link target for the section: a lowercase slug (e.g. pricing), reachable from any link prop as #pricing. Every section accepts it.',
     'tone' => 'surface/mood enum: default | muted | brand | inverted.',
+    'card_tone' => 'surface of the cards in a card grid (pricing, features, testimonials, team): default | muted | brand | inverted. Absent = worked out from the section tone; the section\'s own tone falls back to that. Leave it out unless the owner asks.',
     'variant' => 'named arrangement of a component (enumerated per component).',
     'columns' => 'column count for a grid of fluid children (integer).',
     'mode' => 'collection listing mode: strip (a bounded preview, no filters, no JavaScript) | index (the full list page; at most one per page).',

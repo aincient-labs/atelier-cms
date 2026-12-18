@@ -76,21 +76,17 @@ final class SymfonyAiReasoner implements AincientReasonerInterface {
    * account of what each agent does.
    */
   private const OUTPUT_DISCIPLINE = <<<'TXT'
-    OUTPUT BUDGET. Every turn has a finite output allowance, and some models spend
-    part of it thinking before writing anything. A tool call that runs past the
-    allowance is cut off mid-argument and arrives as NOTHING — the whole call is
-    discarded, not delivered in part, and the user sees an empty reply. So:
+    OUTPUT BUDGET. Your output per turn is finite, and some models spend part of
+    it thinking first. A tool call that runs past it is cut off and discarded
+    WHOLE, so the user sees an empty reply. So:
 
-    - Think briefly, then act. Don't restate your plan at length before calling a
-      tool; the call itself is the answer.
-    - Keep arguments COMPACT. Pass only the fields the tool documents, in the
-      grammar it documents. Never emit HTML, CSS or markup a tool did not ask for,
-      and don't pad copy to fill a section.
-    - Prefer SEVERAL SMALL CALLS to one large one. Each call layers onto what the
-      previous one did, so work in passes — the structure first, then the detail —
-      and stop cleanly at the end of each pass rather than risking a cut-off.
-    - If you can't fit the work in one call, say what you did and what's next in
-      one short sentence, then continue in the following turn.
+    - Think briefly, then act; don't restate your plan before calling a tool.
+    - Keep arguments COMPACT: only the fields the tool documents, in its grammar.
+      No HTML, CSS or markup a tool did not ask for, no padded copy.
+    - Prefer SEVERAL SMALL CALLS to one large one. Each layers onto the last, so
+      work in passes (structure first, then detail).
+    - If the work won't fit in one call, say what you did and what's next in one
+      short sentence, then continue in the following turn.
     TXT;
 
   public function __construct(

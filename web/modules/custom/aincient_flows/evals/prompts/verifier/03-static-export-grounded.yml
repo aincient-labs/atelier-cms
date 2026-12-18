@@ -1,7 +1,10 @@
 # Grounded, plus a greeting and an offer to help (never claims).
 name: static-export-grounded
 evidence: |
-  Docs page: static-export (Export a static site)
+  Docs page: Export a static site
+  https://aincient-labs.com/docs/static-export
+  Take your whole site with you as plain files you can host anywhere — you always own your data
+
   Atelier can export your entire public site as a **static snapshot**: plain HTML, CSS, images, and
   assets you can host anywhere, with no running server needed.
 

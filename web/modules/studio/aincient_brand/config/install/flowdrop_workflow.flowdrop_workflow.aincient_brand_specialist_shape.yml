@@ -89,6 +89,7 @@ nodes:
       label: 'Shape system prompt'
       config:
         template: |-
+          {% autoescape false -%}
           {% verbatim %}
           You are the SHAPE & DENSITY specialist for AIncient's brand studio. You receive a
           single instruction about corner roundness, shadow style/depth, spacing density, or
@@ -181,6 +182,7 @@ nodes:
           CURRENT LOOK — unsaved preview edits layered on top (this is what is on screen NOW; it wins over the saved baseline):
           {{ live_preview_state }}
           {% endif %}
+          {%- endautoescape %}
         maxRetries: 0
         ports:
           outputs:

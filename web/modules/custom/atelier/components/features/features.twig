@@ -6,6 +6,19 @@
 }[tone|default('default')] %}
 {% set cols = columns|default(3) == 2 ? 'md:grid-cols-2' : 'md:grid-cols-3' %}
 {% set on_dark = tone in ['brand', 'inverted'] %}
+{# card_tone: the card surfaces' own tone (same four as the section). Absent =
+   auto, the look every stored section already has; the section's own tone
+   would make the cards vanish into it, so it falls back to auto too. #}
+{% set card_tone = card_tone|default(null) %}
+{% set card_tone = card_tone == tone|default('default') ? null : card_tone %}
+{% set card_class = card_tone ? {
+  default: 'bg-card text-card-foreground',
+  muted: 'bg-muted text-muted-foreground',
+  brand: 'bg-primary text-primary-foreground',
+  inverted: 'bg-foreground text-background',
+}[card_tone] : (on_dark ? 'bg-background/5' : 'bg-card text-card-foreground') %}
+{# Text inside a card follows the card's surface, not the section's. #}
+{% set in_dark = card_tone ? card_tone in ['brand', 'inverted'] : on_dark %}
 
 <section class="{{ tone_class }}">
   <div class="mx-auto max-w-7xl px-6 py-20 lg:py-24">
@@ -18,11 +31,11 @@
     {% endif %}
     <div class="grid sm:grid-cols-2 {{ cols }} gap-6">
       {% for f in features %}
-        <div class="rounded-[var(--card-radius)] border border-[color:var(--card-border)] {{ on_dark ? 'bg-background/5' : 'bg-card text-card-foreground' }} p-7 shadow-[var(--card-shadow)] transition hover:shadow-[var(--shadow-md)]">
+        <div class="rounded-[var(--card-radius)] border border-[color:var(--card-border)] {{ card_class }} p-7 shadow-[var(--card-shadow)] transition hover:shadow-[var(--shadow-md)]">
           {% if f.icon %}<div class="flex h-11 w-11 items-center justify-center rounded-[var(--card-radius)] bg-primary/10 text-2xl">{{ f.icon }}</div>{% endif %}
           <h3 class="mt-5 font-display text-lg [font-weight:var(--features-title-weight)]">{{ f.title }}</h3>
-          {% if f.body %}<p class="mt-2 text-sm leading-relaxed {{ on_dark ? '' : 'text-muted-foreground' }}">{{ f.body|inline_md }}</p>{% endif %}
-          {% if f.cta_label %}<{{ f.cta_url ? 'a' : 'span' }}{% if f.cta_url %} href="{{ f.cta_url }}"{% endif %} class="mt-4 inline-flex items-center text-sm font-semibold {{ on_dark ? '' : 'text-primary-on-surface' }} transition hover:opacity-80">{{ f.cta_label }} &rarr;</{{ f.cta_url ? 'a' : 'span' }}>{% endif %}
+          {% if f.body %}<p class="mt-2 text-sm leading-relaxed {{ in_dark ? '' : 'text-muted-foreground' }}">{{ f.body|inline_md }}</p>{% endif %}
+          {% if f.cta_label %}<{{ f.cta_url ? 'a' : 'span' }}{% if f.cta_url %} href="{{ f.cta_url }}"{% endif %} class="mt-4 inline-flex items-center text-sm font-semibold {{ in_dark ? '' : 'text-primary-on-surface' }} transition hover:opacity-80">{{ f.cta_label }} &rarr;</{{ f.cta_url ? 'a' : 'span' }}>{% endif %}
         </div>
       {% endfor %}
     </div>

@@ -27,11 +27,14 @@ page. It sits beside the live preview, so you always see what your change does.
 Reach for the editor when you know exactly what to change — a headline, a price, the order
 of two sections — and want to change it directly instead of describing it in chat.
 
-## Add, remove, and reorder sections
+## Add, duplicate, remove, and reorder sections
 
 You shape the page from the editor as well as from chat:
 
 - **Add** a section from the component library at any position.
+- **Duplicate** a section from its actions menu: a copy with the same content lands right under it, ready
+  to change. Use it to build similar sections quickly, or to compare two versions on the page before you
+  keep one. The copy doesn't keep the original's in-page anchor.
 - **Remove** a section you no longer want.
 - **Reorder** sections with the move buttons, or by dragging a card up or down.
 - **Collapse** or **expand** each card to focus on the section you're working on.
@@ -46,6 +49,9 @@ find:
 
 - **Tone** — an enum control with `default`, `muted`, `brand`, and `inverted`. Adjacent
   sections auto-alternate so a page never blurs together.
+- **Card tone** — on pricing, features, testimonials and team: the cards' own colour, from the same
+  four tones, for example light cards on a `brand` section. **Automatic** (the default) picks a card
+  style that suits the section; on team, setting a tone shows each person on a card.
 - **Variant** — an enum control for a section's named arrangement, such as a split or
   centered hero.
 - **Anchor** — a slug (`pricing`) that makes the section a link target: any link field can

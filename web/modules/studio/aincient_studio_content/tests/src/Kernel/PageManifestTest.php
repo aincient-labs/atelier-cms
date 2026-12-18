@@ -72,6 +72,21 @@ final class PageManifestTest extends KernelTestBase {
   }
 
   /**
+   * Card tone is a select of the site's tones on all four card grids, the
+   * same choices as the section's own Tone.
+   */
+  public function testCardToneIsASelectOfTheTones(): void {
+    $byName = array_column($this->manifest()['sections'], NULL, 'component');
+    foreach (['pricing', 'features', 'testimonials', 'team'] as $component) {
+      $props = array_column($byName[$component]['props'], NULL, 'name');
+      $this->assertSame($props['tone']['enum'], $props['card_tone']['enum'] ?? NULL, $component);
+      $this->assertNotEmpty($props['card_tone']['enum'], $component);
+      $this->assertSame('Automatic', $props['card_tone']['empty_label'] ?? NULL, $component);
+      $this->assertArrayNotHasKey('empty_label', $props['tone'], 'Tone keeps the generic "(default)".');
+    }
+  }
+
+  /**
    * An unknown kind degrades to landing — never a 500, never an empty editor.
    */
   public function testUnknownKindDegradesToLanding(): void {

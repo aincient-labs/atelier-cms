@@ -20,13 +20,15 @@ final class OwnerConfigIgnoreTest extends UnitTestCase {
 
   /**
    * What the owner writes from the product: Model rates, model preferences,
-   * the models form, and the Settings studio's on/off switches.
+   * the models form, the Settings studio's on/off switches, and the owner's
+   * analytics provider (0550).
    */
   private const OWNER_SET = [
     'aincient_chat.settings:disabled_studios',
     'aincient_core.model_preferences',
     'aincient_core.model_roles',
     'aincient_core.pricing',
+    'aincient_pages.analytics',
   ];
 
   public function testShippedIgnoreListFencesOwnerSetConfig(): void {

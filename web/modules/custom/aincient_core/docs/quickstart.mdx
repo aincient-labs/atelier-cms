@@ -184,15 +184,16 @@ is wrong, it changes nothing and lists each reason, with a button for it:
 A stopped site is fine. **Update** starts it for its backup. In the terminal, `atelier app update`
 lists the same reasons and exits with code 5. If the site is busy with another operation, it exits with code 6 (see [When something's wrong](/troubleshooting)).
 
-**Terminal.** Run `atelier app update`, or re-run the installer — it pulls the newer image and
-recreates the app, which converges in place:
+**Terminal.** Updating from the terminal also keeps all your pages, settings and uploaded files.
+Run `atelier app update`, or re-run the installer — it pulls
+the newer image and recreates the app, which converges in place:
 
 ```bash
 curl -fsSL https://aincient-labs.com/atelier/install.sh | bash
 ```
 
-The app snapshots its database, runs any pending updates, health-checks, and automatically
-rolls back if something fails. Your database and uploaded files live in Docker volumes and
+Either way, the app snapshots its database first, runs any pending updates, health-checks, and
+automatically rolls back to that snapshot if something fails. Your database and uploaded files live in Docker volumes and
 survive upgrades.
 
 <Note>

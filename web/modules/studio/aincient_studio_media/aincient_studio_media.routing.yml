@@ -18,7 +18,7 @@ aincient_studio_media.media_schema:
     _permission: 'use aincient studio media'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     parameters:
       media:
         type: 'entity:media'
@@ -33,7 +33,7 @@ aincient_studio_media.media_save:
     _permission: 'use aincient studio media'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     parameters:
       media:
         type: 'entity:media'
@@ -48,7 +48,7 @@ aincient_studio_media.media_replace:
     _permission: 'use aincient studio media'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     parameters:
       media:
         type: 'entity:media'
@@ -64,7 +64,7 @@ aincient_studio_media.media_replace_from:
     _permission: 'use aincient studio media'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     parameters:
       media:
         type: 'entity:media'
@@ -79,7 +79,7 @@ aincient_studio_media.media_delete:
     _permission: 'use aincient studio media'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     parameters:
       media:
         type: 'entity:media'
@@ -94,7 +94,7 @@ aincient_studio_media.media_discard:
     _permission: 'use aincient studio media'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     parameters:
       media:
         type: 'entity:media'
@@ -109,7 +109,7 @@ aincient_studio_media.media_restore:
     _permission: 'use aincient studio media'
   options:
     _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie', 'basic_auth']
+    _auth: ['cookie']
     parameters:
       media:
         type: 'entity:media'

@@ -18,11 +18,16 @@
 #   5. a French translation made on the new image stores only what it changed,
 #      and a later source price change reaches it.
 #
-#   OLD_IMAGE=ghcr.io/aincient-labs/atelier-cms:latest NEW_IMAGE=atelier-cms:candidate bash $0
+# Step 4 needs translations stored as FULL copies, so the site must start before 0.41.0:
+# the default is v0.40.0. When that is below the candidate's upgrade floor
+# (docker/upgrade-floor), the site first steps through the floor release, exactly the
+# route the Manager takes (0577), and those old copies must survive both hops.
+#
+#   OLD_IMAGE=ghcr.io/aincient-labs/atelier-cms:v0.40.0 NEW_IMAGE=atelier-cms:candidate bash $0
 set -euo pipefail
 
 DOCKER_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-OLD_IMAGE="${OLD_IMAGE:-ghcr.io/aincient-labs/atelier-cms:latest}"
+OLD_IMAGE="${OLD_IMAGE:-ghcr.io/aincient-labs/atelier-cms:v0.40.0}"
 NEW_IMAGE="${NEW_IMAGE:-atelier-cms:candidate}"
 export HASH_SALT="rows-$(openssl rand -hex 16)"
 export HTTP_PORT="${HTTP_PORT:-8091}"
@@ -130,6 +135,20 @@ grep -q 'Starter' "$WORK/en.before" || bad "the English page does not show its t
 stored >"$WORK/stored.before"
 status_before=$(drush config:status --format=list 2>/dev/null | grep -v '^$' || true)
 ok "page $N at $EN and $DE ($(wc -l <"$WORK/stored.before" | tr -d ' ') stored content rows)"
+
+# Below the candidate's floor converge would refuse: step through the floor release
+# first, as the Manager does.
+floor=$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$DOCKER_DIR/upgrade-floor" | head -1 | tr -d '[:space:]')
+from=${old_version#v}; from=${from%%+*}
+if [[ "$from" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ "$from" != "$floor" ] \
+  && [ "$(printf '%s\n%s\n' "$from" "$floor" | sort -V | head -1)" = "$from" ]; then
+  waypoint="${OLD_IMAGE%:*}:v$floor"
+  echo "== step through the upgrade floor: $waypoint =="
+  docker pull -q "$waypoint" >/dev/null
+  r=$(boot "$waypoint")
+  [ "$r" = "ok" ] || bad "the waypoint $waypoint did not converge (converge.result='${r:-<none>}')"
+  ok "waypoint v$floor converged"
+fi
 
 echo "== upgrade onto $NEW_IMAGE =="
 r=$(boot "$NEW_IMAGE")
