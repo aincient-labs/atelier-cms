@@ -7,6 +7,12 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.44.1] — 2026-12-21
+
+### Security
+- guzzlehttp/guzzle is updated to 7.19.1 (was 7.19.0): fixes GHSA-jxpx-53gf-mvvw.
+- twig/twig is updated to v3.32.1 (was v3.31.1): fixes CVE-2026-156287.
+
 ## [0.44.0] — 2026-12-18
 
 **Your own analytics, card colours, and GitHub Pages in a subfolder.**
