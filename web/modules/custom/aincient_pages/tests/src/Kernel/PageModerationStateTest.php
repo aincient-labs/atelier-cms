@@ -182,6 +182,19 @@ final class PageModerationStateTest extends KernelTestBase {
     $this->assertSame(3, $archive['to_weight']);
   }
 
+  /**
+   * The console says so before the front page is archived (review B1-06).
+   */
+  public function testTheEnvelopeNamesTheFrontPage(): void {
+    $front = $this->store()->store($this->schema('Home'));
+    $other = $this->store()->store($this->schema('Other'));
+    $this->config('system.site')->set('page.front', '/node/' . $front)->save();
+
+    $this->assertTrue($this->store()->loadLatest($front)['front_page']);
+    $this->assertFalse($this->store()->loadLatest($other)['front_page']);
+    $this->assertTrue($this->store()->publish($front)['front_page']);
+  }
+
   public function testDraftPageReadsDraft(): void {
     $id = $this->store()->store($this->schema('New'));
     $this->assertSame('Draft', $this->listedState($id));

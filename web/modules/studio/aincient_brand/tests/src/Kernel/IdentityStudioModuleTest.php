@@ -6,6 +6,7 @@ namespace Drupal\Tests\aincient_brand\Kernel;
 
 use Drupal\aincient_brand\Controller\BrandController;
 use Drupal\Core\Routing\RouteProviderInterface;
+use Drupal\aincient_pages\BrandFontVendor;
 use Drupal\KernelTests\KernelTestBase;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -98,6 +99,7 @@ final class IdentityStudioModuleTest extends KernelTestBase {
     $routes = [
       'manifest' => ['/atelier/brand/manifest', 'GET', 'manifest'],
       'save' => ['/atelier/brand/save', 'POST', 'save'],
+      'going_live' => ['/atelier/brand/going-live', 'POST', 'goingLive'],
       'status' => ['/atelier/brand/status', 'POST', 'setStatus'],
     ];
     foreach ($routes as $name => [$path, $method, $action]) {
@@ -141,6 +143,19 @@ final class IdentityStudioModuleTest extends KernelTestBase {
       $this->assertNotNull($gates->refusal("aincient_brand:$slug"), "$slug is refused while the studio is off.");
     }
     $this->assertNull($gates->refusal('aincient_pages:list_pages'), 'A core verb is untouched.');
+  }
+
+  /**
+   * The studio can say after Publish which font the site did not get, and why.
+   */
+  public function testTheManifestSaysWhichFontIsMissing(): void {
+    $this->installConfig(['aincient_pages']);
+    $this->container->get('state')->set(BrandFontVendor::FAILURES, ['Zzyzx' => ['reason' => BrandFontVendor::UNKNOWN, 'time' => 1]]);
+    // Written past the subscriber that would ask Google.
+    $this->container->get('config.storage')->write('aincient_pages.brand', ['font_families' => ['Fraunces', 'Zzyzx']] + $this->config('aincient_pages.brand')->getRawData());
+    $this->container->get('config.factory')->reset();
+    $manifest = json_decode((string) BrandController::create($this->container)->manifest()->getContent(), TRUE);
+    $this->assertSame(['Google Fonts has no font called “Zzyzx”.'], $manifest['fonts_missing']);
   }
 
 }

@@ -83,9 +83,10 @@ export function TextInput({ className, type = "text", ...rest }: ComponentProps<
   return <input type={type} className={cx("ain-field__input", className)} {...useFieldProps(rest)} />;
 }
 
-/** A long-form text box; `mono` sets it in the console's monospace (Markdown source). */
-export function Textarea({ className, mono, ...rest }: ComponentProps<"textarea"> & { mono?: boolean }) {
-  return <textarea className={cx("ain-field__input", mono && "ain-field__textarea", className)} {...useFieldProps(rest)} />;
+/** A long-form text box; `mono` sets it in the console's monospace (Markdown source),
+ *  `grow` lets it grow with its text, from `rows` up. */
+export function Textarea({ className, mono, grow, ...rest }: ComponentProps<"textarea"> & { mono?: boolean; grow?: boolean }) {
+  return <textarea className={cx("ain-field__input", mono && "ain-field__textarea", grow && "ain-field__input--grow", className)} {...useFieldProps(rest)} />;
 }
 
 /**

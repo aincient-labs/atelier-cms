@@ -33,6 +33,9 @@ describe("the glyph detector", () => {
   });
 });
 
+/** Symbols an editor puts on a page: content for visitors, not console icons. */
+const PAGE_CONTENT = ["aincient_studio_content/ui/symbols.ts"];
+
 const SRC = import.meta.dirname;
 const STUDIO_TIER = join(SRC, "../../../../studio");
 
@@ -48,7 +51,7 @@ function sources(dir: string): string[] {
 describe("glyphs in the real tree", () => {
   it("no console or studio source draws an icon with a text glyph", () => {
     const files = [...sources(SRC), ...(existsSync(STUDIO_TIER) ? readdirSync(STUDIO_TIER).flatMap((m) => sources(join(STUDIO_TIER, m, "ui"))) : [])];
-    const found = files.flatMap((f) => glyphLines(readFileSync(f, "utf8")).map((l) => `${relative(join(SRC, "../../../.."), f)}:${l}`));
+    const found = files.filter((f) => !PAGE_CONTENT.some((c) => f.endsWith(c))).flatMap((f) => glyphLines(readFileSync(f, "utf8")).map((l) => `${relative(join(SRC, "../../../.."), f)}:${l}`));
     expect(found, `Use a kit SVG icon (ArrowLeftIcon, ArrowRightIcon, NewTabMark…):\n${found.join("\n")}`).toEqual([]);
   });
 });

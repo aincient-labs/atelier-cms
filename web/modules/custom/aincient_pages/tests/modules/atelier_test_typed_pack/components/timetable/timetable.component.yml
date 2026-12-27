@@ -1,0 +1,72 @@
+# The fixture for typed pack fields (0667): each control comes from the schema or
+# from `fields`, and a value stored as text must not break the page.
+name: Timetable
+status: experimental
+group: 'atelier_test_typed_pack'
+description: 'Opening hours with typed fields.'
+props:
+  type: object
+  properties:
+    heading: { type: string }
+    note: { type: string }
+    seats: { type: integer, title: 'Free seats', minimum: 1, maximum: 20 }
+    booking: { type: boolean, title: 'Show the booking button' }
+    limit: { type: string }
+    side:
+      type: string
+      title: 'Side'
+      enum: [left, right]
+      meta:enum: { left: 'On the left', right: 'On the right' }
+      default: right
+    size: { type: string, title: 'Weeks shown', enum: ['1', '2', '3'] }
+    height: { type: string }
+    fit: { type: string, enum: [tight, loose] }
+    page: { type: string, title: 'Timetable page', format: uri-reference }
+    points: { type: array, title: 'Good to know', items: { type: string } }
+    stops:
+      type: array
+      title: 'Stops'
+      items:
+        type: object
+        properties:
+          place: { type: string, title: 'Place' }
+          day: { type: integer, title: 'Day', minimum: 1, maximum: 7 }
+          open: { type: boolean, title: 'Open now' }
+          mood: { type: string, enum: [calm, busy] }
+thirdPartySettings:
+  atelier:
+    api: 1
+    tier: section
+    order: 46
+    use: 'Opening hours. Use on a contact page.'
+    props:
+      heading: ''
+      note: ''
+      seats: ''
+      booking: ''
+      limit: ''
+      side: ''
+      size: ''
+      height: ''
+      fit: ''
+      page: ''
+      points: ''
+      stops: ''
+    prop_vocab:
+      note: 'a line under the hours.'
+      seats: 'how many seats are free (integer).'
+      booking: 'whether the booking button shows (boolean).'
+      side: 'where the hours stand: left or right.'
+      size: 'how many weeks are shown.'
+      page: 'the page with the whole timetable.'
+      points: 'short facts, a list of strings.'
+      stops: 'repeatable stops: [{place,day,open,mood}].'
+    fields:
+      note: { label: 'Note under the hours', control: multiline, help: 'One or two sentences.' }
+      limit: { label: 'Who may come' }
+      stops.mood: { label: 'How busy' }
+    show_when:
+      seats: { booking: [true] }
+    examples:
+      - name: default
+        props: { heading: 'Opening hours', booking: true, seats: 4 }

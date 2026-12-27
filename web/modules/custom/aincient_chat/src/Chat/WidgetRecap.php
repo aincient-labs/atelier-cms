@@ -146,6 +146,13 @@ final class WidgetRecap {
     if ($fonts !== []) {
       $bits[] = 'fonts ' . implode(', ', $fonts);
     }
+    $written = $payload['written'] ?? NULL;
+    if (is_array($written) && !empty($written['stopped'])) {
+      $bits[] = 'NOT applied: ' . self::flat((string) ($written['stopped']['reason'] ?? ''));
+    }
+    elseif (is_array($written) && !empty($written['refused'])) {
+      $bits[] = 'NOT applied: ' . self::flat(implode(', ', array_column($written['refused'], 'label')));
+    }
     return 'a brand preview' . ($bits === [] ? '' : ' — ' . implode('; ', $bits));
   }
 

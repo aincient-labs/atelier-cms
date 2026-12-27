@@ -6,6 +6,7 @@ namespace Drupal\Tests\aincient_chat\Unit;
 
 use Drupal\Core\DependencyInjection\ContainerBuilder;
 use Drupal\Core\Routing\UrlGeneratorInterface;
+use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\Tests\UnitTestCase;
 use Drupal\aincient_chat\Chat\StreamRelay;
 use Drupal\aincient_chat\Event\ChatEvent;
@@ -306,6 +307,10 @@ final class NodeProgressSubscriberTest extends UnitTestCase {
     $generator->method('generateFromRoute')->willReturn('/admin/config/aincient/models');
     $container = new ContainerBuilder();
     $container->set('url_generator', $generator);
+    // The link is only for people the page lets in.
+    $administrator = $this->createMock(AccountProxyInterface::class);
+    $administrator->method('hasPermission')->willReturn(TRUE);
+    $container->set('current_user', $administrator);
     \Drupal::setContainer($container);
 
     $log = new ProviderFailureLog();
@@ -336,6 +341,10 @@ final class NodeProgressSubscriberTest extends UnitTestCase {
     $generator->method('generateFromRoute')->willReturn('/admin/config/aincient/models');
     $container = new ContainerBuilder();
     $container->set('url_generator', $generator);
+    // The link is only for people the page lets in.
+    $administrator = $this->createMock(AccountProxyInterface::class);
+    $administrator->method('hasPermission')->willReturn(TRUE);
+    $container->set('current_user', $administrator);
     \Drupal::setContainer($container);
 
     $log = new ProviderFailureLog();

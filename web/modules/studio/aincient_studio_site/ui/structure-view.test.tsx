@@ -23,10 +23,9 @@ vi.mock("@console/sdk", async (importOriginal) => ({
   reloadChromePreview: () => {},
 }));
 
-import { resetChromeDraft, type ChromeMenuLink, type SiteStructure, type StructureDraftItem, type StructureItem } from "@console/sdk";
+import { resetChromeDraft, structureDraftTree, type ChromeMenuLink, type SiteStructure, type StructureDraftItem, type StructureItem } from "@console/sdk";
 import { StructureView, dropLabel } from "./structure-view";
 import { GlobalsStudio } from "./globals-studio";
-import { seedStructure } from "./structure-tree";
 
 const item = (page: number, title: string, children: StructureItem[] = [], extra: Partial<StructureItem> = {}): StructureItem => {
   const seg = title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
@@ -51,7 +50,7 @@ const site = (nested = true): SiteStructure => ({
 });
 
 function Harness({ structure, header = [] }: { structure: SiteStructure; header?: ChromeMenuLink[] }) {
-  const [tree, setTree] = useState<StructureDraftItem[]>(seedStructure(structure)!.tree);
+  const [tree, setTree] = useState<StructureDraftItem[]>(structureDraftTree(structure.tree));
   return (
     <StructureView
       structure={structure}
@@ -105,7 +104,7 @@ let routes: Record<string, Route>;
 let calls: { path: string; method: string; body: unknown }[];
 
 const jsonResponse = (status: number, json: unknown) =>
-  ({ ok: status >= 200 && status < 300, status, json: async () => json, text: async () => "" }) as unknown as Response;
+  new Response(JSON.stringify(json), { status });
 
 beforeEach(() => {
   routes = {};
@@ -305,7 +304,7 @@ describe("StructureView", () => {
     render(
       <StructureView
         structure={site()}
-        tree={seedStructure(site())!.tree}
+        tree={structureDraftTree(site().tree)}
         draftChanged={false}
         headerLinks={[]}
         roles={roles}
@@ -371,7 +370,7 @@ describe("GlobalsStudio Publish with structure changes (D-03)", () => {
       favicon: "",
       site: { mail: "", front: "", page_403: "", page_404: "" },
     },
-    privacy: { font_delivery: "local", options: ["local"], banner_active: false },
+    privacy: { fonts: [], banner_active: false },
     menus: { main: [], footer: [] },
     structure: site(),
   });

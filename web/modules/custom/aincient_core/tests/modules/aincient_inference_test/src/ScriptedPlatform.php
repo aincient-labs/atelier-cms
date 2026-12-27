@@ -45,6 +45,7 @@ final class ScriptedPlatform implements PlatformInterface {
       // serialised, and what a test needs to know is that the image part was
       // attached at all.
       'parts' => $this->describeParts($input),
+      'text' => $this->textOf($input),
     ]);
 
     if ($this->state->get(ScriptedAdapter::FAIL_KEY, FALSE)) {
@@ -95,6 +96,23 @@ final class ScriptedPlatform implements PlatformInterface {
    */
   public function getModelCatalog(): ModelCatalogInterface {
     throw new \LogicException('The scripted platform resolves no models.');
+  }
+
+  /**
+   * All the text that was sent.
+   */
+  private function textOf(array|string|object $input): string {
+    if (is_string($input)) {
+      return $input;
+    }
+    $text = [];
+    foreach (is_object($input) && method_exists($input, 'getMessages') ? $input->getMessages() : [] as $message) {
+      $content = $message->getContent();
+      foreach (is_array($content) ? $content : [$content] as $part) {
+        $text[] = is_object($part) ? (method_exists($part, 'getText') ? $part->getText() : '') : (string) $part;
+      }
+    }
+    return implode("\n", $text);
   }
 
   /**

@@ -231,7 +231,9 @@ final class PricingForm extends ConfigFormBase {
         '#attributes' => ['class' => ['ain-pricing__retired']],
       ];
       foreach ($retired as $key => $subject) {
-        $form['models']['_retired'][$key] = $this->row($key, $subject, FALSE);
+        // Its values lie where those of a used model lie, next to its rates
+        // ({@see self::row()}).
+        $form['models']['_retired'][$key] = $this->row($key, $subject, FALSE) + ['#parents' => ['models', $key]];
       }
     }
 
@@ -302,6 +304,13 @@ final class PricingForm extends ConfigFormBase {
       '#parents' => ['models', $key, 'rates'],
       '#weight' => 100,
     ];
+
+    if ($stored !== NULL && empty($stored['free'])) {
+      $row['confirmed'] = [
+        '#type' => 'checkbox',
+        '#title' => $this->t('I checked this rate today and it is still right'),
+      ];
+    }
 
     $row['identity'] = [
       '#type' => 'value',
@@ -695,6 +704,20 @@ final class PricingForm extends ConfigFormBase {
         }
       }
 
+      $was = $byKey[$key] ?? [];
+      if ($this->samePrice($was, $entry)) {
+        if (!empty($values['confirmed'])) {
+          $byKey[$key]['checked'] = $now;
+          if (($was['expires'] ?? '') < $now) {
+            unset($byKey[$key]['expires']);
+          }
+        }
+        continue;
+      }
+      // Its end date was that of the old price.
+      if (isset($was['note'])) {
+        $entry['note'] = $was['note'];
+      }
       $entry['source'] = $who;
       $entry['checked'] = $now;
       $byKey[$key] = $entry;
@@ -705,6 +728,24 @@ final class PricingForm extends ConfigFormBase {
       ->save();
 
     parent::submitForm($form, $form_state);
+  }
+
+  /**
+   * Whether a submitted price is the stored one: then who set it, when it was
+   * checked and when it ends stay as well.
+   */
+  private function samePrice(array $was, array $entry): bool {
+    if ($was === [] || !empty($was['free']) || !empty($entry['free'])) {
+      return !empty($was['free']) && !empty($entry['free']);
+    }
+    foreach (array_keys(self::classLabels()) as $class) {
+      $key = $class . '_per_mtok';
+      [$old, $new] = [$was[$key] ?? NULL, $entry[$key] ?? NULL];
+      if (($old === NULL) !== ($new === NULL) || (float) $old !== (float) $new) {
+        return FALSE;
+      }
+    }
+    return TRUE;
   }
 
   /**
@@ -905,7 +946,7 @@ final class PricingForm extends ConfigFormBase {
    * parsed back out of this, so the encoding only has to be unique.
    */
   private function key(string $provider, string $model): string {
-    return preg_replace('/[^a-z0-9_]+/i', '_', $provider . '__' . $model) ?? $provider;
+    return rawurlencode($provider) . '__' . rawurlencode($model);
   }
 
   /**

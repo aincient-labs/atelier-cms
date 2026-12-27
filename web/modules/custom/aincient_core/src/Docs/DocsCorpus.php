@@ -7,7 +7,7 @@ namespace Drupal\aincient_core\Docs;
 /**
  * The Atelier docs bundled with this release, read as pages and sections.
  *
- * The bundle (`aincient_core/docs/*.mdx`) is a copy of the public docs made by
+ * The bundle (`aincient_core/docs/`, one level of folders) is a copy of the public docs made by
  * the umbrella's `bin/sync-docs`, so the assistant answers from the docs of the
  * version that is INSTALLED, offline, with no outbound call. This class only
  * parses: MDX → plain text, one chunk per `##` section. Indexing and ranking
@@ -174,7 +174,7 @@ final class DocsCorpus {
    * title signal from the Identity page at all.
    */
   private function fullTitle(string $slug, string $title, array $sections): string {
-    $section = $sections[$slug] ?? '';
+    $section = $sections[$slug] ?? $sections[strstr($slug, '/', TRUE) ?: ''] ?? '';
     return $section === '' || stripos($title, $section) !== FALSE ? $title : $section . ' › ' . $title;
   }
 
@@ -185,8 +185,10 @@ final class DocsCorpus {
    */
   private function files(): array {
     $files = [];
-    foreach (glob($this->directory . '/*.mdx') ?: [] as $path) {
-      $files[basename($path, '.mdx')] = $path;
+    foreach ([...glob($this->directory . '/*.mdx') ?: [], ...glob($this->directory . '/*/*.mdx') ?: []] as $path) {
+      $slug = substr($path, strlen($this->directory) + 1, -strlen('.mdx'));
+      // `components/index.mdx` is the page /docs/components.
+      $files[(string) preg_replace('#/index$#', '', $slug)] = $path;
     }
     ksort($files);
     return $files;

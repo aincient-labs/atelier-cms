@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { ask } from "./ask";
+import { useEffect, useState } from "react";
 import { SegmentedControl } from "./kit/segmented";
 import { Button } from "./kit/button";
 import { EmptyState } from "./kit/empty-state";
 import { LoadingState } from "./kit/loading-state";
 import { useFirstArrival } from "./kit/first-arrival";
-import { Notice } from "./kit/notice";
+import { FailedState } from "./kit/failed-state";
+import { useLoad } from "./kit/use-load";
 import { ChevronLeftIcon, ChevronRightIcon, DocumentIcon, PlusIcon } from "./kit/icons";
 import { apiUrl } from "./console-config";
 
@@ -103,12 +105,8 @@ export function ContentBrowser({
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [facet, setFacet] = useState<StateFacet>("all");
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  // Guards a slow response from overwriting a newer one (paging fast / typing).
-  const reqSeq = useRef(0);
   // The first time rows replace the placeholders they arrive one after another (0579).
-  const arriving = useFirstArrival(!error && items !== null && items.length > 0);
+  const arriving = useFirstArrival(items !== null && items.length > 0);
 
   // Debounce the search term, and reset to the first page whenever it changes.
   useEffect(() => {
@@ -119,30 +117,19 @@ export function ContentBrowser({
     return () => window.clearTimeout(t);
   }, [q]);
 
-  // Fetch the current window whenever the offset, query, or facet changes.
-  useEffect(() => {
-    const seq = ++reqSeq.current;
-    setLoading(true);
-    const params = new URLSearchParams({ offset: String(offset), limit: String(PAGE_SIZE) });
-    if (debouncedQ) params.set("q", debouncedQ);
-    if (facet !== "all") params.set("state", facet);
-    fetch(`${LIST_URL}?${params.toString()}`, { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((data: DirectoryResponse) => {
-        if (seq !== reqSeq.current) return;
-        setItems(Array.isArray(data.pages) ? data.pages : []);
-        setTotal(typeof data.total === "number" ? data.total : 0);
-        setError(null);
-      })
-      .catch((e) => {
-        if (seq !== reqSeq.current) return;
-        setItems([]);
-        setError(`Couldn’t load pages: ${e instanceof Error ? e.message : e}`);
-      })
-      .finally(() => {
-        if (seq === reqSeq.current) setLoading(false);
-      });
-  }, [offset, debouncedQ, facet]);
+  const { missing, loading } = useLoad(
+    () => {
+      const params = new URLSearchParams({ offset: String(offset), limit: String(PAGE_SIZE) });
+      if (debouncedQ) params.set("q", debouncedQ);
+      if (facet !== "all") params.set("state", facet);
+      return ask<DirectoryResponse>(`${LIST_URL}?${params.toString()}`);
+    },
+    (data) => {
+      setItems(Array.isArray(data.pages) ? data.pages : []);
+      setTotal(typeof data.total === "number" ? data.total : 0);
+    },
+    [offset, debouncedQ, facet],
+  );
 
   const from = total === 0 ? 0 : offset + 1;
   const to = Math.min(offset + PAGE_SIZE, total);
@@ -179,15 +166,15 @@ export function ContentBrowser({
       </div>
       {/* An active filter is always visible (never silently applied): the mono
           result count under the toolbar (study 02, Plate 10). */}
-      {filtered && items !== null && (
+      {filtered && !missing && items !== null && (
         <div className="ain-browser__count">
           {total === 1 ? "1 page" : `${total} pages`}
           {debouncedQ ? ` matching “${debouncedQ}”` : ""}
         </div>
       )}
 
-      {error ? (
-        <Notice tone="error" panel>{error}</Notice>
+      {missing ? (
+        <FailedState {...missing}>The pages could not be loaded.</FailedState>
       ) : items === null ? (
         <LoadingState label="Loading pages" trailing />
       ) : items.length === 0 ? (

@@ -933,6 +933,8 @@ $settings['config_exclude_modules'] = [
 // so the appliance/production install is never affected.
 if (getenv('IS_DDEV_PROJECT') == 'true') {
   $settings['container_yamls'][] = $app_root . '/' . $site_path . '/services.dev.yml';
+  // An import takes away what config/sync no longer grants (OwnRoles, 0684).
+  $settings['aincient_keep_roles'] = FALSE;
 }
 
 // Automatically generated include for settings managed by ddev.

@@ -2,7 +2,7 @@ import type { ComponentType, SVGProps } from "react";
 import { studioOfThread } from "./flow";
 import { activeRoom } from "./console-nav";
 import { COLLECTION_STUDIO, DESIGN_SYSTEM_STUDIO, MEDIA_STUDIO, isBrowseRoom, roomBadge, roomId, roomStudio, sameRoom, sectionRoom, type Room } from "./rooms-core";
-import { studioDef, studioName } from "./studio-registry";
+import { studioDef } from "./studio-registry";
 import { agentsForStudio } from "./studios";
 import { threadActivity } from "./thread-meta";
 import { threadWorkingNode } from "./thread-working-node";
@@ -40,16 +40,6 @@ export { activeRoom };
 /** The minimum a thread row needs to be placed + sorted in the tree. */
 export type ThreadRow = { remoteId: string; sealed?: boolean; archived?: boolean };
 
-/** The human label for a room (a Node room falls back to "Page {nid}"). */
-export function roomLabel(room: Room): string {
-  if (room.kind === "studio") return studioName(room.studio);
-  if (room.kind === "list") return "Browse pages";
-  if (room.kind === "shelf") return "Browse the Library";
-  if (room.kind === "draft") return "New page";
-  if (room.kind === "media") return room.title || (room.id != null ? `Image ${room.id}` : "New image");
-  return room.title || `Page ${room.nid}`;
-}
-
 /** The glyph for a room — the studio's icon (Content's DocumentIcon for List/Node). */
 export function roomIcon(room: Room): ComponentType<SVGProps<SVGSVGElement>> | undefined {
   return studioDef(roomStudio(room))?.Icon;
@@ -82,9 +72,8 @@ export function roomOfThread(remoteId: string | undefined): Room {
   // The thread homes to its Node room the moment its first Save/Publish mints
   // the node.
   if (!wn) return remoteId ? { kind: "draft", thread: remoteId } : { kind: "draft" };
-  // A thread homes to a page (aincient_page) — blocks are edited standalone and
-  // audits are transient, so neither is ever a thread's home.
-  return { kind: "node", doc: "page", nid: wn.nid, langcode: wn.langcode, ...(wn.title ? { title: wn.title } : {}) };
+  // A page, or a reusable block. Audits are transient: never a thread's home.
+  return { kind: "node", doc: wn.doc ?? "page", nid: wn.nid, langcode: wn.langcode, ...(wn.title ? { title: wn.title } : {}) };
 }
 
 /** Threads in a room, most-recent first (server activity truth). */

@@ -108,8 +108,8 @@
   --card: var(--neutral-card);
   --card-foreground: var(--neutral-ink);
   --shadow-color: var(--neutral-ink);
-  --font-sans: var(--font-family-base), "Noto Emoji";
-  --font-display: var(--font-family-display), "Noto Emoji";
+  --font-sans: var(--font-family-base), sans-serif, "Noto Emoji";
+  --font-display: var(--font-family-display), sans-serif, "Noto Emoji";
   --body-size: var(--size-base);
   --body-leading: var(--leading-normal);
   --display-weight: var(--weight-semibold);

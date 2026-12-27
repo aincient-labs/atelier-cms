@@ -139,3 +139,16 @@ export function StudioActionsPortal({ children }: { children: ReactNode }) {
   useEffect(() => setSlot(document.getElementById("ain-studio-actions")), []);
   return slot ? createPortal(children, slot) : null;
 }
+
+/**
+ * What a studio has to say to the person: refusals, choices, the outcome of a
+ * button. It stands where it is in the rail; while the rail is a closed sheet
+ * it goes under the top bar instead, beside the buttons it answers. `when`
+ * false: it stays in the rail.
+ */
+export function StudioMessages({ children, when = true }: { children: ReactNode; when?: boolean }) {
+  const parked = useRailInert();
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setSlot(document.getElementById("ain-studio-messages")), []);
+  return parked && slot && when ? createPortal(children, slot) : <>{children}</>;
+}

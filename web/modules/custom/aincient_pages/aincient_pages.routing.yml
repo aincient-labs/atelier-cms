@@ -116,6 +116,18 @@ aincient_pages.chrome_save:
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 
+# Try again to download the brand fonts that did not arrive (DECISIONS 0663).
+aincient_pages.chrome_fonts_retry:
+  path: '/atelier/chrome/fonts/retry'
+  defaults:
+    _controller: '\Drupal\aincient_pages\Controller\ChromeController::retryFonts'
+  methods: [POST]
+  requirements:
+    _permission: 'use aincient studio design_system+use aincient studio settings'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie']
+
 # ── Components governance API ───────────────────────────────────────────────
 # /atelier/constraint/{manifest,save} moved to the Components studio module
 # (web/modules/studio/aincient_studio_components, DECISIONS 0431): the
@@ -131,47 +143,10 @@ aincient_pages.chrome_save:
 # /atelier/block/*) are the Content studio's and live in
 # web/modules/studio/aincient_studio_content (plans/studio-modules.md Phase E.4):
 # they carried `use aincient studio content` alone. What stays here is SHARED
-# across studios — the editor lock (content + checks), the reference picker
+# across studios — the reference picker
 # (every rail's <ReferenceField>) and the media upload / token resolution
 # (the picker and the Presence cards) — plus PageStore itself: a page must keep
 # rendering and exporting with the Content studio switched off.
-
-# Editor-lock API (single-writer per node+language). Available to BOTH page-
-# editing studios (content + checks) — the OR permission — because the lock and
-# handover span them; the real floor is per-node update access, checked in the
-# controller.
-aincient_pages.page_lock_acquire:
-  path: '/atelier/page/lock/acquire'
-  defaults:
-    _controller: '\Drupal\aincient_pages\Controller\LockController::acquire'
-  methods: [POST]
-  requirements:
-    _permission: 'use aincient studio content+use aincient studio checks'
-  options:
-    _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie']
-
-aincient_pages.page_lock_release:
-  path: '/atelier/page/lock/release'
-  defaults:
-    _controller: '\Drupal\aincient_pages\Controller\LockController::release'
-  methods: [POST]
-  requirements:
-    _permission: 'use aincient studio content+use aincient studio checks'
-  options:
-    _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie']
-
-aincient_pages.page_lock_status:
-  path: '/atelier/page/lock/status'
-  defaults:
-    _controller: '\Drupal\aincient_pages\Controller\LockController::status'
-  methods: [GET]
-  requirements:
-    _permission: 'use aincient studio content+use aincient studio checks'
-  options:
-    _disable_route_normalizer: 'TRUE'
-    _auth: ['cookie']
 
 # Read-only revision graph for the console's Pages → History rail
 # (plans/revision-graph-console.md). Beside the Content studio's
@@ -259,6 +234,7 @@ aincient_pages.media_upload:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
     # JSON/data API for the console SPA — never let a (future) redirect-module
     # route normalizer 301 these: a 301 on a POST drops the body and breaks the
     # call. Language is always an explicit `langcode` param, never negotiated.
@@ -448,6 +424,7 @@ aincient_pages.structure_add_page:
   requirements:
     _permission: 'use aincient studio globals,use aincient studio content'
   options:
+    _aincient_once: TRUE
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 
@@ -476,6 +453,7 @@ aincient_pages.redirects_add:
   requirements:
     _permission: 'use aincient studio redirects'
   options:
+    _aincient_once: TRUE
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
     no_cache: TRUE
@@ -512,6 +490,7 @@ aincient_pages.redirects_missing_resolve:
   requirements:
     _permission: 'use aincient studio redirects'
   options:
+    _aincient_once: TRUE
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
     no_cache: TRUE

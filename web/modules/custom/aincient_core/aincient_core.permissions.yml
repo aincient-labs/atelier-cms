@@ -22,3 +22,19 @@
 'administer aincient context store':
   title: 'Administer the private context store'
   restrict access: true
+
+# Shared drafts (docs/shared-drafts.md, 0626, 0627). Start new locks a page's
+# active draft for everyone working in it.
+# Only people use it: a machine channel never may (checked by the engine).
+'start new shared draft':
+  title: 'Start a new shared draft'
+  description: 'Lock the draft others are working on and start over from the page. People only, never agents.'
+  restrict access: true
+
+# C-17: an agent records (saves a page revision) only when an administrator
+# grants this to a role on purpose. Read from the roles' own permission lists,
+# so an administrator role (which passes every permission) does NOT carry it.
+'record shared drafts from machines':
+  title: 'Let agents record shared drafts'
+  description: 'Agents and other machine logins of this account may save a shared draft as a draft revision of the page, and update a draft from the page. Never publishes. Not implied by the administrator role: grant it to a role explicitly.'
+  restrict access: true

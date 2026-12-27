@@ -1,8 +1,12 @@
+import { ask } from "./ask";
 import { ensureStudio } from "./flow";
 import { DocLoadError } from "./page-state";
 import { clearDocEnd } from "./doc-end-state";
 import { MEDIA_STUDIO } from "./rooms-core";
 import { apiUrl } from "./console-config";
+import { forgetOnce } from "./once";
+import { request } from "./request";
+import { tooLarge } from "./uploads";
 
 /**
  * The Media studio store — the loaded image-media item being edited, and the two
@@ -32,6 +36,10 @@ export type MediaDetail = {
   status: "published" | "unpublished";
   /** The focus point cropped renditions keep in frame, in percent (50/50 = centre); null without focal_point. */
   focal: { x: number; y: number } | null;
+  /** Whether this person may change the picture itself, not only its name and alt text. */
+  may_change: boolean;
+  /** Whether this person may delete it. */
+  may_delete: boolean;
 };
 
 let current: MediaDetail | null = null;
@@ -145,26 +153,42 @@ export function subscribeMedia(cb: () => void): () => void {
  * dead-end pane — the same contract as loadPageIntoStudio / loadBlockIntoStudio.
  */
 export async function loadMediaIntoStudio(id: string | number): Promise<void> {
-  const res = await fetch(apiUrl(`/media/${encodeURIComponent(String(id))}/schema`), {
-    credentials: "same-origin",
+  const mine = ++asked;
+  const item = await fetchMedia(id).catch((e) => {
+    if (mine === asked) throw e;
+    return null;
   });
-  const data = await res.json().catch(() => null);
-  if (!res.ok || !data?.id) {
-    throw new DocLoadError(res.status, data?.error ?? `Couldn’t load media ${id} (HTTP ${res.status}).`);
-  }
+  // The person went elsewhere: an answer that comes too late.
+  if (item && mine === asked) showMedia(item);
+}
+
+/** Counts what was asked for, and closing: only the last one counts. */
+let asked = 0;
+
+export async function fetchMedia(id: string | number): Promise<MediaDetail> {
+  const said = await request<MediaDetail>(apiUrl(`/media/${encodeURIComponent(String(id))}/schema`));
+  if (said.kind !== "ok") throw new DocLoadError(said.kind === "refused" && !said.signedOut ? said.status : 0, said.reason);
+  if (!said.data?.id) throw new DocLoadError(said.status, "The server’s answer was not readable.");
+  return said.data;
+}
+
+/** Make `item` the open one, in the media studio. */
+export function showMedia(item: MediaDetail): void {
+  asked++;
   clearDocEnd();
   // A fresh load abandons any suggestion/edit-source staged for a prior item — they
   // are scoped to one open item and must not leak across a navigation.
-  if (pendingAlt && pendingAlt.id !== String(data.id)) pendingAlt = null;
-  if (pendingName && pendingName.id !== String(data.id)) pendingName = null;
-  if (editSource && editSource.id !== String(data.id)) editSource = null;
-  current = data as MediaDetail;
+  if (pendingAlt && pendingAlt.id !== String(item.id)) pendingAlt = null;
+  if (pendingName && pendingName.id !== String(item.id)) pendingName = null;
+  if (editSource && editSource.id !== String(item.id)) editSource = null;
+  current = item;
   emit();
   ensureStudio(MEDIA_STUDIO);
 }
 
 /** Clear the open media item (close-on-leave). */
 export function closeMedia(): void {
+  asked++;
   if (current === null && pendingAlt === null && pendingName === null && editSource === null) return;
   current = null;
   pendingAlt = null;
@@ -174,25 +198,27 @@ export function closeMedia(): void {
 }
 
 /**
+ * Take over the server's answer for an item. An answer that comes after the
+ * person opened another picture must not put the old one back on screen: the
+ * next Delete would hit the wrong one.
+ */
+function answered(item: MediaDetail): MediaDetail {
+  if (current && String(current.id) === String(item.id)) {
+    current = item;
+    emit();
+  }
+  return item;
+}
+
+/**
  * Save the open item's name and/or alt text. Only the passed keys are written
  * (the two controls save independently). Returns the fresh detail; throws with a
  * readable message on failure (the studio surfaces it).
  */
 export async function saveMediaMetadata(fields: { name?: string; alt?: string; focal?: { x: number; y: number } | null }): Promise<MediaDetail> {
   if (!current) throw new Error("No media item is open.");
-  const res = await fetch(apiUrl(`/media/${encodeURIComponent(current.id)}`), {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(fields),
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok || !data?.item) {
-    throw new Error(data?.error ?? `Save failed (HTTP ${res.status}).`);
-  }
-  current = data.item as MediaDetail;
-  emit();
-  return current;
+  const { item } = await ask<{ item: MediaDetail }>(apiUrl(`/media/${encodeURIComponent(current.id)}`), { json: fields });
+  return answered(item);
 }
 
 /**
@@ -202,40 +228,40 @@ export async function saveMediaMetadata(fields: { name?: string; alt?: string; f
  */
 export async function replaceMediaFile(file: File): Promise<MediaDetail> {
   if (!current) throw new Error("No media item is open.");
-  const body = new FormData();
-  body.append("file", file);
-  const res = await fetch(apiUrl(`/media/${encodeURIComponent(current.id)}/file`), {
-    method: "POST",
-    credentials: "same-origin",
-    body,
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok || !data?.item) {
-    throw new Error(data?.error ?? `Replace failed (HTTP ${res.status}).`);
-  }
-  current = data.item as MediaDetail;
-  emit();
-  return current;
+  const why = tooLarge(file, "picture");
+  if (why) throw new Error(why);
+  const form = new FormData();
+  form.append("file", file);
+  // Twice the same file is no harm.
+  const said = await request<{ item: MediaDetail }>(apiUrl(`/media/${encodeURIComponent(current.id)}/file`), { form });
+  if (said.kind !== "ok") throw new Error(said.kind === "unknown" ? `${said.reason} The picture may be replaced all the same: load it again and look.` : said.reason);
+  return answered(said.data.item);
+}
+
+/** Where the open image is still used, asked before offering to delete it:
+ *  `placements` hold it back, `lockedDrafts` (page titles) only lose the picture. */
+export async function mediaUsage(): Promise<{ placements: string[]; lockedDrafts: string[] }> {
+  if (!current) throw new Error("No media item is open.");
+  const data = await ask<{ placements?: string[]; locked_drafts?: string[] }>(apiUrl(`/media/${encodeURIComponent(current.id)}/usage`));
+  return { placements: data.placements ?? [], lockedDrafts: data.locked_drafts ?? [] };
 }
 
 /**
  * Delete the open media item — the human's "discard" for a generated image they
  * don't want (the AI never discards its own expensive output; the human decides).
  * Clears the store on success so the studio empties; the caller navigates away
- * (e.g. back to the Library). A referenced token resolves to nothing after this
- * (embeds degrade gracefully); usage-safety is a deferred enhancement.
+ * (e.g. back to the Library). The server refuses (409) while the image is still
+ * used, naming the places. True: it was still open and is closed now; false:
+ * the person has moved on meanwhile.
  */
-export async function deleteMedia(): Promise<void> {
+export async function deleteMedia(): Promise<boolean> {
   if (!current) throw new Error("No media item is open.");
-  const res = await fetch(apiUrl(`/media/${encodeURIComponent(current.id)}/delete`), {
-    method: "POST",
-    credentials: "same-origin",
-  });
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    throw new Error(data?.error ?? `Delete failed (HTTP ${res.status}).`);
-  }
+  const { id } = current;
+  await ask(apiUrl(`/media/${encodeURIComponent(id)}/delete`), { method: "POST" });
+  forgetOnce(apiUrl("/media/upload"));
+  if (current?.id !== id) return false;
   closeMedia();
+  return true;
 }
 
 /**
@@ -249,20 +275,8 @@ export async function deleteMedia(): Promise<void> {
  */
 export async function setMediaDiscarded(id: string, discarded: boolean): Promise<MediaDetail> {
   const verb = discarded ? "discard" : "restore";
-  const res = await fetch(apiUrl(`/media/${encodeURIComponent(id)}/${verb}`), {
-    method: "POST",
-    credentials: "same-origin",
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw new Error(data?.error ?? `${discarded ? "Discard" : "Restore"} failed (HTTP ${res.status}).`);
-  }
-  const item = data?.item as MediaDetail;
-  if (current && current.id === id) {
-    current = item;
-    emit();
-  }
-  return item;
+  const { item } = await ask<{ item: MediaDetail }>(apiUrl(`/media/${encodeURIComponent(id)}/${verb}`), { method: "POST" });
+  return answered(item);
 }
 
 /**
@@ -278,15 +292,6 @@ export async function replaceOriginalWithCurrent(): Promise<MediaDetail> {
     throw new Error("This image wasn’t edited from another, so there’s no original to replace.");
   }
   const originalId = editSource.sourceToken.split(":").pop() ?? "";
-  const res = await fetch(apiUrl(`/media/${encodeURIComponent(originalId)}/replace-from`), {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ from: current.token }),
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok || !data?.item) {
-    throw new Error(data?.error ?? `Replace failed (HTTP ${res.status}).`);
-  }
-  return data.item as MediaDetail;
+  const { item } = await ask<{ item: MediaDetail }>(apiUrl(`/media/${encodeURIComponent(originalId)}/replace-from`), { json: { from: current.token } });
+  return item;
 }

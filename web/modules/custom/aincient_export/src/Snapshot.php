@@ -64,7 +64,17 @@ final class Snapshot {
       'pages' => $this->pages,
       'assets' => $this->assets,
       'keep' => $this->keep,
+      'google_fonts' => $this->loadsGoogleFonts(),
     ];
+  }
+
+  /**
+   * Whether its pages still name Google Fonts: a copy frozen before 0.45.0 can.
+   * Fonts are the same on every page, so the front page tells.
+   */
+  public function loadsGoogleFonts(): bool {
+    $home = $this->dir . '/index.html';
+    return is_file($home) && str_contains((string) file_get_contents($home), 'fonts.googleapis.com');
   }
 
 }

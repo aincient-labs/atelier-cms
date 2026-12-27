@@ -22,6 +22,14 @@ export type RegistrySetting = {
   default: string | boolean;
 };
 
+/** One brand font: `failed` and `missing` mean visitors see another font for now.
+ *  `reason` is a full sentence, set for `failed` only. */
+export type BrandFontStatus = {
+  name: string;
+  state: "bundled" | "downloaded" | "failed" | "missing";
+  reason: string;
+};
+
 /** The chrome state + editing vocabulary the studios render from. */
 export type ChromeManifest = {
   chrome: ChromeLayout;
@@ -45,16 +53,14 @@ export type ChromeManifest = {
     site: { mail: string; front: string; page_403: string; page_404: string };
   };
   privacy: {
-    font_delivery: string;
-    /** The delivery modes the backend accepts, in display order. */
-    options: string[];
-    /** Whether the SAVED state shows a consent banner (a cross-check for the rail). */
+    /** Where each brand font stands on this site (DECISIONS 0663). */
+    fonts: BrandFontStatus[];
+    /** Whether the SAVED state shows visitors a consent banner. */
     banner_active: boolean;
-    /** Whether any brand font is NOT bundled, i.e. would load from Google under
-     *  Google delivery. Absent from an older backend (treat as true). */
-    remote_fonts?: boolean;
   };
   menus: { main: ChromeMenuLink[]; footer: ChromeMenuLink[] };
+  /** Go back with a publish of the menu: it is refused when the menu changed since. */
+  menu_versions?: { main: string; footer: string };
   /** The site structure (DECISIONS 0556): every page in one tree. `null` on a
    *  site without one; absent from an older backend. */
   structure?: SiteStructure | null;
@@ -81,7 +87,7 @@ export type StructureItem = {
 };
 
 /** The site structure: `nested` = addresses already follow the tree. */
-export type SiteStructure = { nested: boolean; langcode: string; tree: StructureItem[] };
+export type SiteStructure = { nested: boolean; langcode: string; version?: string; tree: StructureItem[] };
 
 /** One address a structure change moves (preview, save, update-addresses). */
 export type StructureMove = { page: number; langcode: string; title: string; from: string; to: string };
@@ -95,24 +101,15 @@ export function structureDraftTree(tree: StructureItem[]): StructureDraftItem[] 
   }));
 }
 
-/** The font-delivery mode that shows a consent banner (must match BrandRepository). */
-export const DELIVERY_GOOGLE = "google";
-
 /** The site-information keys (mirrors SiteIdentity::SITE_KEYS). */
 export const SITE_KEYS = ["mail", "front", "page_403", "page_404"] as const;
 
 /** A plain-JSON deep clone — the draft is pure data, so this is safe + cheap. */
 export const cloneChromeDraft = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
-/** Title-case a raw enum value ("nav_alignment" → "Nav alignment", "left" → "Left"). */
-export function titleCase(s: string): string {
-  const t = s.replace(/[_-]+/g, " ").trim();
-  return t.charAt(0).toUpperCase() + t.slice(1);
-}
-
 /** Build a working draft from the manifest (or the save response — same shape). */
 export function seedChromeDraft(
-  data: Pick<ChromeManifest, "chrome" | "identity" | "privacy" | "menus" | "structure">,
+  data: Pick<ChromeManifest, "chrome" | "identity" | "menus" | "structure">,
 ): ChromeDraft {
   const g = data.identity?.guidelines ?? ({} as ChromeManifest["identity"]["guidelines"]);
   return {
@@ -136,9 +133,6 @@ export function seedChromeDraft(
         page_403: String(data.identity?.site?.page_403 ?? ""),
         page_404: String(data.identity?.site?.page_404 ?? ""),
       },
-    },
-    privacy: {
-      font_delivery: String(data.privacy?.font_delivery ?? DELIVERY_GOOGLE),
     },
     menus: {
       main: cloneChromeDraft(data.menus?.main ?? []),

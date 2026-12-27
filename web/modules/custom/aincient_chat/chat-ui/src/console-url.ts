@@ -26,7 +26,7 @@ export { consoleBase };
  *                                        it rides in the path, not ?thr=)
  *   /atelier/content/node/5           → a Content page node (aincient_page)
  *   /atelier/content/node/5/de        → …its `de` translation (source lang omits it)
- *   /atelier/content/block/9          → a Content block node (aincient_block)
+ *   /atelier/content/block/9          → a global block (its media id)
  *   /atelier/content/block/9/de       → …its `de` translation
  *   /atelier/checks/node/5            → a Checks audit room (read-only report)
  *   /atelier/library                  → the Library shelf (the media family's

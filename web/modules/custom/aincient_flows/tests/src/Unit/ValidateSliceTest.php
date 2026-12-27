@@ -77,6 +77,22 @@ final class ValidateSliceTest extends UnitTestCase {
   }
 
   /**
+   * No JSON in the answer at all: said as such, not an engine error (A2-03).
+   *
+   * An empty object stays what it is: the model chose to change nothing.
+   */
+  public function testAnUnreadableAnswerAsksForAnotherTry(): void {
+    $slice = $this->node()->process(new ParameterBag(['slice' => NULL]))['slice'];
+    // As a rejection: the brand assistant takes a result without one for done.
+    $this->assertSame(['rejected'], array_keys($slice));
+    $this->assertStringContainsString('NOTHING was changed', $slice['rejected'][0]['reason']);
+    $this->assertStringContainsString('once more', $slice['rejected'][0]['reason']);
+    $this->assertSame(['slice' => []], $this->validate([]));
+    $type = \Symfony\Component\Yaml\Yaml::parseFile(dirname(__DIR__, 7) . '/config/sync/flowdrop_node_type.flowdrop_node_type.aincient_flows_brand_validate_slice.yml');
+    $this->assertFalse($type['parameters']['slice']['required'], 'The engine would stop the flow before the node can answer.');
+  }
+
+  /**
    * An invalid token is stripped AND reported — never silently dropped.
    *
    * The reason rides back to the orchestrator inside the slice, which is what
@@ -121,17 +137,12 @@ final class ValidateSliceTest extends UnitTestCase {
   }
 
   /**
-   * Given a non-slice, the node invents nothing.
-   *
-   * Prose should never reach here — the tolerant parser upstream reports
-   * `success: false` for unparseable output, and routing that branch to a
-   * rejection is the graph's job. This only pins that the node does not quietly
-   * manufacture a slice out of something that isn't one.
+   * Given a non-slice, the node invents nothing, and does not call it done.
    */
-  public function testNonSliceDataYieldsNoSlice(): void {
-    $out = $this->validate(['rationale' => 'I made the palette warmer.']);
-
-    $this->assertSame([], $out['slice']);
+  public function testNonSliceDataIsRejected(): void {
+    foreach ([['rationale' => 'I made the palette warmer.'], ['button_radius' => '4px']] as $data) {
+      $this->assertSame(['rejected'], array_keys($this->validate($data)['slice']));
+    }
   }
 
 }

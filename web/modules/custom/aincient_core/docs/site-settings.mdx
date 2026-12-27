@@ -1,19 +1,12 @@
 ---
 title: "Settings"
-description: "The site email address, how brand fonts load, analytics, Freeze & Live snapshots, and removing example content"
+description: "The site email address, your brand fonts, analytics, Freeze & Live snapshots, and removing example content"
 ---
 
 **Settings** holds the few site-wide switches that aren't about how the site looks: the address
-system mail comes from, how your brand fonts reach visitors, the analytics service that counts
+system mail comes from, where your brand fonts stand, the analytics service that counts
 visits, snapshots of the published site, and the example content a fresh site starts with. Open it from the **Site** menu in the
 console's top bar.
-
-{/* VIDEO PLACEHOLDER (hidden) — walkthrough pending; see docs/demo/video-index.md.
-    When filmed, restore the embed:
-    <Frame><iframe className="w-full aspect-video rounded-xl"
-      src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Atelier — Settings"
-      frameborder="0" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-      allowfullscreen></iframe></Frame> */}
 
 ## Site email
 
@@ -21,14 +14,16 @@ The address system mail is sent **from**: password resets, account notices and o
 notifications. This is the "from" identity people see on those messages. How the mail is
 actually delivered is set up separately; see [Email delivery](/email).
 
-## Font delivery
+## Brand fonts
 
-Choose how your brand fonts reach your public pages:
+Shows each font your brand uses and where it stands: it ships with Atelier, or it was downloaded to
+this site when you published it. Visitors don't load fonts from Google.
 
-- **Self-host (private)** — fonts are served from your own site. Nothing is requested from a
-  third party, so no consent banner is shown.
-- **Load from Google Fonts** — visitors are asked for consent first. Until they accept, the
-  system font is shown and nothing is sent to Google.
+There is one exception, and this section warns you about it: a [frozen version](/freeze-and-live) made
+before Atelier 0.45 can still load them from Google. Freeze the site again to end that.
+
+If a font could not be downloaded, this section says why, and **Try again** fetches it. Until then
+your site shows another font.
 
 More in [Privacy & consent](/privacy).
 
@@ -52,7 +47,7 @@ A new site can start with example pages and blocks. While any are left, Settings
 ## Publish
 
 <Note>
-  Changes to the site email and font delivery are a **draft** until you press **Publish**.
+  Changes to the site email are a **draft** until you press **Publish**.
   Analytics saves with its own button, and snapshots act right away: neither waits for Publish.
 </Note>
 

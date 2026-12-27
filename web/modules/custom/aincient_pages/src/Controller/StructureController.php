@@ -95,12 +95,18 @@ final class StructureController implements ContainerInjectionInterface {
     if ($title === '' || mb_strlen($title) > 255) {
       return new JsonResponse(['error' => 'Give the page a title (at most 255 characters).'], 400);
     }
+    if (!$this->entityTypeManager->getAccessControlHandler('node')->createAccess('aincient_page')) {
+      return new JsonResponse(['error' => 'You don’t have permission to create pages.'], 403);
+    }
     $state = $this->pages->saveDraft(['type' => 'landing', 'title' => $title, 'sections' => []]);
     $node = $state ? $this->entityTypeManager->getStorage('node')->load((int) ($state['node_id'] ?? 0)) : NULL;
     if (!$node instanceof ContentEntityInterface) {
       return new JsonResponse(['error' => 'The page could not be created.'], 500);
     }
-    $this->structure->placeUnder($node, $parent);
+    // The page goes with it: the route keeps all of this, or nothing.
+    if (!$this->structure->placeUnder($node, $parent)) {
+      return new JsonResponse(['error' => 'The page it should go under is no longer in Navigation. No page was added.'], 409);
+    }
     $edit = ConsoleDeepLink::editUrl($node);
     return new JsonResponse([
       'page' => (int) $node->id(),

@@ -25,3 +25,9 @@ aincient_chat.settings:
   description: 'Configure the chat layer defaults (the FlowDrop workflow the console runs, …).'
   route_name: aincient_chat.settings
   parent: system.admin_config_ui
+
+aincient_chat.run_records:
+  title: 'Records of assistant runs'
+  description: 'How long the site keeps what the assistants did step by step, and how much space it takes.'
+  route_name: aincient_chat.run_records
+  parent: system.admin_config_ui

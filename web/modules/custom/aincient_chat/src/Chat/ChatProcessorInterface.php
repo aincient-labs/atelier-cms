@@ -29,11 +29,14 @@ interface ChatProcessorInterface {
    *   the page draft + translation directive, or the brand preview draft).
    *   Passed as a declared workflow input for this turn only; never persisted
    *   to the conversation buffer.
+   * @param \Drupal\aincient_chat\Chat\TurnRequest|null $request
+   *   The turn's number, files and card, from the console. Without one it gets
+   *   a number of its own (drush commands).
    *
    * @return \Generator<\Drupal\aincient_chat\Event\ChatEvent>
    *   The turn's events, in order.
    */
-  public function processTurn(string $message, string $threadId, ?string $flowOverride = NULL, ?string $workflow = NULL, array $clientContext = []): \Generator;
+  public function processTurn(string $message, string $threadId, ?string $flowOverride = NULL, ?string $workflow = NULL, array $clientContext = [], ?TurnRequest $request = NULL): \Generator;
 
   /**
    * Resume a paused human-in-the-loop turn with the user's answer.
@@ -44,10 +47,12 @@ interface ChatProcessorInterface {
    *   The user's answer (shaped per the interrupt's schema).
    * @param string $threadId
    *   The conversation thread id.
+   * @param \Drupal\aincient_chat\Chat\TurnRequest|null $request
+   *   The number of this answer; without one it gets its own.
    *
    * @return \Generator<\Drupal\aincient_chat\Event\ChatEvent>
    *   The continuation's events, in order (ending in DONE).
    */
-  public function resumeInterrupt(string $interruptId, mixed $response, string $threadId): \Generator;
+  public function resumeInterrupt(string $interruptId, mixed $response, string $threadId, ?TurnRequest $request = NULL): \Generator;
 
 }

@@ -96,7 +96,7 @@ final class ProposeMediaName extends CapabilityBase implements ExecutableCapabil
    * {@inheritdoc}
    */
   public function execute(): void {
-    if (!$this->currentUser->hasPermission('administer aincient pages')) {
+    if (!self::mayUseStudio($this->currentUser, 'media')) {
       $this->result = 'Error: you do not have permission to edit media.';
       return;
     }

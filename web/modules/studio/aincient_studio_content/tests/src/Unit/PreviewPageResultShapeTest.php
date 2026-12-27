@@ -35,6 +35,17 @@ final class PreviewPageResultShapeTest extends UnitTestCase {
     $this->assertSame('refused', PreviewPage::status(TRUE, 0, 1));
   }
 
+  /**
+   * Stored, but not in the draft yet: "refused" would have them sent twice.
+   */
+  public function testWaitingEditsAreNotSentAgain(): void {
+    $summary = PreviewPage::summary('pending', 1, 0, [], [], NULL);
+    $this->assertStringNotContainsString('REFUSED', $summary);
+    $this->assertStringContainsString('1 REFUSED: set_meta: too long.', PreviewPage::summary('pending', 2, 0, [['op' => 'set_meta', 'reason' => 'too long']], [], NULL));
+    $this->assertStringContainsString('do not send them again', $summary);
+    $this->assertStringContainsString('Do NOT send them again', (string) PreviewPage::note('pending', []));
+  }
+
   public function testAppliedSummaryNamesTheOrder(): void {
     $summary = PreviewPage::summary('applied', 1, 1, [], [], self::SECTIONS);
     $this->assertStringStartsWith('Applied 1 page edit', $summary);

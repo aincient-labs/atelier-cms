@@ -42,6 +42,9 @@ enum ChatEventType: string {
   // console renames the sidebar row live instead of waiting for the next
   // /threads refresh. Emitted at most once per thread, after DONE.
   case THREAD_TITLE = 'thread_title';
+  // What became of this turn, by its number: `accepted`, `stored`, then its end,
+  // or why it did not start ({@see \Drupal\aincient_chat\Chat\TurnDoor}).
+  case TURN = 'turn';
   case ERROR = 'error';
   case DONE = 'done';
 }

@@ -118,7 +118,7 @@ final class PageMetatags {
         return $tags;
       }
     }
-    $derived = MetaDescriptionFallback::derive($this->pageStore->resolve($node));
+    $derived = MetaDescriptionFallback::derive($this->pageStore->installed($this->pageStore->resolve($node)));
     if ($derived !== '') {
       $tags['description'] = $derived;
     }

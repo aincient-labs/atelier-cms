@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_pages\Controller;
 
+use Drupal\aincient_core\File\ImageUploadValidator;
+use Drupal\aincient_core\File\UploadRefusedException;
 use Drupal\aincient_pages\MediaRepository;
 use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -59,14 +61,18 @@ final class MediaController implements ContainerInjectionInterface {
   public function upload(Request $request): JsonResponse {
     $file = $request->files->get('file');
     if ($file === NULL) {
-      return new JsonResponse(['error' => 'Expected a multipart "file" upload.'], 400);
+      return new JsonResponse(['error' => ImageUploadValidator::noFile($request)], 400);
     }
     $alt = $request->request->get('alt');
     try {
       $row = $this->media->createFromUpload($file, is_string($alt) ? $alt : NULL);
     }
-    catch (\Throwable $e) {
+    catch (UploadRefusedException $e) {
       return new JsonResponse(['error' => $e->getMessage()], 422);
+    }
+    catch (\Throwable $e) {
+      \Drupal::logger('aincient_pages')->error('A picture could not be saved: @message', ['@message' => $e->getMessage(), 'exception' => $e]);
+      return new JsonResponse(['error' => 'The picture could not be saved. Nothing was kept of it.'], 500);
     }
     return new JsonResponse(['item' => $row], 201);
   }

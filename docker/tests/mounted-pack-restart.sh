@@ -14,10 +14,14 @@
 #      enables it;
 #   2. recreating the app container (empty modules/packs, same database)
 #      converges `ok` — not `missing-code` — and the pack is still enabled;
-#   3. the site serves 200 and the database was not rolled back.
+#   3. the site serves 200 and the database was not rolled back;
+#   4. a component file of the pack that nobody can read does not stop the
+#      next start: converge `ok`, front page and sign-in 200, the pack's name on
+#      the status report.
 #
 #   NEW_IMAGE=atelier-cms:candidate bash $0
 set -euo pipefail
+. "$(dirname "$0")/found.sh"
 
 DOCKER_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CMS_DIR="$(cd "$DOCKER_DIR/.." && pwd)"
@@ -30,13 +34,16 @@ export HASH_SALT="mpack-$(openssl rand -hex 16)"
 export HTTP_PORT="${HTTP_PORT:-8092}"
 WORK="$(mktemp -d)"
 mkdir -p "$WORK/packs.d"
+# A copy, as step 4 breaks it.
+cp -R "$PACK_SRC" "$WORK/$PACK"
+chmod -R a+rX "$WORK"
 printf 'module: %s\n' "$PACK" >"$WORK/packs.d/pack.yml"
 # Mounted the DEV-STACK way: under /opt/drupal/packs, linked by converge.
 cat >"$WORK/compose.pack.yaml" <<YAML
 services:
   app:
     volumes:
-      - $PACK_SRC:/opt/drupal/packs/$PACK:ro
+      - $WORK/$PACK:/opt/drupal/packs/$PACK:ro
       - $WORK/packs.d:/opt/drupal/packs.d:ro
 YAML
 COMPOSE=(docker compose -p atelier-mpack -f "$DOCKER_DIR/compose.yaml" -f "$WORK/compose.pack.yaml")
@@ -76,7 +83,7 @@ echo "== recreate the app container: empty modules/packs, same database =="
 AINCIENT_IMAGE="$NEW_IMAGE" "${COMPOSE[@]}" up -d --force-recreate app >/dev/null
 r=$(await_converge)
 [ "$r" = "ok" ] || bad "recreated container did not converge (converge.result='${r:-<none>}'; missing-code = the bug)"
-"${COMPOSE[@]}" logs app 2>/dev/null | grep -q "REFUSING TO UPGRADE" && bad "converge refused the swap as missing code"
+"${COMPOSE[@]}" logs app 2>/dev/null | found "REFUSING TO UPGRADE" && bad "converge refused the swap as missing code"
 ok "converged ok after the swap"
 [ "$(pack_enabled)" = "1" ] || bad "the pack is no longer enabled after the swap"
 got=$(drush state:get aincient.test_mpack_marker --format=string 2>/dev/null | tr -d '[:space:]')
@@ -86,4 +93,19 @@ ok "pack still enabled; database kept (no restore)"
 code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${HTTP_PORT}/user/login")
 [ "$code" = "200" ] || bad "/user/login returned $code after the swap"
 ok "site serves 200"
+echo "== a component file of the pack is torn, and the app starts again =="
+file=$(find "$WORK/$PACK/components" -name '*.component.yml' | sort | head -1)
+printf 'name: Torn\nprops: {type: object\n  properties: [\n' >"$file"
+"${COMPOSE[@]}" exec -T app sh -c 'rm -f /shared/converge.result' >/dev/null 2>&1 || true
+AINCIENT_IMAGE="$NEW_IMAGE" "${COMPOSE[@]}" up -d --force-recreate app >/dev/null
+r=$(await_converge)
+[ "$r" = "ok" ] || bad "a torn component file stops the start (converge.result='${r:-<none>}')"
+drush cr >/dev/null || bad "the caches cannot be cleared with a torn component file"
+for path in / /user/login; do
+  code=$(curl -sL -o /dev/null -w '%{http_code}' "http://localhost:${HTTP_PORT}$path")
+  [ "$code" = "200" ] || bad "$path returned $code with a torn component file"
+done
+name=$(basename "$file" .component.yml)
+drush core:requirements --format=json 2>/dev/null | found "$PACK:$name" || bad "the status report does not name $PACK:$name"
+ok "site serves 200; the status report names $PACK:$name"
 echo "PASS mounted-pack-restart"

@@ -19,7 +19,7 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * Publish; the agent never persists brand (see the studio-only convention). This
  * hand-editable form exists so an operator can still edit every design token +
  * guideline directly when the console/agent isn't available — reachable by URL
- * at /admin/config/content/aincient-brand. Fields are GENERATED from the token
+ * at /admin/config/content/atelier-brand. Fields are GENERATED from the token
  * registry (DesignTokens), grouped by tier; a blank field means "inherit the
  * default". Each value is validated per type (the same registry gate the studio
  * uses). Saved overrides are injected at render time, reskinning every page with
@@ -65,26 +65,15 @@ final class BrandForm extends ConfigFormBase {
       '#type' => 'details',
       '#title' => $this->t('Web fonts'),
       '#open' => TRUE,
-      '#description' => $this->t('Google Font families to load (one per line). After loading a font, reference it in the <em>font_display</em> / <em>font_sans</em> token below.'),
+      '#description' => $this->t('Google Font families this site uses (one per line). Atelier downloads them to this site when you save, so visitors never load them from Google. Then name the font in the <em>font_display</em> / <em>font_sans</em> token below.'),
     ];
     $form['webfonts']['font_families'] = [
       '#type' => 'textarea',
       '#title' => $this->t('Families'),
       '#rows' => 3,
-      '#default_value' => implode("\n", $config->get('font_families') ?: ['Inter', 'Inter Tight']),
+      '#default_value' => implode("\n", $config->get('font_families') ?: []),
       '#placeholder' => "Inter\nPlayfair Display",
     ];
-    $form['webfonts']['font_delivery'] = [
-      '#type' => 'radios',
-      '#title' => $this->t('Font delivery'),
-      '#options' => [
-        BrandRepository::DELIVERY_SELFHOST => $this->t('Self-host (private) — vendor the fonts to this site, so visitors load them from your own origin. No third-party request, no cookie banner needed.'),
-        BrandRepository::DELIVERY_GOOGLE => $this->t('Load from Google Fonts — brand fonts that don\'t ship with Atelier load from Google once visitors consent (a banner asks first); until they accept, the system font is shown and nothing is sent to Google.'),
-      ],
-      '#default_value' => $config->get('font_delivery') ?: BrandRepository::DELIVERY_GOOGLE,
-      '#description' => $this->t('How the families above reach your public pages. Self-host is the strongest privacy posture (GDPR); it fetches the fonts once when you save.'),
-    ];
-
     // Design tokens — one details per tier; fields generated from the registry.
     foreach (DesignTokens::TIERS as $tier) {
       $group = $this->designTokens->byTier($tier);
@@ -114,22 +103,6 @@ final class BrandForm extends ConfigFormBase {
       }
     }
 
-    $form['assets'] = [
-      '#type' => 'details',
-      '#title' => $this->t('Logo'),
-      '#open' => FALSE,
-      '#tree' => TRUE,
-    ];
-    $logoFid = (int) $identity->get('logo');
-    $form['assets']['logo'] = [
-      '#type' => 'managed_file',
-      '#title' => $this->t('Logo'),
-      '#upload_location' => 'public://atelier/brand',
-      '#default_value' => $logoFid ? [$logoFid] : [],
-      '#upload_validators' => ['FileExtension' => ['extensions' => 'png jpg jpeg svg webp']],
-      '#description' => $this->t('Shown in the header and footer of every page.'),
-    ];
-
     $form['footer'] = [
       '#type' => 'details',
       '#title' => $this->t('Footer'),
@@ -147,7 +120,27 @@ final class BrandForm extends ConfigFormBase {
       '#default_value' => $identity->get('footer_note') ?? '',
     ];
 
+    // The whole brand is saved, so the form knows which one it was opened with.
+    $form['aincient_opened'] = ['#type' => 'hidden', '#default_value' => $this->savedBrand()];
+
     return parent::buildForm($form, $form_state);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function validateForm(array &$form, FormStateInterface $form_state): void {
+    parent::validateForm($form, $form_state);
+    if (!hash_equals($this->savedBrand(), (string) $form_state->getValue('aincient_opened'))) {
+      $form_state->setErrorByName('', $this->t('Somebody changed the brand since you opened this form, so nothing was saved. Load the page again and make your change there.'));
+    }
+  }
+
+  /**
+   * Stands for the brand as it is saved now.
+   */
+  private function savedBrand(): string {
+    return hash('sha256', serialize(array_map(fn(string $name): array => $this->configFactory()->get($name)->getRawData(), $this->getEditableConfigNames())));
   }
 
   /** Per-field validation: a non-empty value must be valid for its token type. */
@@ -172,43 +165,27 @@ final class BrandForm extends ConfigFormBase {
       }
     }
 
-    $guidelines = [];
+    // What this form does not show stays as it is; so does the logo, which is
+    // chosen in Identity.
+    $guidelines = (array) $this->config(SiteIdentity::CONFIG)->get('guidelines');
     foreach (SiteIdentity::GUIDELINE_KEYS as $key) {
-      $guidelines[$key] = trim((string) $form_state->getValue(['guidelines', $key]));
-    }
-
-    // Logo: persist the uploaded file (permanent + usage so it isn't GC'd).
-    $logo = $form_state->getValue(['assets', 'logo']);
-    $fid = !empty($logo[0]) ? (int) $logo[0] : 0;
-    if ($fid) {
-      $file = \Drupal::entityTypeManager()->getStorage('file')->load($fid);
-      if ($file && !$file->isPermanent()) {
-        $file->setPermanent();
-        $file->save();
-        \Drupal::service('file.usage')->add($file, 'aincient_pages', 'config', 'brand');
-      }
+      $guidelines[$key] = trim((string) ($form_state->getValue(['guidelines', $key]) ?? $guidelines[$key] ?? ''));
     }
 
     // Web fonts: one family per line, kept only if it's a safe family name.
     $fonts = preg_split('/\r\n|\r|\n/', (string) $form_state->getValue('font_families')) ?: [];
     $fonts = array_values(array_filter(array_map('trim', $fonts), [BrandRepository::class, 'isFontName']));
 
-    $delivery = $form_state->getValue('font_delivery') === BrandRepository::DELIVERY_SELFHOST
-      ? BrandRepository::DELIVERY_SELFHOST
-      : BrandRepository::DELIVERY_GOOGLE;
-
     // Foundations (tokens + fonts) and brand identity live in separate configs.
-    // Saving aincient_pages.brand fires BrandConfigSubscriber, which vendors the
-    // fonts locally when delivery is self-host.
+    // Saving aincient_pages.brand fires BrandConfigSubscriber, which downloads
+    // the fonts this site does not have yet.
     $this->config(BrandRepository::CONFIG)
       ->set('tokens', $tokens)
       ->set('font_families', $fonts)
-      ->set('font_delivery', $delivery)
       ->save();
 
     $this->config(SiteIdentity::CONFIG)
       ->set('guidelines', $guidelines)
-      ->set('logo', $fid)
       ->set('footer_note', trim((string) $form_state->getValue(['footer', 'footer_note'])))
       ->save();
 

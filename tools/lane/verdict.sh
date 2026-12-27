@@ -62,6 +62,7 @@ done < <(jq -r 'map(select(.job == "phpunit" and .db != null)) | group_by(.db)[]
            elif .grype.skipped then "; grype skipped (\(.grype.skipped))"
            else "; grype: \(.grype.blocking) blocking, \(.grype.high_critical_ids) High/Critical ids (fixable or not), \(.grype.matches) matches, \(.grype.ignored) ignored (\(.grype.duration_s)s)" end)
       elif .job == "contract" then "Schemathesis exit \(.contract.rc // "?"), \(.contract.reports // 0) report(s)"
+      elif .job == "browser" then "\(.browser.passed // 0) passed, \(.browser.failed // 0) failed, \(.browser.flaky // 0) flaky, \(.browser.skipped // 0) skipped"
       elif .job == "floor" then (if .floor.skipped then "skipped (\(.floor.skipped))"
         elif .floor.error then "FAILED: \(.floor.error)"
         elif .status != "pass" then "FAILED (no reason recorded)"

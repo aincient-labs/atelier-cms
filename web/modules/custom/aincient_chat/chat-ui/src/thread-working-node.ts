@@ -22,7 +22,12 @@
  * re-render when one lands.
  */
 
-export type WorkingNode = { nid: number; langcode: string | null; title?: string };
+import { request } from "./request";
+import { apiUrl } from "./console-config";
+
+/** `doc`: a page unless said otherwise. A block's `nid` is its media id: the
+ *  same number may be some page's. */
+export type WorkingNode = { nid: number; langcode: string | null; doc?: "page" | "block"; title?: string };
 
 const nodes = new Map<string, WorkingNode>();
 const listeners = new Set<() => void>();
@@ -59,14 +64,26 @@ export function rememberThreadWorkingNode(
   // Home-once — a thread never migrates rooms.
   if (prev && prev.nid !== wn.nid) return;
   const title = wn.title ?? prev?.title;
-  if (prev && prev.nid === wn.nid && prev.langcode === (wn.langcode ?? null) && prev.title === title) {
+  const doc = prev?.doc ?? wn.doc;
+  if (prev && prev.nid === wn.nid && prev.langcode === (wn.langcode ?? null) && prev.title === title && prev.doc === doc) {
     return;
   }
-  nodes.set(remoteId, { nid: wn.nid, langcode: wn.langcode ?? null, ...(title ? { title } : {}) });
+  nodes.set(remoteId, { nid: wn.nid, langcode: wn.langcode ?? null, ...(doc ? { doc } : {}), ...(title ? { title } : {}) });
   emit();
 }
 
 /** The resource a thread is homed to, or undefined when it never homed. */
 export function threadWorkingNode(remoteId: string | undefined): WorkingNode | undefined {
   return remoteId ? nodes.get(remoteId) : undefined;
+}
+
+/**
+ * The conversation composed a page or block and its first save made the node: tie them,
+ * here and on the server. Until then the page is only in the conversation, and
+ * opening that builds it again; after it, that would be a second copy. When the
+ * server is not reached, the next message on the page does it.
+ */
+export function homeThread(remoteId: string, wn: WorkingNode): void {
+  rememberThreadWorkingNode(remoteId, wn);
+  void request(apiUrl(`/chat/thread/${encodeURIComponent(remoteId)}/home`), { json: { nid: wn.nid, langcode: wn.langcode, ...(wn.doc === "block" ? { doc: wn.doc } : {}) }, keepalive: true });
 }

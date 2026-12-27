@@ -57,7 +57,7 @@ tags:
   - name: chat
     description: Chat turns, the event stream, human-in-the-loop answers, threads.
   - name: pages
-    description: Content studio — pages, global blocks, editorial workflow, editor lock.
+    description: Content studio — pages, global blocks, editorial workflow.
   - name: media
     description: Media studio and the shared media/reference pickers.
   - name: brand
@@ -244,6 +244,27 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ThreadPage'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+  /chat/thread/{thread_id}/stop:
+    parameters:
+      - $ref: '#/components/parameters/ThreadId'
+    post:
+      tags: [chat]
+      operationId: stopThread
+      security: [{drupalSession: [], csrfToken: []}]
+      summary: End the running turn at its next step; its own stream says what it did.
+      responses:
+        '200':
+          description: Result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [thread_id, stopping]
+                properties:
+                  thread_id: {type: string}
+                  stopping: {type: boolean, description: "False when no turn is running (yet, or any more)."}
         '401': {$ref: '#/components/responses/AuthFailed'}
         '403': {$ref: '#/components/responses/RouteDenied'}
   /chat/thread/{thread_id}/archive:
@@ -492,7 +513,7 @@ paths:
       tags: [pages]
       operationId: savePageDraft
       security: [{drupalSession: [], csrfToken: []}]
-      summary: Save the working schema as a forward draft (create when no node_id).
+      summary: Create a page from the working schema, as a draft.
       requestBody:
         required: true
         content:
@@ -504,13 +525,36 @@ paths:
         '401': {$ref: '#/components/responses/AuthFailed'}
         '403': {$ref: '#/components/responses/DeniedEither'}
         '404': {$ref: '#/components/responses/NotFound'}
-        '409': {$ref: '#/components/responses/PageWriteConflict'}
+        '409': {$ref: '#/components/responses/RevisionConflict'}
+        '422': {$ref: '#/components/responses/ReloadNeeded'}
+  /page/going-live:
+    post:
+      tags: [pages]
+      operationId: pageGoingLive
+      security: [{drupalSession: [], csrfToken: []}]
+      summary: What changes on the live page if it goes live now, and who changed it. Writes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GoingLiveRequest'}
+      responses:
+        '200':
+          description: The list, and what it is about.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GoingLive'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/DeniedEither'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/DraftDoesNotFit'}
   /page/publish:
     post:
       tags: [pages]
       operationId: publishPage
       security: [{drupalSession: [], csrfToken: []}]
-      summary: Write the latest schema (if sent) and publish it.
+      summary: Publish a recorded version.
       requestBody:
         required: true
         content:
@@ -522,7 +566,8 @@ paths:
         '401': {$ref: '#/components/responses/AuthFailed'}
         '403': {$ref: '#/components/responses/DeniedEither'}
         '404': {$ref: '#/components/responses/NotFound'}
-        '409': {$ref: '#/components/responses/PageWriteConflict'}
+        '409': {$ref: '#/components/responses/RevisionConflict'}
+        '422': {$ref: '#/components/responses/ReloadNeeded'}
   /page/submit-review:
     post:
       tags: [pages]
@@ -537,6 +582,7 @@ paths:
         '403': {$ref: '#/components/responses/DeniedEither'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/RevisionConflict'}
+        '422': {$ref: '#/components/responses/ReloadNeeded'}
   /page/approve:
     post:
       tags: [pages]
@@ -550,7 +596,7 @@ paths:
       tags: [pages]
       operationId: pageReject
       security: [{drupalSession: [], csrfToken: []}]
-      summary: Transition reject.
+      summary: Transition reject ("Take back to draft").
       requestBody: {$ref: '#/components/requestBodies/Transition'}
       responses: *pageTransitionResponses
   /page/archive:
@@ -598,6 +644,7 @@ paths:
         '403': {$ref: '#/components/responses/RouteDenied'}
         '404': {$ref: '#/components/responses/NotFoundEither'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ReloadNeeded'}
   /page/{node}/converge:
     parameters:
       - $ref: '#/components/parameters/Node'
@@ -636,7 +683,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/PageSaveRequest'}
+            schema: {$ref: '#/components/schemas/BlockSaveRequest'}
       responses: &blockWriteResponses
         '200': {$ref: '#/components/responses/BlockWriteOk'}
         '400': {$ref: '#/components/responses/BadRequest'}
@@ -644,6 +691,29 @@ paths:
         '403': {$ref: '#/components/responses/DeniedEither'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/RevisionConflict'}
+        '422': {$ref: '#/components/responses/ReloadNeeded'}
+  /block/going-live:
+    post:
+      tags: [pages]
+      operationId: blockGoingLive
+      security: [{drupalSession: [], csrfToken: []}]
+      summary: What changes on the live block if it goes live now, and who changed it. Writes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GoingLiveRequest'}
+      responses:
+        '200':
+          description: The list, and what it is about.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GoingLive'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/DeniedEither'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/DraftDoesNotFit'}
   /block/publish:
     post:
       tags: [pages]
@@ -704,53 +774,6 @@ paths:
       summary: Run any held transition of the block's workflow by id.
       requestBody: {$ref: '#/components/requestBodies/NamedTransition'}
       responses: *blockWriteResponses
-  /page/lock/acquire:
-    post:
-      tags: [pages]
-      operationId: acquirePageLock
-      security: [{drupalSession: [], csrfToken: []}]
-      summary: Take (or report) the single-writer editor lock for a page translation.
-      description: Permission `use aincient studio content` OR `use aincient studio checks`.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/LockAcquireRequest'}
-      responses:
-        '200':
-          description: Lock outcome.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/LockAcquireResult'}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '401': {$ref: '#/components/responses/AuthFailed'}
-        '403': {$ref: '#/components/responses/DeniedEither'}
-        '404': {$ref: '#/components/responses/NotFound'}
-  /page/lock/release:
-    post:
-      tags: [pages]
-      operationId: releasePageLock
-      security: [{drupalSession: [], csrfToken: []}]
-      summary: Release the editor lock (a non-matching token no-ops unless force).
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/LockReleaseRequest'}
-      responses:
-        '200':
-          description: Released or not.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [released]
-                properties:
-                  released: {type: boolean}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '401': {$ref: '#/components/responses/AuthFailed'}
-        '403': {$ref: '#/components/responses/DeniedEither'}
-        '404': {$ref: '#/components/responses/NotFound'}
   /reference/search:
     get:
       tags: [media]
@@ -958,6 +981,11 @@ paths:
         '401': {$ref: '#/components/responses/AuthFailed'}
         '403': {$ref: '#/components/responses/DeniedEither'}
         '404': {$ref: '#/components/responses/NotFoundEither'}
+        '409':
+          description: It is still used; `placements` says where.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StillUsed'}
         '422': {$ref: '#/components/responses/Unprocessable'}
 
   # ───────────────────────────── brand ─────────────────────────────
@@ -979,26 +1007,11 @@ paths:
       tags: [brand]
       operationId: publishBrand
       security: [{drupalSession: [], csrfToken: []}]
-      summary: Publish the working token diff (the brand's one global write).
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/BrandSaveRequest'}
+      summary: Refused with 422 `reload`. A tab from before 0.45.0 publishes here; the brand is edited in its shared draft.
       responses:
-        '200':
-          description: Applied.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/BrandSaveResult'}
-        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/AuthFailed'}
         '403': {$ref: '#/components/responses/RouteDenied'}
-        '422':
-          description: No valid token changes.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/BrandRejected'}
+        '422': {$ref: '#/components/responses/ReloadNeeded'}
   /brand/status:
     post:
       tags: [brand]
@@ -1051,7 +1064,7 @@ paths:
       tags: [brand]
       operationId: saveChrome
       security: [{drupalSession: [], csrfToken: []}]
-      summary: Persist the provided chrome/identity/menus/privacy keys (merge by key).
+      summary: Persist the provided chrome/identity/menus keys (merge by key).
       requestBody:
         required: true
         content:
@@ -1064,6 +1077,36 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ChromeSaveResult'}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/AuthFailed'}
+        '403': {$ref: '#/components/responses/RouteDenied'}
+        '409':
+          description: A menu or the structure was changed since it was read (`code` is `changed`). Nothing was saved; the saved state comes along.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChromeChanged'}
+        '422':
+          description: |
+            Refused, nothing was saved: a site address or path segment that cannot be used, or (`code` is
+            `reload`) a menu or the structure without its version, or the brand, which has its own draft.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+  /chrome/fonts/retry:
+    post:
+      tags: [brand]
+      operationId: retryBrandFonts
+      security: [{drupalSession: [], csrfToken: []}]
+      summary: Try again to download the brand fonts this site does not have.
+      responses:
+        '200':
+          description: Where each font stands now.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [privacy]
+                properties:
+                  privacy: {type: object}
         '401': {$ref: '#/components/responses/AuthFailed'}
         '403': {$ref: '#/components/responses/RouteDenied'}
   /demo/brand:
@@ -1157,9 +1200,10 @@ components:
         application/json:
           schema:
             type: object
-            required: [langcode]
+            required: [langcode, base_vid]
             properties:
               langcode: {type: string, minLength: 1, description: Empty or missing = 400.}
+              base_vid: {type: integer, minimum: 1, maximum: 2147483647, description: The version that was seen. Missing = 422 `reload`.}
 
   responses:
     ChatStream:
@@ -1223,19 +1267,27 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
+    DraftDoesNotFit:
+      description: The shared draft does not fit with the saved version. `code` says why.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error, code]
+            properties:
+              error: {type: string}
+              code: {type: string}
+              facts: {type: object}
     RevisionConflict:
       description: Stale `base_vid` — the doc advanced since it was loaded.
       content:
         application/json:
           schema: {$ref: '#/components/schemas/RevisionConflict'}
-    PageWriteConflict:
-      description: Lost editor lock (`lock_conflict`) or stale `base_vid` (`conflict`).
+    ReloadNeeded:
+      description: A tab from before an update. Not a 409, which the console of 0.44.0 answers by dropping what was typed.
       content:
         application/json:
-          schema:
-            oneOf:
-              - {$ref: '#/components/schemas/LockConflict'}
-              - {$ref: '#/components/schemas/RevisionConflict'}
+          schema: {$ref: '#/components/schemas/ReloadNeeded'}
     PageWriteOk:
       description: The post-write editorial envelope.
       content:
@@ -1254,13 +1306,12 @@ components:
       required: [error]
       properties:
         error: {type: string}
-    LockConflict:
+    ReloadNeeded:
       type: object
-      required: [error, lock_conflict, holder]
+      required: [error, code]
       properties:
         error: {type: string}
-        lock_conflict: {const: true}
-        holder: {$ref: '#/components/schemas/LockHolderOrNull'}
+        code: {const: reload}
     RevisionConflict:
       type: object
       required: [error, conflict, base_vid, current_vid]
@@ -1269,12 +1320,12 @@ components:
         conflict: {const: true}
         base_vid: {type: [integer, 'null']}
         current_vid: {type: [integer, 'null']}
-    BrandRejected:
+    StillUsed:
       type: object
-      required: [error, rejected]
+      required: [error, placements]
       properties:
         error: {type: string}
-        rejected: {type: array, items: {type: string}}
+        placements: {type: array, items: {type: string}}
     BrandStageInvalid:
       type: object
       required: [error, allowed]
@@ -1351,6 +1402,9 @@ components:
           properties:
             nid: {type: [integer, string]}
             langcode: {type: string}
+            draft: {type: integer, description: The shared draft the page is open in. The agent's edits are written there.}
+            draft_version: {type: integer, description: The version of that draft in `page_context`. The agent's edits are merged with what others changed since.}
+            draft_undecided: {type: boolean, description: The person has yet to choose what to do with somebody else's work in the draft. The agent writes nothing.}
         context_refs:
           type: array
           items: {type: string, pattern: '^context:\d+$'}
@@ -1770,9 +1824,12 @@ components:
             - {type: 'null'}
     PageApplyResult:
       type: object
-      required: [schema, rejected]
+      required: [schema, base, rejected]
       properties:
         schema: {$ref: '#/components/schemas/PageSchema'}
+        base:
+          description: The sent schema, tidied as `schema` is, without the ops.
+          allOf: [{$ref: '#/components/schemas/PageSchema'}]
         rejected:
           type: array
           items:
@@ -1794,7 +1851,6 @@ components:
     WriteMeta:
       type: object
       properties:
-        token: {type: string, description: Editor-lock fencing token (page writes).}
         studio: {type: string, description: Co-author studio key.}
         agent: {type: string, description: "Co-author agent id (accepted; the console never sends it)."}
         thread: {type: string}
@@ -1811,25 +1867,81 @@ components:
           required: [schema]
           properties:
             schema: {$ref: '#/components/schemas/WritableSchema'}
-            node_id: {$ref: '#/components/schemas/EntityIdRef'}
             langcode: {type: string}
-            base_vid: {type: integer, minimum: 1, maximum: 2147483647, description: "Revision the edit started from (int4; larger = 400)."}
+            # With an id: 422 `reload`. A page that exists is edited in its shared draft.
+            node_id: false
+    BlockSaveRequest:
+      description: A new block, or with `node_id` the next version of one, which needs the version that was seen.
+      anyOf:
+        - allOf:
+            - {$ref: '#/components/schemas/WriteMeta'}
+            - type: object
+              required: [schema]
+              properties:
+                schema: {$ref: '#/components/schemas/WritableSchema'}
+                langcode: {type: string}
+                node_id: false
+        - allOf:
+            - {$ref: '#/components/schemas/WriteMeta'}
+            - type: object
+              required: [schema, node_id, base_vid]
+              properties:
+                schema: {$ref: '#/components/schemas/WritableSchema'}
+                langcode: {type: string}
+                node_id: {$ref: '#/components/schemas/EntityIdRef'}
+                base_vid: {type: integer, minimum: 1, maximum: 2147483647, description: The version that was seen. Missing = 422 `reload`.}
+    GoingLiveRequest:
+      type: object
+      description: Without `node_id` the document was never saved, and `schema` is required.
+      anyOf: [{required: [node_id]}, {required: [schema]}]
+      properties:
+        node_id: {$ref: '#/components/schemas/EntityIdRef'}
+        langcode: {type: string}
+        schema:
+          type: object
+          description: What the editor is about to save, where that is not in a shared draft (a block).
+        saved:
+          type: boolean
+          description: Only the saved version goes on, not what the shared draft has beyond it.
+    GoingLive:
+      type: object
+      required: [first, changes, others, shown]
+      properties:
+        first: {type: boolean, description: Nothing of it is live yet; `changes` is what is on it.}
+        changes:
+          type: array
+          items:
+            type: object
+            required: [label, text, gone, by]
+            properties:
+              label: {type: string}
+              text: {type: string, description: What is new.}
+              gone: {type: string, description: What is not there any more, nor changed into something else.}
+              by: {type: array, items: {type: string}}
+        others: {type: array, items: {type: string}, description: Who else took part.}
+        shown:
+          type: object
+          description: What the list is about, for the save that follows.
+          properties:
+            draft: {type: integer}
+            version: {type: integer}
+            page: {type: string}
+            vid: {type: integer}
     PagePublishRequest:
       allOf:
         - {$ref: '#/components/schemas/WriteMeta'}
         - type: object
-          required: [node_id]
+          required: [node_id, base_vid]
           properties:
             node_id: {$ref: '#/components/schemas/EntityIdRef'}
-            schema: {$ref: '#/components/schemas/WritableSchema'}
             langcode: {type: string}
-            base_vid: {type: integer, minimum: 1, maximum: 2147483647}
+            base_vid: {type: integer, minimum: 1, maximum: 2147483647, description: The recorded version that goes live.}
     TransitionRequest:
       type: object
-      required: [node_id]
+      required: [node_id, base_vid]
       properties:
         node_id: {$ref: '#/components/schemas/EntityIdRef'}
-        base_vid: {type: integer, minimum: 1, maximum: 2147483647}
+        base_vid: {type: integer, minimum: 1, maximum: 2147483647, description: The version that was seen. Missing = 422 `reload`.}
         langcode: {type: string}
         studio: {type: string}
     LayoutModeResult:
@@ -1849,11 +1961,42 @@ components:
         link: {const: true}
         embed: {const: true}
         block: {const: true}
-        multiline: {const: true}
+        label: {type: string}
+        help: {type: string}
+        control: {enum: [line, raw, number, multiline, markdown, icon]}
+        add: {type: string}
         boolean: {const: true}
+        list: {const: true}
         panels: {const: true}
         enum: {type: array, items: {type: string}}
+        empty_label: {type: string}
+        options: {type: object, additionalProperties: {type: string}}
+        default: {type: string}
+        initial: {type: string}
+        min: {type: number}
+        max: {type: number}
+        decimal: {const: true}
+        show_when: {type: object, additionalProperties: {type: array, items: {type: string}}}
         shape: {type: string}
+        fields: {type: object, additionalProperties: {$ref: '#/components/schemas/FieldText'}}
+        max_rows: {type: integer}
+        row_defaults: {type: object}
+        enum_fields: {type: object, additionalProperties: {type: array, items: {type: string}}}
+        list_fields: {type: array, items: {type: string}}
+        boolean_fields: {type: array, items: {type: string}}
+    FieldText:
+      type: object
+      required: [label, control]
+      properties:
+        label: {type: string}
+        help: {type: string}
+        control: {enum: [line, raw, number, multiline, markdown, icon]}
+        add: {type: string}
+        options: {type: object, additionalProperties: {type: string}}
+        default: {type: string}
+        min: {type: number}
+        max: {type: number}
+        decimal: {const: true}
     ManifestEntry:
       type: object
       required: [component, use, props]
@@ -1894,9 +2037,11 @@ components:
         retired: {type: array, items: {$ref: '#/components/schemas/ManifestEntry'}}
         discovered_variants: {type: [object, array]}
         tones: {type: [object, array]}
+        tone_colors: {type: object, additionalProperties: {type: [object, array], additionalProperties: {type: string}}}
         hero_variants: {type: array}
         variants: {type: [object, array]}
         prop_vocab: {type: [object, array]}
+        universal_fields: {type: object, additionalProperties: {$ref: '#/components/schemas/FieldText'}}
         image_props: {type: array, items: {type: string}}
         link_props: {type: array, items: {type: string}}
         accordion_blocks: {type: array, items: {type: string}}
@@ -1933,44 +2078,6 @@ components:
         total: {type: integer}
         offset: {type: integer}
         limit: {type: integer}
-    LockHolder:
-      type: object
-      required: [uid, name, studio, acquired_at, mine]
-      properties:
-        uid: {type: integer}
-        name: {type: string}
-        studio: {type: string}
-        acquired_at: {type: integer}
-        mine: {type: boolean}
-    LockHolderOrNull:
-      oneOf:
-        - {$ref: '#/components/schemas/LockHolder'}
-        - {type: 'null'}
-    LockAcquireRequest:
-      type: object
-      required: [node_id]
-      properties:
-        node_id: {$ref: '#/components/schemas/EntityIdRef'}
-        langcode: {type: string, pattern: '^[A-Za-z0-9-]{0,12}$', description: 'Empty = source. Anything else outside the pattern = 400.'}
-        studio: {type: string, pattern: '^[a-z0-9_]{0,32}$', default: content, description: Empty = content. Outside the pattern = 400.}
-        token: {type: string, description: A token this session already holds (handover).}
-        force: {type: boolean, description: Explicit take-over.}
-    LockAcquireResult:
-      type: object
-      required: [status, token, holder]
-      properties:
-        status: {type: string, enum: [acquired, held_self, held_other]}
-        token: {type: [string, 'null']}
-        holder: {$ref: '#/components/schemas/LockHolderOrNull'}
-    LockReleaseRequest:
-      type: object
-      required: [node_id]
-      properties:
-        node_id: {$ref: '#/components/schemas/EntityIdRef'}
-        langcode: {type: string}
-        token: {type: string}
-        force: {type: boolean}
-
     # ── media ──
     ReferenceDescriptor:
       type: object
@@ -1997,13 +2104,15 @@ components:
       allOf:
         - {$ref: '#/components/schemas/MediaRow'}
         - type: object
-          required: [preview, mime, width, height, status]
+          required: [preview, mime, width, height, status, may_change, may_delete]
           properties:
             preview: {type: string}
             mime: {type: string}
             width: {type: integer}
             height: {type: integer}
             status: {type: string, enum: [published, unpublished]}
+            may_change: {type: boolean, description: Whether the caller may change the picture itself; name and alt text need only the studio.}
+            may_delete: {type: boolean}
 
     # ── brand ──
     BrandStage:
@@ -2048,25 +2157,6 @@ components:
         contrast: {type: [array, object]}
         accent_contrast: {type: [array, object]}
         status: {$ref: '#/components/schemas/BrandStatus'}
-    BrandSaveRequest:
-      type: object
-      required: [tokens]
-      properties:
-        tokens:
-          type: object
-          minProperties: 1
-          description: Token name → value. Names outside the live token registry or invalid values are rejected; none valid = 422.
-          additionalProperties: {type: string}
-        fonts: {type: array, items: {type: string}}
-    BrandSaveResult:
-      type: object
-      required: [applied, rejected, tokens, contrast_warnings, accent_warnings]
-      properties:
-        applied: {}
-        rejected: {type: array, items: {type: string}}
-        tokens: {type: [object, array]}
-        contrast_warnings: {type: array}
-        accent_warnings: {type: array}
     ChromeIdentity:
       type: object
       properties:
@@ -2099,20 +2189,46 @@ components:
         privacy:
           type: object
           properties:
-            font_delivery: {type: string}
-            options: {type: array, items: {type: string}}
+            fonts:
+              type: array
+              description: Where each brand font stands on this site (0663).
+              items:
+                type: object
+                required: [name, state, reason]
+                properties:
+                  name: {type: string}
+                  state: {type: string, enum: [bundled, downloaded, failed, missing]}
+                  reason: {type: string, description: Why a failed font is not there; empty otherwise.}
             banner_active: {type: boolean}
         menus:
           type: object
           properties:
             main: {type: array}
             footer: {type: array}
+        menu_versions:
+          type: object
+          description: Go back as `versions` with a save of the menu; the structure has its own `version`.
+          properties:
+            main: {type: string}
+            footer: {type: string}
     ChromeSaveRequest:
       type: object
       properties:
-        identity: {$ref: '#/components/schemas/ChromeIdentity'}
+        identity:
+          type: object
+          description: The brand's own fields are refused with 422 `reload`; they are edited in its shared draft.
+          additionalProperties: false
+          properties:
+            site:
+              type: object
+              properties:
+                mail: {type: string}
+                front: {type: string}
+                page_403: {type: string}
+                page_404: {type: string}
         chrome:
           type: object
+          description: Without `logo_position`, `logo_size` and `logo_variant`, which are the brand's.
           properties:
             header: {type: object}
             footer: {type: object}
@@ -2121,10 +2237,27 @@ components:
           properties:
             main: {type: array}
             footer: {type: array}
-        privacy:
+        structure:
           type: object
           properties:
-            font_delivery: {type: string}
+            tree: {type: array}
+        versions:
+          type: object
+          description: What the menus and the structure were made from. Each one sent needs its own, for it is saved whole; missing = 422 `reload`.
+          properties:
+            main: {type: string}
+            footer: {type: string}
+            structure: {type: string}
+    ChromeChanged:
+      type: object
+      required: [error, code, chrome, identity, privacy, menus]
+      properties:
+        error: {type: string}
+        code: {const: changed}
+        chrome: {type: [object, array]}
+        identity: {$ref: '#/components/schemas/ChromeIdentity'}
+        privacy: {type: object}
+        menus: {type: object}
     ChromeSaveResult:
       type: object
       required: [applied, chrome, identity, privacy, menus]

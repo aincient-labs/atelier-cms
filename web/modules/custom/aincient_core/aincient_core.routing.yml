@@ -1,3 +1,7 @@
+# Shared drafts endpoints (docs/shared-drafts.md).
+route_callbacks:
+  - '\Drupal\aincient_core\Routing\SharedDraftsRoutes::routes'
+
 # Console settings form for the AIncient model roles. Binding a role to a
 # provider:model is a site-wide configuration action.
 aincient_core.model_roles:
@@ -77,3 +81,16 @@ aincient_core.usage_export_json:
     _title: 'Export AI usage (JSON)'
   requirements:
     _permission: 'view aincient usage'
+
+# What became of work that is done once (route option `_aincient_once`).
+aincient_core.once:
+  path: '/atelier/once/{number}'
+  defaults:
+    _controller: '\Drupal\aincient_core\Controller\OnceController::ask'
+  methods: [GET]
+  requirements:
+    _user_is_logged_in: 'TRUE'
+    number: '[0-9a-f-]{36}'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    no_cache: TRUE

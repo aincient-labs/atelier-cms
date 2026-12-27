@@ -9,7 +9,7 @@ import { useEffect, useSyncExternalStore } from "react";
  * after it has mounted the next thread's runtime — a few hundred ms in which the
  * transcript still shows the conversation we left, then drops it. The console
  * marks the old thread as leaving at commit (console-nav `commitThreadSwitch`,
- * and the panel's New chat button) and the chat panel hides its transcript and
+ * New chat included) and the chat panel hides its transcript and
  * title, in the click's own frame, while the runtime still points at it. The
  * next thread then arrives into an empty panel.
  *

@@ -12,6 +12,7 @@
    Edit tokens in design-tokens.yml, not here. */
 @import "./tw-palette.generated.css";
 @import "./tokens.generated.css";
+@import "./brand-type.css";
 
 /* ── Interaction: selection tint + keyboard focus ring ───────────────────────
    Both default (in tokens.generated.css) to the accent hue and stay brand-

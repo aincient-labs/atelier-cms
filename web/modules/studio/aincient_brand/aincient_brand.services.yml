@@ -1,3 +1,26 @@
 services:
   aincient_brand.presets:
     class: Drupal\aincient_brand\BrandPresets
+  # The brand as a kind of shared draft (0671): design and identity in one
+  # document. Its Record is the Publish.
+  aincient_brand.draft_content:
+    class: Drupal\aincient_brand\WorkingCopy\BrandDraftContent
+    arguments: ['@aincient_pages.design_tokens', '@entity_type.manager']
+  aincient_brand.draft_lifecycle:
+    class: Drupal\aincient_brand\WorkingCopy\BrandDraftLifecycle
+    arguments: ['@aincient_brand.draft_content', '@config.storage.active', '@config.factory', '@aincient_pages.locked_config', '@database', '@aincient_pages.brand', '@aincient_pages.site_identity', '@aincient_pages.chrome_repository', '@aincient_pages.brand_revisioner']
+  aincient_brand.going_live:
+    class: Drupal\aincient_brand\BrandGoingLive
+    arguments: ['@aincient_brand.draft_content', '@aincient_brand.draft_lifecycle', '@aincient_core.drafts.store', '@aincient_core.drafts.processor', '@aincient_core.drafts.people', '@aincient_pages.color_contrast']
+  # What the assistant changes goes into the draft on the server (0655).
+  aincient_brand.draft_writer:
+    class: Drupal\aincient_brand\BrandDraftWriter
+    arguments: ['@aincient_core.drafts.agent', '@aincient_core.drafts.store', '@aincient_brand.draft_content', '@aincient_brand.draft_lifecycle', '@aincient_pages.design_tokens', '@current_user']
+  aincient_brand.draft_access:
+    class: Drupal\aincient_brand\WorkingCopy\BrandDraftAccess
+    arguments: ['@?aincient_chat.studio_switch']
+  aincient_brand.working_copy_kind:
+    class: Drupal\aincient_core\WorkingCopy\WorkingCopyKind
+    arguments: ['brand', '@aincient_brand.draft_content', '@aincient_brand.draft_lifecycle', '@aincient_brand.draft_access']
+    tags:
+      - { name: aincient_core.working_copy_kind }

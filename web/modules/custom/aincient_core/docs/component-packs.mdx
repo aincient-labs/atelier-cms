@@ -59,6 +59,50 @@ they travel into its prompt verbatim, so write them like you mean them. Every pa
 component passes the same **admission gate** the built-ins pass before it reaches the
 palette; a component the gate rejects is excluded and reported, never half-admitted.
 
+### Fields editors understand
+
+Editors fill in your component through a form Atelier builds from the component file. The
+props schema picks the control, and `title` becomes the label:
+
+| Schema | In the form |
+| --- | --- |
+| `type: string` | A text box |
+| `type: string` with `enum` | Buttons for two to four short choices, else a menu; `meta:enum` gives each choice its words |
+| `type: integer` or `number` | A number box, limited by `minimum` and `maximum` |
+| `type: boolean` | A checkbox |
+| `type: array` of strings | One item per line |
+| `type: array` of objects | Rows to add, remove and reorder; longer rows fold to one line |
+
+What the schema can't say goes under `fields`, by prop or by `rows.field`:
+
+```yaml title="components/spotlight/spotlight.component.yml"
+props:
+  type: object
+  properties:
+    claim: { type: string }
+    layout: { type: string, title: 'Layout', enum: [wide, narrow], default: wide }
+    seats: { type: integer, title: 'Free seats', minimum: 1, maximum: 20 }
+    booking: { type: boolean, title: 'Show the booking button' }
+thirdPartySettings:
+  atelier:
+    fields:
+      claim: { label: 'Claim', control: multiline, help: 'One bold sentence.' }
+    show_when:
+      seats: { booking: [true] }
+```
+
+- **`control`** is `line`, `raw` (one line, no spell check), `multiline`, `markdown`, `number` or
+  `icon` (one symbol or emoji, picked from a grid or typed). A `multiline` box has bold, italic and
+  link buttons. Print that prop with the `inline_md` filter (`{{ claim|inline_md }}`): only then
+  line breaks, bold and links show on the page.
+- **`show_when`** hides a field while it has no effect. What was entered is kept.
+- **`default`** in the schema is what the form shows for a prop nobody set. Print the prop with
+  the same fallback in Twig (`{{ layout|default('wide') }}`): the schema alone doesn't fill it in.
+
+Words the built-in sections use, such as `heading` or `cta_label`, already have a label.
+`atelier pack validate` warns about any other field without one. Atelier stores values in
+the type you declare, so your Twig can rely on it.
+
 ## The dev loop
 
 ```bash
@@ -150,6 +194,34 @@ short name `testimonials`. A page that still holds the other one is switched fir
 the chat, after the owner agrees. If you want the built-in's markup changed everywhere,
 replace it with `replaces:` instead (see
 [Bring your own components](/bring-your-own-components#replace-a-built-ins-markup)).
+
+### Choosing between same-name components
+
+`replaces:` changes how one built-in looks everywhere. A same-name pair is two separate
+components, and the site owner picks which one pages get. In the console, open
+**Site → Components** and find **Same-name components**. Each pair offers three choices:
+
+- **Use Atelier's everywhere**: every page kind offers the built-in.
+- **Use the pack's everywhere**: every page kind offers yours. This is also what happens
+  when nobody has chosen, so a built-in that arrives later in an update lands hidden.
+- **Choose per page kind**: for example, the blog uses yours and landing pages use Atelier's.
+
+The choice is the owner's site setting, so updates never reset it. To offer neither, turn
+the component off as usual.
+
+Choosing changes what new sections use; pages placed earlier keep the component they hold.
+**Swap all…** in the same group counts those pages and shows a preview first: per page and
+language, which fields the other component doesn't have, and what stops a page from being
+swapped (someone is editing it, the new component needs a field the page lacks, or a section's
+component is no longer installed). Each swapped page gets a new revision you can restore from
+its history, with every section in the same position; a page with a pending draft gets the swap
+in its draft. Skipped and failed pages are listed, and running it again picks them up.
+
+Pack authors hear about a pair before site owners do: `drush atelier:pack-validate` warns
+(it never fails) when one of your components shares a built-in's name, and the
+[pack template](#ship-an-image-not-a-deployment-script)'s pipeline shows that warning on the run.
+When an Atelier update adds a built-in that shares a name with a pack component on a site, the
+Atelier Manager (0.19.0 or later) says so before it pulls the update, and then goes ahead.
 
 Some names stay Atelier's for every pack, because the page agent or the renderer treats
 them specially: the layout words (`grid`, `card`, `stack`), `block`, `accordion`,

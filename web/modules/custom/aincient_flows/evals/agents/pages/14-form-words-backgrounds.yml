@@ -1,0 +1,29 @@
+# The form calls the tones Plain, Soft, Brand colour and Contrast (0667). Each
+# section here starts on another tone than the one asked for.
+name: form-words-backgrounds
+workflow: aincient_pages_agent
+fixture:
+  draft:
+    type: landing
+    title: Eval page
+    sections:
+      - id: evalhero
+        component: hero
+        props: { variant: centered, tone: brand, heading: 'Harbour Light Tours', cta_label: 'Book a tour', cta_url: '/' }
+      - id: evalstat
+        component: stats
+        props: { tone: default, items: [{ value: '37', label: 'years at sea' }, { value: '8', label: 'guests per boat' }] }
+      - id: evalcta
+        component: cta
+        props: { tone: brand, heading: 'Ready to sail?', cta_label: 'Book now', cta_url: '/' }
+turns:
+  - ask: 'Set the background of the hero to Plain, the numbers to Soft and the call to action to Contrast.'
+expect:
+  tools: [preview_page]
+  props:
+    sections.0.props.tone: default
+    sections.1.props.tone: muted
+    sections.2.props.tone: inverted
+  unchanged: [sections.0.props.heading, sections.1.props.items, sections.2.props.heading]
+  sections: { count: 3 }
+  no_rejected_ops: true

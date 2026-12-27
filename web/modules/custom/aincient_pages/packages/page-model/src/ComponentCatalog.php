@@ -87,6 +87,17 @@ final class ComponentCatalog {
   public const ACCORDION_BLOCKS = ['markdown', 'image'];
 
   /**
+   * Sections whose tone alternates down the page while none is set
+   * (PageSpikeController::composeLanding()).
+   */
+  public const TONE_RHYTHM = ['features', 'stats'];
+
+  /**
+   * The most posts a collection lists at once (`limit`, `per_page`).
+   */
+  public const COLLECTION_MAX = 48;
+
+  /**
    * LAYOUT containers — RESERVED vocabulary (Every Layout / WP core blocks).
    * Documented + reserved so the uniqueness lint protects these words. `grid`
    * is now PLACEABLE (see LAYOUT); `card` is the SDC `grid` renders per item;
@@ -105,7 +116,7 @@ final class ComponentCatalog {
 
   /**
    * Props every TOP-LEVEL placeable accepts without declaring them: `anchor`
-   * renders as the slot wrapper's id ({@see \Drupal\aincient_pages\PageStore::clampProps},
+   * renders as the slot wrapper's id ({@see \Drupal\aincient_pages\PageContent::clampProps},
    * which drops it on a container's child block). The linter must treat them
    * as known, or the agent is told to "fix" a valid anchor away.
    */
@@ -224,22 +235,6 @@ final class ComponentCatalog {
    */
   public static function isLinkProp(string $name): bool {
     return in_array($name, self::LINK_PROPS, TRUE);
-  }
-
-  /**
-   * MULTILINE prop names — props whose value is long-form text that should be
-   * authored in a TEXTAREA, not a single-line input. The studio keys off this
-   * set (see PageController::manifestEntry → the `multiline` flag → a <textarea>
-   * in page-studio). `markdown` is the long-form Markdown source for the
-   * `markdown` section; a new long-form prop word MUST be added here too.
-   */
-  public const MULTILINE_PROPS = ['markdown'];
-
-  /**
-   * TRUE if a prop holds long-form text (render a textarea — see MULTILINE_PROPS).
-   */
-  public static function isMultilineProp(string $name): bool {
-    return in_array($name, self::MULTILINE_PROPS, TRUE);
   }
 
   /**
@@ -396,15 +391,16 @@ final class ComponentCatalog {
   /**
    * The IN-PAGE ANCHORS note — how a link can jump to a section on the same page.
    *
-   * `anchor` is a universal structural prop ({@see \Drupal\aincient_pages\PageStore::clampProps}), so it
+   * `anchor` is a universal structural prop ({@see \Drupal\aincient_pages\PageContent::clampProps}), so it
    * never appears in a placeable's declared prop list ({@see describeProps()});
    * without this paragraph the agent could not know it exists. Headings inside a
    * `markdown` section are anchored automatically ({@see \Drupal\aincient_pages\MarkdownRenderer}).
    */
   public static function anchorNote(): string {
     return implode("\n", [
-      'IN-PAGE ANCHORS: any section may take `anchor`, a lowercase slug (e.g. "pricing"), so a link can jump',
-      'to it as `#pricing` or `/plans#pricing`. Set one only when something links to it. Headings in a',
+      'IN-PAGE ANCHORS: any section may take `anchor` (the user sees it as "Link name for this section"), a',
+      'lowercase slug (e.g. "pricing"), so a link can jump to it as `#pricing` or `/plans#pricing`. Set one',
+      'only when something links to it or the user asks for it. Headings in a',
       '`markdown` section get one automatically: "## Our team" is #our-team.',
     ]);
   }

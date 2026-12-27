@@ -98,10 +98,24 @@ class ValidateSlice extends AbstractFlowDropNodeProcessor {
    * {@inheritdoc}
    */
   public function process(ParameterBagInterface $params): array {
-    $decoded = BrandPreviewApplier::normalizeSliceShape($params->getArray('slice', []));
-    // An empty object is a deliberate no-op (the model chose to change nothing),
-    // and so is anything that carries none of the three slice keys. Nothing to
-    // validate, nothing to reject.
+    $decoded = $params->get('slice') === NULL ? NULL : BrandPreviewApplier::normalizeSliceShape($params->getArray('slice', []));
+    // No JSON in the answer, or none of the three keys: a rejection, which the
+    // brand assistant has a rule for (say so, ask once more). An exception would
+    // end its whole turn, and an empty slice would pass for success.
+    if ($decoded === NULL || ($decoded !== [] && !array_intersect_key($decoded, ['tokens_json' => 1, 'presets_json' => 1, 'fonts' => 1]))) {
+      return [
+        'slice' => [
+          'rejected' => [
+            [
+              'token' => 'everything',
+              'value' => '',
+              'reason' => 'NOTHING was changed: the specialist\'s answer held no usable values. To fix it, delegate the same ask once more.',
+            ],
+          ],
+        ],
+      ];
+    }
+    // An empty object is a deliberate no-op: the model chose to change nothing.
     if ($decoded === []) {
       return ['slice' => []];
     }
@@ -180,7 +194,6 @@ class ValidateSlice extends AbstractFlowDropNodeProcessor {
           'type' => 'object',
           'title' => 'Slice',
           'description' => "The specialist's DECODED slice {tokens_json, presets_json, fonts} — wire a tolerant JSON to Data node's `data` output here, never the model's raw response. Models fence their JSON and add a rationale after it about half the time; the engine's tolerant parser handles that, and this node then only validates.",
-          'required' => TRUE,
         ],
       ],
     ];

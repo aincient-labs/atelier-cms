@@ -6,6 +6,7 @@ namespace Drupal\aincient_core\File;
 
 use Drupal\Component\Utility\Bytes;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
+use Symfony\Component\HttpFoundation\Request;
 
 /**
  * The single image-upload gate every console upload path shares.
@@ -57,33 +58,35 @@ final class ImageUploadValidator {
    * @return \Drupal\aincient_core\File\ValidatedImage
    *   The normalized, re-encoded image.
    *
-   * @throws \RuntimeException
+   * @throws \Drupal\aincient_core\File\UploadRefusedException
    *   With a user-facing message, on any validation failure.
    */
   public function validate(UploadedFile $upload, string $extensionSetting, ?string $maxFilesizeSetting): ValidatedImage {
     if (!$upload->isValid()) {
-      throw new \RuntimeException('The upload did not complete.');
+      throw in_array($upload->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], TRUE)
+        ? new UploadTooLargeException(self::tooLarge($maxFilesizeSetting))
+        : new UploadRefusedException('The upload did not complete. Please try again.');
     }
 
     $maxBytes = self::maxBytes($maxFilesizeSetting);
     if ($maxBytes > 0 && $upload->getSize() > $maxBytes) {
-      throw new \RuntimeException('The file is larger than the allowed maximum.');
+      throw new UploadTooLargeException(self::tooLarge($maxFilesizeSetting));
     }
 
     $path = $upload->getRealPath();
     if ($path === FALSE) {
-      throw new \RuntimeException('The upload could not be read.');
+      throw new UploadRefusedException('The upload could not be read.');
     }
 
     $info = @getimagesize($path);
     if ($info === FALSE) {
-      throw new \RuntimeException('That file is not a valid image.');
+      throw new UploadRefusedException('That file is not a valid image.');
     }
 
     $width = (int) $info[0];
     $height = (int) $info[1];
     if ($width * $height > self::MAX_PIXELS) {
-      throw new \RuntimeException('The image dimensions exceed the allowed maximum.');
+      throw new UploadTooLargeException(sprintf('The picture is too large: %d megapixels. The most is %d. Make it smaller, then upload it again.', (int) ceil($width * $height / 1_000_000), self::MAX_PIXELS / 1_000_000));
     }
 
     [$canonicalExt, $canonicalMime] = match ($info[2]) {
@@ -92,14 +95,14 @@ final class ImageUploadValidator {
       \IMAGETYPE_GIF => ['gif', 'image/gif'],
       \IMAGETYPE_WEBP => ['webp', 'image/webp'],
       \IMAGETYPE_AVIF => ['avif', 'image/avif'],
-      default => throw new \RuntimeException('Unsupported image type.'),
+      default => throw new UploadRefusedException('Unsupported image type.'),
     };
 
     // AVIF support depends on the server's GD build; some builds report
     // IMAGETYPE_AVIF from getimagesize() but lack the codec functions, which
     // would otherwise fatal below. Fail cleanly instead.
     if ($canonicalExt === 'avif' && (!function_exists('imagecreatefromavif') || !function_exists('imageavif'))) {
-      throw new \RuntimeException('AVIF images are not supported on this server.');
+      throw new UploadRefusedException('AVIF images are not supported on this server.');
     }
 
     $allowed = self::parseExtensions($extensionSetting);
@@ -107,7 +110,7 @@ final class ImageUploadValidator {
       ? (in_array('jpg', $allowed, TRUE) || in_array('jpeg', $allowed, TRUE))
       : in_array($canonicalExt, $allowed, TRUE);
     if (!$allowedForCanonical) {
-      throw new \RuntimeException(sprintf('Unsupported file type ".%s" — allowed: %s.', $canonicalExt, implode(', ', $allowed)));
+      throw new UploadRefusedException(sprintf('Unsupported file type ".%s" — allowed: %s.', $canonicalExt, implode(', ', $allowed)));
     }
 
     $im = match ($info[2]) {
@@ -118,7 +121,7 @@ final class ImageUploadValidator {
       \IMAGETYPE_AVIF => imagecreatefromavif($path),
     };
     if ($im === FALSE) {
-      throw new \RuntimeException('The image could not be processed.');
+      throw new UploadRefusedException('The image could not be processed.');
     }
 
     try {
@@ -142,7 +145,7 @@ final class ImageUploadValidator {
     }
 
     if (!$ok || empty($bytes)) {
-      throw new \RuntimeException('The image could not be processed.');
+      throw new UploadRefusedException('The image could not be processed.');
     }
 
     return new ValidatedImage($bytes, $canonicalExt, $canonicalMime, $width, $height);
@@ -179,6 +182,39 @@ final class ImageUploadValidator {
       return 0;
     }
     return (int) Bytes::toNumber($setting);
+  }
+
+  /**
+   * What the console needs to know before it sends a file: the types, and the
+   * largest size in bytes (0: no limit).
+   *
+   * @return array{types: list<string>, max: int}
+   */
+  public static function limits(string $extensionSetting, ?string $maxFilesizeSetting): array {
+    $limits = array_filter([self::maxBytes($maxFilesizeSetting), (int) UploadedFile::getMaxFilesize()]);
+    return ['types' => self::parseExtensions($extensionSetting), 'max' => $limits === [] ? 0 : min($limits)];
+  }
+
+  /**
+   * What a person reads when a file is too large: with the size that works,
+   * which is the smaller one of the field's limit and the server's.
+   */
+  public static function tooLarge(?string $maxFilesizeSetting): string {
+    $max = self::limits('', $maxFilesizeSetting)['max'];
+    return $max === 0
+      ? 'The file is too large.'
+      : sprintf('The file is too large. The largest that can be uploaded here is %d MB.', max(1, intdiv($max, 1024 * 1024)));
+  }
+
+  /**
+   * What a person reads when no file arrived: PHP drops the whole request
+   * without a word when it is larger than post_max_size.
+   */
+  public static function noFile(Request $request, string $otherwise = 'Expected a multipart "file" upload.', ?string $maxFilesizeSetting = NULL): string {
+    $post = (int) Bytes::toNumber((string) ini_get('post_max_size'));
+    return $post > 0 && (int) $request->server->get('CONTENT_LENGTH') > $post
+      ? self::tooLarge($maxFilesizeSetting)
+      : $otherwise;
   }
 
 }

@@ -301,6 +301,12 @@ RUN printf '%s\n' \
 RUN printf 'memory_limit = 512M\n' > /etc/php/8.4/mods-available/aincient-memory.ini \
     && phpenmod -s ALL aincient-memory
 
+# Uploads: the Library takes pictures up to 20 MB (the media field's own limit),
+# but PHP's default stops at 2 MB, less than most phone photos. The request is a
+# little larger than its file.
+RUN printf 'upload_max_filesize = 20M\npost_max_size = 24M\n' > /etc/php/8.4/mods-available/aincient-uploads.ini \
+    && phpenmod -s ALL aincient-uploads
+
 # Long-request budget for the operator console. A console turn runs the FlowDrop
 # agent loop inline within the request; the loop's own wall-clock budget is 540s
 # (flowdrop.settings.yml / FlowDropDispatcher `timeout`). PHP's php.ini-production

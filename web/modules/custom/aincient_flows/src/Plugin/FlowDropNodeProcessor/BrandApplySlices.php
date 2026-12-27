@@ -149,6 +149,8 @@ class BrandApplySlices extends AbstractFlowDropNodeProcessor {
       return ['widget' => '', 'applied' => 0, 'summary' => (string) $envelope['error']];
     }
 
+    // With the brand's shared draft open it is written there now (0671).
+    $envelope = $this->applier->commit($envelope);
     $changes = BrandPreviewApplier::changes($envelope['payload']);
     return [
       'widget' => (string) json_encode($envelope),

@@ -211,16 +211,18 @@ tokens:
 
   # ── Typography / space / border ───────────────────────────────────────────
   # The font_sans/font_display stacks END in "Noto Emoji" — the always-loaded
-  # monochrome emoji font (BrandRepository::EMOJI_FONT). It carries no Latin
-  # glyphs and no colour, so it only catches emoji codepoints the brand font
-  # can't render, and those emoji inherit the element's text colour (on-brand,
-  # no markup) instead of the visitor's OS emoji set. Appended LAST (after the
-  # generic fallback, the GitHub/system-ui convention): per-glyph fallback still
-  # reaches it for emoji, and a brand override of font_family_base keeps emoji
-  # because the append lives here in the semantic stack. Invisible plumbing, not
-  # a tunable token — see decisions/DECISIONS.md 0058.
-  font_sans:         { tier: semantic, category: typography, type: font-family, default: 'var(--font-family-base), "Noto Emoji"',    label: 'Body font',    description: 'Where body text gets its font. Inherits the Body typeface (font_family_base) — override only to point body text at a different family than the palette.' }
-  font_display:      { tier: semantic, category: typography, type: font-family, default: 'var(--font-family-display), "Noto Emoji"', label: 'Heading font', description: 'Where headings + the brand name get their font. Inherits the Heading typeface (font_family_display) — override only to point headings at a different family than the palette.' }
+  # monochrome emoji font (BrandRepository::EMOJI_FONT), so emoji the brand font
+  # can't render inherit the element's text colour instead of the visitor's OS
+  # emoji set. The append lives here, in the semantic stack, so a brand override
+  # of font_family_base keeps it. Invisible plumbing, not a tunable token — see
+  # decision 0058.
+  # The `sans-serif` before it is REQUIRED: Noto Emoji is not emoji-only, it has
+  # digits, # and * and a 1.27em space. A brand font saved without a fallback
+  # that has not loaded (consent pending, blocked) otherwise hands Safari the
+  # emoji font's spaces and every browser its digits. A stack that already ends
+  # in a generic family never reaches it.
+  font_sans:         { tier: semantic, category: typography, type: font-family, default: 'var(--font-family-base), sans-serif, "Noto Emoji"',    label: 'Body font',    description: 'Where body text gets its font. Inherits the Body typeface (font_family_base) — override only to point body text at a different family than the palette.' }
+  font_display:      { tier: semantic, category: typography, type: font-family, default: 'var(--font-family-display), sans-serif, "Noto Emoji"', label: 'Heading font', description: 'Where headings + the brand name get their font. Inherits the Heading typeface (font_family_display) — override only to point headings at a different family than the palette.' }
   body_size:         { tier: semantic, category: typography, type: length, default: 'var(--size-base)',      label: 'Body text size' }
   body_leading:      { tier: semantic, category: typography, type: number, default: 'var(--leading-normal)', label: 'Body line height' }
   display_weight:    { tier: semantic, category: typography, type: number, default: 'var(--weight-semibold)', label: 'Display weight', description: 'The largest marketing headlines (hero/CTA h1-h2) + big stat/price numbers. Semibold suits the Fraunces display serif — its high stroke contrast reads as display punch without needing a heavier weight (the bundled Fraunces tops out at 600).' }

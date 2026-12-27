@@ -9,7 +9,7 @@ import { registerToolWidget } from "../aui";
  * sharpest edge is exactly this: switching studio/thread can re-render a
  * message-bound tool widget against a thread whose store just emptied, and
  * assistant-ui's part lookup throws mid-render ("tapClientLookup: Index N out
- * of bounds (length: 0)"). The `emitNextTick` deferrals in App.tsx avoid
+ * of bounds (length: 0)"). The `emitNextTick` deferrals (room-agent-picker.tsx) avoid
  * landing in that batch, but they're timing-dependent band-aids; this boundary
  * is the net under them, so a slip degrades to a recoverable fallback — never a
  * white screen.

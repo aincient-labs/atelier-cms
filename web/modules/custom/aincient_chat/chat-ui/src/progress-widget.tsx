@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { sendTurn, useConsoleThread, useThreadState, useTurnState } from "./aui";
+import { useThreadState, useTurnState } from "./aui";
 import { makeSafeAssistantToolUI } from "./kit/error-boundary";
 import { technicalDetail } from "./console-config";
 import { describeStep, describeSteps, summarizeSteps, visibleSteps } from "./step-vocabulary";
 import type { NodeStep } from "./adapter";
 import { providerFailureCard, type ProviderFailureCard } from "./provider-failure";
+import { sendTurn } from "./turn-queue";
 import { AlertCircleIcon, CheckIcon, ChevronDownIcon, SpinnerIcon, WorkflowIcon, WrenchIcon, XIcon } from "./kit/icons";
 
 /**
@@ -26,7 +27,7 @@ import { AlertCircleIcon, CheckIcon, ChevronDownIcon, SpinnerIcon, WorkflowIcon,
  * (`visibleSteps`): a turn can sit ~50s inside one reasoning node with no frame
  * to show, so the early ticks are the only honest evidence the machine is
  * moving. They drop out when the turn finishes. The clock for that wait lives in
- * the thinking indicator (App.tsx), which is also the one live region.
+ * the thinking indicator (conversation.tsx), which is also the one live region.
  *
  * With the console-wide technical-detail flag on
  * (`aincient_chat.settings:features.technical_detail`) the trail becomes the
@@ -73,12 +74,11 @@ function statusGlyph(status: string) {
  *      would re-send a message whose work may since have landed.
  *   3. It is disabled while a turn is running, so it cannot stack a second turn on
  *      a held lock.
- * The send itself is `sendTurn` — the same path the composer, the interrupt
- * widget and the data-table actions use. There is NO resume: it is a new turn
+ * The send itself is `sendTurn` — the same path the composer and the data-table
+ * actions use. There is NO resume: it is a new turn
  * carrying the same words.
  */
 export function ProviderFailureNotice({ card }: { card: ProviderFailureCard }) {
-  const thread = useConsoleThread();
   const messageId = useTurnState((m) => m.id);
   const running = useThreadState((t) => t.isRunning);
   const messages = useThreadState((t) => t.messages);
@@ -96,7 +96,7 @@ export function ProviderFailureNotice({ card }: { card: ProviderFailureCard }) {
     // rendering, and a rendering can be one paint behind a running turn.
     if (sent || running || !canRetry) return;
     setSent(true);
-    sendTurn(thread, words);
+    sendTurn(words);
   };
 
   return (

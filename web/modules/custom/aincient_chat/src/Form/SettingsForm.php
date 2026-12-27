@@ -74,7 +74,8 @@ final class SettingsForm extends ConfigFormBase {
         '#type' => 'item',
         '#markup' => $this->t('No FlowDrop workflows are available yet. Enable FlowDrop and create a workflow first.'),
       ];
-      return parent::buildForm($form, $form_state);
+      // Nothing to choose, so nothing to save either: it would empty all of it.
+      return $form;
     }
 
     $studios = (array) $config->get('studios');
@@ -97,6 +98,13 @@ final class SettingsForm extends ConfigFormBase {
     ];
     foreach ($this->studioManager->studios() as $key => $studio) {
       $entry = (array) ($studios[$key] ?? []);
+      // One that is not there now stays chosen until somebody unticks it.
+      $choices = $options;
+      foreach ([...(array) ($entry['agents'] ?? []), (string) ($entry['default'] ?? '')] as $agent) {
+        if ($agent !== '' && !isset($options[$agent])) {
+          $choices[$agent] = $this->t('@agent (not available)', ['@agent' => $agent]);
+        }
+      }
       $form['studios'][$key] = [
         '#type' => 'details',
         '#title' => $studio->label(),
@@ -105,14 +113,14 @@ final class SettingsForm extends ConfigFormBase {
       $form['studios'][$key]['agents'] = [
         '#type' => 'checkboxes',
         '#title' => $this->t('Agents'),
-        '#options' => $options,
+        '#options' => $choices,
         '#default_value' => array_map('strval', (array) ($entry['agents'] ?? [])),
         '#description' => $this->t('The FlowDrop workflows this studio can run.'),
       ];
       $form['studios'][$key]['default'] = [
         '#type' => 'select',
         '#title' => $this->t('Default agent'),
-        '#options' => ['' => $this->t('- First agent -')] + $options,
+        '#options' => ['' => $this->t('- First agent -')] + $choices,
         '#default_value' => (string) ($entry['default'] ?? ''),
         '#description' => $this->t('Must be one of the agents ticked above. Leave empty to use the first.'),
       ];
@@ -134,12 +142,14 @@ final class SettingsForm extends ConfigFormBase {
       $form['workflow_metadata'][$id]['welcome'] = [
         '#type' => 'textfield',
         '#title' => $this->t('Welcome heading'),
+        '#maxlength' => 512,
         '#default_value' => $entry['welcome'] ?? '',
         '#description' => $this->t('Shown on a fresh conversation. Defaults to “What would you like to create?”.'),
       ];
       $form['workflow_metadata'][$id]['description'] = [
         '#type' => 'textfield',
         '#title' => $this->t('Welcome description'),
+        '#maxlength' => 512,
         '#default_value' => $entry['description'] ?? '',
         '#description' => $this->t('The line beneath the heading.'),
       ];
@@ -190,7 +200,10 @@ final class SettingsForm extends ConfigFormBase {
    * {@inheritdoc}
    */
   public function submitForm(array &$form, FormStateInterface $form_state): void {
-    $studios = [];
+    // What this form does not list, such as the studio of a pack that is not
+    // installed now, stays as it is.
+    $config = $this->config(self::SETTINGS);
+    $studios = array_diff_key((array) $config->get('studios'), array_flip($this->studioManager->keys()));
     foreach ($this->studioManager->keys() as $key) {
       $agents = $this->tickedAgents($form_state->getValue(['studios', $key, 'agents'], []));
       if ($agents === []) {
@@ -203,7 +216,22 @@ final class SettingsForm extends ConfigFormBase {
       ];
     }
 
-    $metadata = [];
+    // An agent belongs to one studio, also when the other one is not here now.
+    $listed = array_flip($this->studioManager->keys());
+    $taken = array_merge([], ...array_column(array_intersect_key($studios, $listed), 'agents'));
+    foreach (array_diff_key($studios, $listed) as $key => $away) {
+      $agents = array_values(array_diff((array) ($away['agents'] ?? []), $taken));
+      if ($agents === []) {
+        unset($studios[$key]);
+        continue;
+      }
+      $studios[$key]['agents'] = $agents;
+      if (!in_array($away['default'] ?? '', $agents, TRUE)) {
+        $studios[$key]['default'] = $agents[0];
+      }
+    }
+
+    $metadata = array_diff_key((array) $config->get('workflow_metadata'), $this->workflowOptions());
     foreach ((array) $form_state->getValue('workflow_metadata', []) as $id => $entry) {
       $welcome = trim((string) ($entry['welcome'] ?? ''));
       $description = trim((string) ($entry['description'] ?? ''));

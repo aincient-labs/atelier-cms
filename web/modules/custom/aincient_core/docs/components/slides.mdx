@@ -1,0 +1,70 @@
+---
+title: "Slides"
+description: "A full-width picture behind your headline: one slide as a hero band, or up to six as a carousel"
+---
+
+**Slides** puts a picture behind your heading, text and buttons, full width. One slide is a
+hero band that opens a page on a photo; two to six slides step through as a carousel. Added in
+Atelier 0.41.0.
+
+## Ask for it
+
+Tell the Pages assistant what you want on the slide, in your own words:
+
+- "Open the page with our lighthouse photo behind the headline and a Book a tour button."
+- "Add a carousel of our three new prints, each with a Buy button."
+- "Make the opener full screen."
+
+The assistant writes the content only: the picture, an eyebrow, the heading, a line of text and
+up to two buttons. It uses one slide unless you ask for more. Everything else is worked out by
+the section, so you never have to pick a setting for it to look right.
+
+A page opens with a hero **or** a Slides section, never both. When Slides is the first section
+on the page, its first heading is the page's main heading (H1).
+
+## How the picture is shown
+
+Each slide shows its picture one of two ways:
+
+- **Crop** — the picture fills the band and is cut around its [focus point](/images). Use it for
+  photos with one clear subject.
+- **Whole** — the picture keeps its own shape across the full width, nothing cut off. Use it for
+  banners and artwork that already carry their own layout. On phones the text moves below the
+  picture so it never covers it.
+
+You don't have to choose: a picture more than twice as wide as it is tall (a banner or a
+panorama) is shown whole, anything else is cropped. To override it, open the slide in the
+[Pages room](/page-studio) and set **Fit** to Crop or Whole; **Automatic** goes back to the rule.
+
+## Height
+
+A cropped band is **medium** by default: 60% of the screen. **Tall** is 80%, **full** fills the
+screen. On phones a band is never shorter than 70% of the screen, so a portrait-shaped crop
+still has room for the text. A whole slide keeps its picture's shape and ignores the height.
+
+## Text you can always read
+
+The text is white on a fixed dark scrim behind the text block, whatever the picture: it meets
+WCAG AA contrast (4.5:1) on a pure white picture too. If a picture is dark already and you want
+it uncovered, switch **Overlay** off on that slide in the Pages room; checking that the text is
+still readable is then up to you.
+
+## Carousels
+
+With two or more slides, visitors step through with the arrow buttons, the dots, the arrow keys
+or a swipe. The carousel also scrolls without JavaScript and in a [static export](/static-export).
+
+**Autoplay** is off unless you ask for it ("make the slideshow move on by itself"). When it is
+on, it follows the W3C carousel pattern: a pause button comes first, the slides stop moving
+while the pointer is over them or focus is inside, and nothing moves for visitors who ask their
+device for reduced motion.
+
+The first slide loads straight away; the others load when they are needed. A section holds at
+most six slides.
+
+## Centered heroes and images
+
+A **Centered** hero is text only. The Pages room no longer offers an image on it, and
+[Checks](/checks) warns about a Centered hero that still holds one from an earlier edit: "This
+hero's image isn't shown. Use a Slides section to show it." Nothing on your page changes by
+itself; replace the hero with a one-slide Slides section to show the picture.

@@ -1,0 +1,786 @@
+{
+ "account · ai providers @ 1024": {
+  "rows": 0,
+  "depth": 1
+ },
+ "account · ai providers @ 1440": {
+  "rows": 0,
+  "depth": 1
+ },
+ "account · ai providers @ 1440-dark": {
+  "rows": 0,
+  "depth": 1
+ },
+ "account · ai providers @ 390": {
+  "rows": 0,
+  "depth": 1
+ },
+ "account · ai providers @ 768": {
+  "rows": 0,
+  "depth": 1
+ },
+ "account · manage @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "account · manage @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "account · manage @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "account · manage @ 390": {
+  "rows": 1,
+  "depth": 0
+ },
+ "account · manage @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "account · system @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "account · system @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "account · system @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "account · system @ 390": {
+  "rows": 0,
+  "depth": 0
+ },
+ "account · system @ 768": {
+  "rows": 0,
+  "depth": 0
+ },
+ "chat @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "chat @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "chat @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "chat @ 390": {
+  "rows": 1,
+  "depth": 0
+ },
+ "chat @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "chat · account menu @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "chat · account menu @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "chat · account menu @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "chat · account menu @ 390": {
+  "rows": 1,
+  "depth": 0
+ },
+ "chat · account menu @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "chat · conversations @ 1024": {
+  "rows": 1,
+  "depth": 0
+ },
+ "chat · conversations @ 1440": {
+  "rows": 1,
+  "depth": 0
+ },
+ "chat · conversations @ 1440-dark": {
+  "rows": 1,
+  "depth": 0
+ },
+ "chat · conversations @ 390": {
+  "rows": 2,
+  "depth": 0
+ },
+ "chat · conversations @ 768": {
+  "rows": 2,
+  "depth": 0
+ },
+ "chat · long draft @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "chat · long draft @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "chat · long draft @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "chat · long draft @ 390": {
+  "rows": 1,
+  "depth": 0
+ },
+ "chat · long draft @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "chat · name invite @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "chat · name invite @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "chat · name invite @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "chat · name invite @ 390": {
+  "rows": 1,
+  "depth": 0
+ },
+ "chat · name invite @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "chat · site menu @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "chat · site menu @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "chat · site menu @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "chat · thread menu @ 1024": {
+  "rows": 1,
+  "depth": 0
+ },
+ "chat · thread menu @ 1440": {
+  "rows": 1,
+  "depth": 0
+ },
+ "chat · thread menu @ 1440-dark": {
+  "rows": 1,
+  "depth": 0
+ },
+ "chat · thread menu @ 390": {
+  "rows": 2,
+  "depth": 0
+ },
+ "chat · thread menu @ 768": {
+  "rows": 2,
+  "depth": 0
+ },
+ "checks @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "checks @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "checks @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "checks @ 390": {
+  "rows": 0,
+  "depth": 0
+ },
+ "checks @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "components @ 1024": {
+  "rows": 0,
+  "depth": 1
+ },
+ "components @ 1440": {
+  "rows": 0,
+  "depth": 1
+ },
+ "components @ 1440-dark": {
+  "rows": 0,
+  "depth": 1
+ },
+ "components @ 390": {
+  "rows": 0,
+  "depth": 1
+ },
+ "components @ 768": {
+  "rows": 1,
+  "depth": 1
+ },
+ "components · hero open @ 1024": {
+  "rows": 0,
+  "depth": 1
+ },
+ "components · hero open @ 1440": {
+  "rows": 0,
+  "depth": 1
+ },
+ "components · hero open @ 1440-dark": {
+  "rows": 0,
+  "depth": 1
+ },
+ "components · hero open @ 390": {
+  "rows": 0,
+  "depth": 1
+ },
+ "components · hero open @ 768": {
+  "rows": 1,
+  "depth": 1
+ },
+ "components · packs @ 1024": {
+  "rows": 0,
+  "depth": 1
+ },
+ "components · packs @ 1440": {
+  "rows": 0,
+  "depth": 1
+ },
+ "components · packs @ 1440-dark": {
+  "rows": 0,
+  "depth": 1
+ },
+ "components · packs @ 390": {
+  "rows": 0,
+  "depth": 1
+ },
+ "components · packs @ 768": {
+  "rows": 1,
+  "depth": 1
+ },
+ "identity @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity @ 390": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "identity · color popover @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity · color popover @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity · color popover @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity · color popover @ 390": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity · color popover @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "identity · components group @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity · components group @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity · components group @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity · components group @ 390": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity · components group @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "identity · identity group @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity · identity group @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity · identity group @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity · identity group @ 390": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity · identity group @ 768": {
+  "rows": 2,
+  "depth": 1
+ },
+ "identity · shape group @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity · shape group @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity · shape group @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity · shape group @ 390": {
+  "rows": 0,
+  "depth": 0
+ },
+ "identity · shape group @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "kit @ 1024": {
+  "rows": 0,
+  "depth": 1
+ },
+ "kit @ 1440": {
+  "rows": 0,
+  "depth": 1
+ },
+ "kit @ 1440-dark": {
+  "rows": 0,
+  "depth": 1
+ },
+ "kit @ 390": {
+  "rows": 0,
+  "depth": 1
+ },
+ "kit @ 768": {
+  "rows": 0,
+  "depth": 1
+ },
+ "kit · dialog @ 1024": {
+  "rows": 0,
+  "depth": 2
+ },
+ "kit · dialog @ 1440": {
+  "rows": 0,
+  "depth": 2
+ },
+ "kit · dialog @ 1440-dark": {
+  "rows": 0,
+  "depth": 2
+ },
+ "kit · dialog @ 390": {
+  "rows": 0,
+  "depth": 2
+ },
+ "kit · dialog @ 768": {
+  "rows": 0,
+  "depth": 2
+ },
+ "kit · listbox @ 1024": {
+  "rows": 0,
+  "depth": 2
+ },
+ "kit · listbox @ 1440": {
+  "rows": 0,
+  "depth": 2
+ },
+ "kit · listbox @ 1440-dark": {
+  "rows": 0,
+  "depth": 2
+ },
+ "kit · listbox @ 390": {
+  "rows": 0,
+  "depth": 1
+ },
+ "kit · listbox @ 768": {
+  "rows": 0,
+  "depth": 2
+ },
+ "kit · menu @ 1024": {
+  "rows": 0,
+  "depth": 1
+ },
+ "kit · menu @ 1440": {
+  "rows": 0,
+  "depth": 1
+ },
+ "kit · menu @ 1440-dark": {
+  "rows": 0,
+  "depth": 1
+ },
+ "kit · menu @ 390": {
+  "rows": 0,
+  "depth": 1
+ },
+ "kit · menu @ 768": {
+  "rows": 0,
+  "depth": 1
+ },
+ "kit · popover @ 1024": {
+  "rows": 0,
+  "depth": 1
+ },
+ "kit · popover @ 1440": {
+  "rows": 0,
+  "depth": 1
+ },
+ "kit · popover @ 1440-dark": {
+  "rows": 0,
+  "depth": 1
+ },
+ "kit · popover @ 390": {
+  "rows": 0,
+  "depth": 1
+ },
+ "kit · popover @ 768": {
+  "rows": 0,
+  "depth": 1
+ },
+ "library @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "library @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "library @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "library @ 390": {
+  "rows": 0,
+  "depth": 0
+ },
+ "library @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "library · block @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "library · block @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "library · block @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "library · block @ 390": {
+  "rows": 0,
+  "depth": 0
+ },
+ "library · block @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "library · image @ 1024": {
+  "rows": 0,
+  "depth": 1
+ },
+ "library · image @ 1440": {
+  "rows": 0,
+  "depth": 1
+ },
+ "library · image @ 1440-dark": {
+  "rows": 0,
+  "depth": 1
+ },
+ "library · image @ 390": {
+  "rows": 0,
+  "depth": 1
+ },
+ "library · image @ 768": {
+  "rows": 1,
+  "depth": 1
+ },
+ "navigation · footer @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "navigation · footer @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "navigation · footer @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "navigation · footer @ 390": {
+  "rows": 0,
+  "depth": 0
+ },
+ "navigation · footer @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "navigation · header @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "navigation · header @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "navigation · header @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "navigation · header @ 390": {
+  "rows": 0,
+  "depth": 0
+ },
+ "navigation · header @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "navigation · pages @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "navigation · pages @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "navigation · pages @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "navigation · pages @ 390": {
+  "rows": 0,
+  "depth": 0
+ },
+ "navigation · pages @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "page studio @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "page studio @ 1440": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio @ 1440-dark": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio @ 390": {
+  "rows": 0,
+  "depth": 0
+ },
+ "page studio @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "page studio · add section @ 1024": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · add section @ 1440": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · add section @ 1440-dark": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · add section @ 390": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · add section @ 768": {
+  "rows": 1,
+  "depth": 1
+ },
+ "page studio · add to menu @ 1024": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · add to menu @ 1440": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · add to menu @ 1440-dark": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · add to menu @ 390": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · add to menu @ 768": {
+  "rows": 1,
+  "depth": 1
+ },
+ "page studio · presence @ 1024": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · presence @ 1440": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · presence @ 1440-dark": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · presence @ 390": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · presence @ 768": {
+  "rows": 1,
+  "depth": 1
+ },
+ "page studio · section open @ 1024": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · section open @ 1440": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · section open @ 1440-dark": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · section open @ 390": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · section open @ 768": {
+  "rows": 1,
+  "depth": 1
+ },
+ "page studio · workflow menu @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "page studio · workflow menu @ 1440": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · workflow menu @ 1440-dark": {
+  "rows": 0,
+  "depth": 1
+ },
+ "page studio · workflow menu @ 390": {
+  "rows": 0,
+  "depth": 0
+ },
+ "page studio · workflow menu @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "pages list @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "pages list @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "pages list @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "pages list @ 390": {
+  "rows": 0,
+  "depth": 0
+ },
+ "pages list @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "pages · new page @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "pages · new page @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "pages · new page @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "pages · new page @ 390": {
+  "rows": 0,
+  "depth": 0
+ },
+ "pages · new page @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "settings @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "settings @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "settings @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ },
+ "settings @ 390": {
+  "rows": 0,
+  "depth": 0
+ },
+ "settings @ 768": {
+  "rows": 1,
+  "depth": 0
+ },
+ "site menu · open @ 1024": {
+  "rows": 0,
+  "depth": 0
+ },
+ "site menu · open @ 1440": {
+  "rows": 0,
+  "depth": 0
+ },
+ "site menu · open @ 1440-dark": {
+  "rows": 0,
+  "depth": 0
+ }
+}

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowRightIcon, Button, makeSafeAssistantToolUI } from "@console/kit";
-import { consoleNav, ensureStudio, getChromeDraft, setChromeDraft, subscribeChromeDraft, type ChromeDraft } from "@console/sdk";
+import { consoleNav, ensureStudio, getChromeDraft, leaveCustomStudio, setChromeDraft, subscribeChromeDraft, type ChromeDraft } from "@console/sdk";
 import { MENU_LABEL, ROLE_LABEL, applyNavigationChanges, type NavigationChange, type RowResult } from "./navigation-draft";
 
 /**
@@ -18,6 +18,14 @@ import { MENU_LABEL, ROLE_LABEL, applyNavigationChanges, type NavigationChange, 
 export type NavigationDraftPayload = { changes?: NavigationChange[]; summary?: string };
 
 const storageKey = (toolCallId: string) => `ain-navigation-applied:${toolCallId}`;
+
+// Before 0.45.0 the live cards were counted from 0 on every page load, so an old
+// mark could make a new card look applied.
+try {
+  for (const key of Object.keys(window.localStorage)) if (/^ain-(navigation|redirects)-applied:(navigation|redirects)_draft-\d+$/.test(key)) window.localStorage.removeItem(key);
+} catch {
+  // Private mode: nothing was kept.
+}
 
 function remembered(toolCallId: string): RowResult[] | null {
   try {
@@ -162,7 +170,7 @@ export function NavigationDraftCard({ payload, toolCallId }: { payload: Navigati
           <Button size="sm" onClick={() => setDismissed(true)} disabled={busy}>
             Dismiss
           </Button>
-          <Button size="sm" variant="primary" onClick={() => void apply()} disabled={busy}>
+          <Button size="sm" variant="primary" onClick={() => leaveCustomStudio(() => void apply())} disabled={busy}>
             {busy ? "Applying…" : `Add ${applicable} change${applicable === 1 ? "" : "s"} to the draft`}
           </Button>
         </div>

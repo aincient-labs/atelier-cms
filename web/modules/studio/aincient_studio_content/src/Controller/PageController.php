@@ -4,15 +4,21 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_studio_content\Controller;
 
+use Aincient\PageModel\Catalog\AdmissionGate;
 use Aincient\PageModel\Catalog\ComponentCatalogInterface;
 use Aincient\PageModel\Catalog\EffectiveCatalog;
 use Aincient\PageModel\ComponentCatalog;
+use Aincient\PageModel\FieldTable;
+use Aincient\PageModel\PropSchema;
 use Drupal\aincient_core\EventSubscriber\BodyEntityIdSubscriber;
 use Drupal\aincient_pages\ComponentMixException;
 use Drupal\aincient_pages\Controller\PageSpikeController;
-use Drupal\aincient_pages\EditLock;
+use Drupal\aincient_pages\BrandRepository;
+use Drupal\aincient_pages\Exception\PageSaveRefusedException;
 use Drupal\aincient_pages\Exception\RevisionConflictException;
 use Drupal\aincient_pages\NodeModeration;
+use Drupal\aincient_pages\PageContent;
+use Drupal\aincient_pages\PageSchemaSummariser;
 use Drupal\aincient_pages\PageStore;
 use Drupal\Core\DependencyInjection\ClassResolverInterface;
 use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
@@ -45,8 +51,9 @@ final class PageController implements ContainerInjectionInterface {
     private readonly PageStore $store,
     private readonly ClassResolverInterface $classResolver,
     private readonly NodeModeration $moderation,
-    private readonly EditLock $lock,
     private readonly ComponentCatalogInterface $catalog,
+    private readonly BrandRepository $brand,
+    private readonly PageSchemaSummariser $summariser,
   ) {}
 
   public static function create(ContainerInterface $container): self {
@@ -54,8 +61,9 @@ final class PageController implements ContainerInjectionInterface {
       $container->get('aincient_pages.store'),
       $container->get('class_resolver'),
       $container->get('aincient_pages.moderation'),
-      $container->get('aincient_pages.edit_lock'),
       $container->get('aincient_pages.catalog'),
+      $container->get('aincient_pages.brand'),
+      $container->get('aincient_pages.schema_summariser'),
     );
   }
 
@@ -64,7 +72,9 @@ final class PageController implements ContainerInjectionInterface {
    *
    * Body: `{ "schema": {…current draft…}, "ops": [ {op:…}, … ], "node_id"?: … }`.
    * Runs the ops through {@see PageStore::applyOps} (the single source of ops +
-   * clamp logic) and returns `{ schema, rejected }`. The page_preview widget
+   * clamp logic) and returns `{ schema, base, rejected }`; `base` is the sent
+   * schema with the clamp but without the ops, so the browser can tell the
+   * agent's changes from tidying when the person typed on meanwhile. The page_preview widget
    * calls this when the agent emits ops — the browser holds the authoritative
    * draft (a capability tool can't read turn state), so the apply happens here,
    * not in the tool, and the result feeds back into the studio draft. Stateless:
@@ -87,6 +97,7 @@ final class PageController implements ContainerInjectionInterface {
     $result = $this->store->applyOps($schema, $data['ops'], $locked);
     return new JsonResponse([
       'schema' => $result['schema'],
+      'base' => $this->store->applyOps($schema, [], $locked)['schema'],
       'rejected' => $result['rejected'],
     ]);
   }
@@ -131,10 +142,9 @@ final class PageController implements ContainerInjectionInterface {
    * POST /atelier/page/save — SAVE the studio's working schema as a DRAFT.
    *
    * Semantics changed with the editorial workflow: this no longer publishes. It
-   * persists the schema as a forward (pending) draft revision — the live page is
-   * untouched. With a `node_id` it updates that page; otherwise a new draft page
-   * is created. A `langcode` targets a translation (auto-created, symmetric
-   * inherits the source layout). Body: `{ schema, node_id?, langcode?, base_vid? }`.
+   * creates a new draft page from the schema. A page that exists is written in its
+   * shared draft instead ({@see \Drupal\aincient_core\Controller\DraftsController}).
+   * Body: `{ schema, langcode? }`.
    * Going live is the separate, explicit {@see publish} click.
    */
   public function save(Request $request): JsonResponse {
@@ -145,26 +155,16 @@ final class PageController implements ContainerInjectionInterface {
     if (self::blankTitle($data['schema'])) {
       return new JsonResponse(['error' => 'A page needs a title.'], 400);
     }
-    [$nodeId, $langcode, $baseVid] = $this->writeArgs($data);
-
-    // A schema write requires update access on the EXACT head revision being
-    // edited (read-only states / another author's draft 403 here). A new page
-    // (no node yet) skips the per-node check — creating a draft is the create path.
-    if ($nodeId !== NULL && ($denied = $this->denyIfNoUpdate($nodeId, $langcode)) !== NULL) {
-      return $denied;
+    [$nodeId, $langcode] = $this->writeArgs($data);
+    // Everybody works on a page that exists in its shared draft (0656).
+    if ($nodeId !== NULL) {
+      return $this->denyIfNoUpdate($nodeId, $langcode) ?? self::reload();
     }
-    // Single-writer fence: an existing page may only be written by the session
-    // that holds its editor lock (a new page has no lock yet — it's created here,
-    // then the console acquires). A missing/stale token means another tab/user
-    // took over → 409 lock_conflict, distinct from the base_vid 409 below.
-    if ($nodeId !== NULL && ($locked = $this->denyIfNotLockHolder($nodeId, $langcode, $data)) !== NULL) {
-      return $locked;
+    if (!$this->moderation->mayCreatePage()) {
+      return new JsonResponse(['error' => 'You don’t have permission to create pages.'], 403);
     }
     try {
-      $result = $this->store->saveDraft($data['schema'], $nodeId, $langcode, $baseVid, $this->coauthorsFrom($data), $this->originFrom($data));
-    }
-    catch (RevisionConflictException $e) {
-      return $this->conflict($e);
+      $result = $this->store->saveDraft($data['schema'], NULL, $langcode, NULL, $this->coauthorsFrom($data), $this->originFrom($data));
     }
     catch (ComponentMixException $e) {
       // One component per short name per page (0539): refused, never repaired.
@@ -176,12 +176,11 @@ final class PageController implements ContainerInjectionInterface {
   }
 
   /**
-   * POST /atelier/page/publish — write the latest schema then PUBLISH (go live).
+   * POST /atelier/page/publish — PUBLISH a saved version (go live).
    *
-   * The one-click save+go-live: persists the schema (if sent) and makes that
-   * revision the published default. Requires update access; the publish/approve
-   * transition the user holds is validated in the store. Body:
-   * `{ schema?, node_id, langcode?, base_vid? }`.
+   * Makes that revision the published default. Requires update access; the
+   * publish/approve transition the user holds is validated in the store. Body:
+   * `{ node_id, langcode?, base_vid }`.
    */
   public function publish(Request $request): JsonResponse {
     $data = $this->body($request);
@@ -189,22 +188,22 @@ final class PageController implements ContainerInjectionInterface {
     if ($nodeId === NULL) {
       return new JsonResponse(['error' => 'Publish needs a node_id (save a draft first).'], 400);
     }
-    if (is_array($data['schema'] ?? NULL) && self::blankTitle($data['schema'])) {
-      return new JsonResponse(['error' => 'A page needs a title.'], 400);
-    }
     if (($denied = $this->denyIfNoUpdate($nodeId, $langcode)) !== NULL) {
       return $denied;
     }
-    // Publish writes the draft live — same single-writer fence as save.
-    if (($locked = $this->denyIfNotLockHolder($nodeId, $langcode, $data)) !== NULL) {
-      return $locked;
+    // The page's draft is saved as a version already, and publishing that one
+    // writes no content. The pin refuses it when the page moved on.
+    if (isset($data['schema']) || $baseVid === NULL) {
+      return self::reload();
     }
-    $schema = is_array($data['schema'] ?? NULL) ? $data['schema'] : NULL;
     try {
-      $result = $this->store->publish($nodeId, $schema, $langcode, $baseVid, $this->coauthorsFrom($data), $this->originFrom($data));
+      $result = $this->store->publish($nodeId, NULL, $langcode, $baseVid, $this->coauthorsFrom($data), $this->originFrom($data));
     }
     catch (RevisionConflictException $e) {
       return $this->conflict($e);
+    }
+    catch (PageSaveRefusedException $e) {
+      return $this->refused($e);
     }
     catch (ComponentMixException $e) {
       // One component per short name per page (0539): refused, never repaired.
@@ -218,7 +217,7 @@ final class PageController implements ContainerInjectionInterface {
 
   /**
    * POST /atelier/page/transition — run ANY transition of the page's workflow.
-   * Body: `{ transition, node_id, base_vid?, langcode? }`.
+   * Body: `{ transition, node_id, base_vid, langcode? }`.
    *
    * The generic path the lifecycle bar uses for a site-built workflow
    * (DECISIONS 0454): the store still refuses a transition the user doesn't
@@ -232,8 +231,8 @@ final class PageController implements ContainerInjectionInterface {
     if ($id === '' || !preg_match('/^[a-z0-9_]+$/', $id)) {
       return new JsonResponse(['error' => 'Expected a transition id.'], 400);
     }
-    // Publish and Save draft WRITE the schema behind the editor-lock fence on
-    // their own routes; as a bare state change here they would skip both.
+    // Publish and Save draft have routes of their own, with checks a bare
+    // state change here would skip.
     if (in_array($id, ['publish', 'create_new_draft'], TRUE)) {
       return new JsonResponse(['error' => "Use /atelier/page/" . ($id === 'publish' ? 'publish' : 'save') . " for that transition."], 400);
     }
@@ -296,11 +295,17 @@ final class PageController implements ContainerInjectionInterface {
     if ($requireUpdate && ($denied = $this->denyIfNoUpdate($nodeId, $langcode)) !== NULL) {
       return $denied;
     }
+    if ($baseVid === NULL) {
+      return self::reload();
+    }
     try {
       $result = $this->store->transition($nodeId, $transitionId, $baseVid, $this->coauthorsFrom($data), $langcode);
     }
     catch (RevisionConflictException $e) {
       return $this->conflict($e);
+    }
+    catch (PageSaveRefusedException $e) {
+      return $this->refused($e);
     }
     return $result === NULL
       ? new JsonResponse(['error' => "That change isn’t available — the page may have moved on, or you don’t hold this transition."], 403)
@@ -390,23 +395,13 @@ final class PageController implements ContainerInjectionInterface {
   }
 
   /**
-   * 409 lock_conflict if the request doesn't hold the page's editor lock — the
-   * single-writer fence. The token rides the request body (`token`); a missing
-   * or stale one means another session took the pen. Carries the current holder
-   * so the console can say who, and offer take-over. NULL when the write may
-   * proceed. Keyed on the SAME (nid, langcode) partition the write targets
-   * (langcode '' = the source translation).
+   * A tab from before the site's update saves the page as a whole. Not a 409:
+   * the console of 0.44.0 takes every one for a newer version of the page and
+   * offers a button that drops what was typed; any other error it shows as it
+   * is, and the text stays.
    */
-  private function denyIfNotLockHolder(string $nodeId, ?string $langcode, array $data): ?JsonResponse {
-    $token = isset($data['token']) && $data['token'] !== '' ? (string) $data['token'] : NULL;
-    if ($this->lock->verify((int) $nodeId, $langcode ?? '', $token)) {
-      return NULL;
-    }
-    return new JsonResponse([
-      'error' => 'Another session is editing this page — acquire the lock to make changes.',
-      'lock_conflict' => TRUE,
-      'holder' => $this->lock->status((int) $nodeId, $langcode ?? ''),
-    ], 409);
+  private static function reload(): JsonResponse {
+    return new JsonResponse(['error' => 'This site was updated. Copy what you typed, then load the page again.', 'code' => 'reload'], 422);
   }
 
   /**
@@ -420,6 +415,15 @@ final class PageController implements ContainerInjectionInterface {
       'base_vid' => $e->expectedVid,
       'current_vid' => $e->currentVid,
     ], 409);
+  }
+
+  /**
+   * 422 for a save that does more than one save may do (0634), or while
+   * somebody else holds the pen. Reloading does not help, so it is not a
+   * conflict.
+   */
+  private function refused(PageSaveRefusedException $e): JsonResponse {
+    return new JsonResponse(['error' => $e->getMessage(), 'code' => $e->reason], 422);
   }
 
   /**
@@ -457,9 +461,13 @@ final class PageController implements ContainerInjectionInterface {
       // kept slot's stored variant/tone stays selectable while it is set.
       'discovered_variants' => $this->catalog->discovered()->variants() === [] ? new \stdClass() : $this->catalog->discovered()->variants(),
       'tones' => $catalog->tones(),
+      // What each tone looks like here, for the background swatches.
+      'tone_colors' => $this->brand->toneColors(),
       'hero_variants' => $catalog->variantsFor('hero') ?? [],
       'variants' => $catalog->variants() === [] ? new \stdClass() : $catalog->variants(),
       'prop_vocab' => ComponentCatalog::PROP_VOCAB,
+      // Form entries of the props every section takes without declaring them.
+      'universal_fields' => array_combine(ComponentCatalog::UNIVERSAL_PROPS, array_map([FieldTable::class, 'field'], ComponentCatalog::UNIVERSAL_PROPS)),
       // The image-bearing prop / row-field names, so the studio renders a media
       // picker for them (top-level props are also flagged per-prop below).
       'image_props' => ComponentCatalog::IMAGE_PROPS,
@@ -500,6 +508,7 @@ final class PageController implements ContainerInjectionInterface {
    */
   private function manifestEntry(string $name, array $def): array {
     $entryMeta = [
+      'title' => $this->summariser->componentLabel($name),
       // W6: the studio's icon glyph (falls back client-side), the tier, and
       // the PROVENANCE — which module (pack) contributed the component, so
       // the picker can group by pack with a provenance chip.
@@ -508,8 +517,21 @@ final class PageController implements ContainerInjectionInterface {
       'provider' => (string) ($def['provider'] ?? ''),
     ];
     $props = [];
+    $builtin = ($def['provider'] ?? '') === ComponentCatalog::BUILTIN_PROVIDER;
     foreach ($def['props'] as $prop => $hint) {
-      $entry = ['name' => $prop, 'meaning' => ComponentCatalog::PROP_VOCAB[$prop] ?? ''];
+      $schema = $def['schema'][$prop] ?? [];
+      $own = static fn(string $key): array => is_array($def['fields'][$key] ?? NULL) ? $def['fields'][$key] : [];
+      if ($hint === '' && ($schema['type'] ?? '') === 'rows') {
+        // Rows only the SDC schema describes.
+        $hint = '[{' . implode(',', array_diff(array_keys($schema['fields']), ['id'])) . '}]';
+      }
+      // label / help / control are for people (FieldTable); `meaning` is the
+      // assistant's wording and is not shown in the form.
+      $entry = ['name' => $prop, 'meaning' => ComponentCatalog::PROP_VOCAB[$prop] ?? ''] + FieldTable::field($prop, NULL, $own($prop), $schema);
+      if ($builtin) {
+        // Our own bounds, where the SDC schema states none (collection).
+        $entry += array_intersect_key(FieldTable::FIELDS[$prop] ?? [], ['min' => 1, 'max' => 1]);
+      }
       if (ComponentCatalog::isImageProp($prop)) {
         // Render a media picker for this prop (it holds a media:<id> token).
         $entry['image'] = TRUE;
@@ -528,22 +550,28 @@ final class PageController implements ContainerInjectionInterface {
         // Render a global-block picker (it holds an aincient_block node id).
         $entry['block'] = TRUE;
       }
-      if (ComponentCatalog::isMultilineProp($prop)) {
-        // Render a textarea (long-form Markdown source), not a single-line input.
-        $entry['multiline'] = TRUE;
-      }
-      if (ComponentCatalog::isBooleanProp($prop)) {
+      if (ComponentCatalog::isBooleanProp($prop) || ($schema['type'] ?? '') === 'boolean') {
         // Render a checkbox (a typed boolean), not a single-line text input.
         $entry['boolean'] = TRUE;
+        if (($schema['default'] ?? FALSE) === TRUE) {
+          $entry['default'] = 'true';
+        }
+        else {
+          $entry['default'] = 'false';
+        }
+      }
+      elseif (($schema['type'] ?? '') === 'list') {
+        // A list of strings: one per line.
+        $entry['list'] = TRUE;
+        $entry['control'] = FieldTable::MULTILINE;
       }
       // card_tone draws on the same (per-site narrowed) tones as tone.
       if ($prop === 'tone' || $prop === 'card_tone') {
         $entry['enum'] = $this->catalog->for('landing')->tonesFor($name);
-        if ($prop === 'card_tone') {
-          // Empty = a card style worked out from the section (not the
-          // section's colour), so the empty choice says so (owner).
-          $entry['empty_label'] = 'Automatic';
-        }
+      }
+      elseif ($name === 'collection' && $prop === 'source') {
+        $entry['enum'] = $this->catalog->collectionSources();
+        $entry['options'] = array_map(static fn(array $kind): string => $kind['label'], array_intersect_key($this->catalog->kinds(), array_flip($entry['enum'])));
       }
       elseif (ComponentCatalog::isPanelProp($prop)) {
         // A nested panels list (accordion) — two levels deep, so the flat rows
@@ -583,17 +611,66 @@ final class PageController implements ContainerInjectionInterface {
         // Typed row fields (atelier-cms#47): a list → one-per-line textarea,
         // a boolean → checkbox, instead of a text box that stores a string.
         $fields = preg_match('/^\[\{([^}]*)\}\]$/', $hint, $m) ? array_map('trim', explode(',', $m[1])) : [];
-        if ($list = array_values(array_intersect($fields, ComponentCatalog::ROW_LIST_FIELDS))) {
+        $entry['fields'] = array_combine($fields, array_map(static fn(string $field): array => array_diff_key(FieldTable::field($field, $prop, $own("$prop.$field"), $schema['fields'][$field] ?? []), ['default' => 1]), $fields));
+        $typed = static fn(string $type): array => array_keys(array_filter($schema['fields'] ?? [], static fn(array $field): bool => $field['type'] === $type));
+        foreach ($fields as $field) {
+          // A pack's row menu comes from its schema; ours are declared above.
+          $choices = $schema['fields'][$field]['enum'] ?? [];
+          if ($builtin || $choices === []) {
+            continue;
+          }
+          $default = (string) ($schema['fields'][$field]['default'] ?? '');
+          $named = in_array($default, $choices, TRUE);
+          $entry['enum_fields'][$field] ??= $named ? $choices : ['', ...$choices];
+          if ($named) {
+            $entry['fields'][$field]['default'] = $default;
+          }
+        }
+        if ($list = array_values(array_intersect($fields, [...ComponentCatalog::ROW_LIST_FIELDS, ...$typed('list')]))) {
           $entry['list_fields'] = $list;
         }
-        if ($bool = array_values(array_intersect($fields, ComponentCatalog::ROW_BOOLEAN_FIELDS))) {
+        if ($bool = array_values(array_intersect($fields, [...ComponentCatalog::ROW_BOOLEAN_FIELDS, ...$typed('boolean')]))) {
           $entry['boolean_fields'] = $bool;
         }
       }
-      // A prop only some variants show (D-04: the Centered hero has no image).
-      $only = $def['variant_props'][$prop] ?? NULL;
-      if (is_array($only) && $only !== []) {
-        $entry['variants'] = array_values(array_map('strval', $only));
+      elseif (isset($schema['enum'])) {
+        // Choices only the SDC schema lists.
+        $entry['enum'] = $schema['enum'];
+      }
+      if ($prop === 'variant' && $builtin && isset(FieldTable::VARIANTS[$name])) {
+        $entry['options'] = FieldTable::VARIANTS[$name];
+      }
+      // What the prop comes out as while it is not set. An unset variant is
+      // the first one offered (PageContent::clampProps()).
+      $default = $prop === 'variant' ? $entry['enum'][0] ?? NULL : $schema['default'] ?? ($builtin || $prop === 'fit' ? $entry['default'] ?? NULL : NULL);
+      if (empty($entry['boolean'])) {
+        unset($entry['default']);
+      }
+      if ($prop === 'tone' && in_array($name, ComponentCatalog::TONE_RHYTHM, TRUE)) {
+        $default = NULL;
+        $entry['empty_label'] = 'Automatic (Plain and Soft in turn)';
+      }
+      if (isset($entry['enum'])) {
+        if ($default !== NULL) {
+          $entry['default'] = (string) $default;
+        }
+        // An empty choice only where it gives something no other choice does:
+        // a look worked out from the page, or a default the site took away.
+        if ($default === NULL) {
+          $entry += ['empty_label' => 'Automatic'];
+        }
+        elseif (!in_array((string) $default, $entry['enum'], TRUE)) {
+          $entry['empty_label'] = 'Automatic (' . ($entry['options'][(string) $default] ?? $default) . ')';
+        }
+      }
+      if ($prop === 'fit' && !PropSchema::hasOwnChoices($schema, PageContent::FITS)) {
+        // A new section is saved with this, not with the default (0552, D7).
+        $entry['initial'] = PageContent::NEW_FIT;
+      }
+      // Shown only while another prop has one of these values (the Centered
+      // hero has no image, D-04).
+      foreach ((array) ($def['show_when'][$prop] ?? []) as $other => $values) {
+        $entry['show_when'][$other] = AdmissionGate::words($values);
       }
       $props[] = $entry;
     }
@@ -685,8 +762,9 @@ final class PageController implements ContainerInjectionInterface {
   /**
    * POST /atelier/page/{node}/converge — re-inherit the source layout.
    *
-   * Body: `{ "langcode": "<lc>" }`. Discards the translation's own structure and
-   * flips it back to symmetric (keeps localised content). Always permitted.
+   * Body: `{ "langcode": "<lc>", "base_vid": <n> }`. Discards the translation's
+   * own structure and flips it back to symmetric (keeps localised content), as
+   * a draft. Needs no permission beyond the right to edit the page.
    */
   public function converge(NodeInterface $node, Request $request): JsonResponse {
     return $this->modeTransition($node, $request, FALSE);
@@ -706,7 +784,22 @@ final class PageController implements ContainerInjectionInterface {
       return new JsonResponse(['error' => 'Expected { "langcode": "<lc>" }.'], 400);
     }
     $id = (string) $node->id();
-    $ok = $diverge ? $this->store->diverge($id, $langcode) : $this->store->converge($id, $langcode);
+    if (($denied = $this->denyIfNoUpdate($id, $langcode)) !== NULL) {
+      return $denied;
+    }
+    $baseVid = is_numeric($data['base_vid'] ?? NULL) ? (int) $data['base_vid'] : NULL;
+    if ($baseVid === NULL) {
+      return self::reload();
+    }
+    try {
+      $ok = $diverge ? $this->store->diverge($id, $langcode, $baseVid) : $this->store->converge($id, $langcode, $baseVid);
+    }
+    catch (RevisionConflictException $e) {
+      return $this->conflict($e);
+    }
+    catch (PageSaveRefusedException $e) {
+      return $this->refused($e);
+    }
     if (!$ok) {
       return new JsonResponse([
         'error' => $diverge

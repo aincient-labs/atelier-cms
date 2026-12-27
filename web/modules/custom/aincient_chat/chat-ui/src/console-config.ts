@@ -17,7 +17,7 @@
  * depend on it without a cycle. Keep it dependency-free.
  */
 
-type UrlSettings = { basePath?: string; apiBase?: string; technicalDetail?: boolean; chatReach?: string[]; csrfTokenUrl?: string };
+type UrlSettings = { basePath?: string; apiBase?: string; technicalDetail?: boolean; chatReach?: string[]; csrfTokenUrl?: string; loginStatusUrl?: string; loginUrl?: string };
 
 function urlSettings(): UrlSettings {
   const w = window as unknown as {
@@ -105,4 +105,14 @@ export function apiUrl(path: string): string {
  */
 export function csrfTokenUrl(): string | null {
   return urlSettings().csrfTokenUrl ?? null;
+}
+
+/** Drupal's own answer to "is anybody signed in" ("1" or "0"). */
+export function loginStatusUrl(): string | null {
+  return urlSettings().loginStatusUrl ?? null;
+}
+
+/** Where to sign in again. */
+export function loginUrl(): string | null {
+  return urlSettings().loginUrl ?? null;
 }

@@ -27,6 +27,11 @@
 .ain-globals__consent-status svg { flex: none; width: var(--ain-size-icon-md); height: var(--ain-size-icon-md); margin-top: 1px; }
 .ain-globals__consent-status[data-active] { color: var(--ain-color-success); }
 
+/* Settings · Brand fonts: a name and where it stands, one row per font. */
+.ain-settings-fonts { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.ain-settings-fonts li { display: flex; justify-content: space-between; gap: 12px; font-size: var(--ain-font-size-sm); }
+.ain-settings-fonts__state { color: var(--ain-color-text-muted); text-align: right; }
+
 /* === Settings · Snapshots (Freeze & Live, DECISIONS 0416) ==================
    The last section of the Settings rail, held apart from the chrome fields by
    a hairline + breathing room. A Live row + one row per snapshot, each led by

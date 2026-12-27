@@ -9,22 +9,17 @@ The **Checks** room reviews a page's health and helps you fix what it finds.
   Checks is available when it's enabled for your site. If you don't see it in the console, it may not be turned on for your install.
 </Note>
 
-{/* VIDEO PLACEHOLDER (hidden) — walkthrough pending; see docs/demo/video-index.md.
-    When filmed, restore the embed:
-    <Frame><iframe className="w-full aspect-video rounded-xl"
-      src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Atelier — Checking page health"
-      frameborder="0" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-      allowfullscreen></iframe></Frame> */}
-
 ## What Checks looks at
 
 Checks runs deterministic checks on a page and reports what it finds. It covers:
 
 - **SEO** — the signals that help search engines understand your page.
 - **Meta tags** — the title and description that show up in search results and shares.
-- **Internal-link integrity** — whether links to your other pages actually resolve.
+- **Internal-link integrity** — whether links to your other pages actually resolve, and whether every button has somewhere to go. A button without a destination still shows on the page but isn't a link; Checks warns about it until you give it one.
+- **Heading levels** — whether the page has one main heading (H1) and its headings step down without skipping a level (an H2 straight to an H4). Screen readers and search engines read a page's outline from these. Checks reports this as a warning; it can't change a section's heading level for you yet.
+- **Components** — sections whose component the site no longer has (say, after a component pack was removed). They don't show on the page, and the next edit removes them, so put the pack back first if you want to keep them. It also lists sections that still use the older of two components with the same name; switch them before editing the page's sections.
 
-Findings are grouped **worst-first**: fails first, then warnings, then passes. For Fernway Botanical Studio's care-guide page, that might surface a missing meta description at the top and a healthy internal link near the bottom.
+Findings are grouped **worst-first**: fails first, then warnings, then passes. For Fernway Botanical Studio's care-guide page, that might surface a broken link at the top and a healthy meta description near the bottom.
 
 ## Fix with AI
 

@@ -5,7 +5,7 @@
 # alone, which by the Phase A rule made it this studio's: the route subscriber
 # stamps `_aincient_studio_enabled: content`, so a switched-off Content studio
 # 403s the whole editing surface. What they call stays core — PageStore,
-# BlockStore, NodeModeration, EditLock and the component catalog live in
+# BlockStore, NodeModeration and the component catalog live in
 # `aincient_pages`, because a page must keep rendering, exporting and being
 # audited (Checks reads the same draft through the shared lock routes) with this
 # studio off.
@@ -57,6 +57,7 @@ aincient_studio_content.page_save:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
     # JSON/data API for the console SPA — never let a (future) redirect-module
     # route normalizer 301 these: a 301 on a POST drops the body and breaks the
     # call. Language is always an explicit `langcode` param, never negotiated.
@@ -75,6 +76,19 @@ aincient_studio_content.page_publish:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie']
+
+aincient_studio_content.page_going_live:
+  path: '/atelier/page/going-live'
+  defaults:
+    _controller: '\Drupal\aincient_studio_content\Controller\GoingLiveController::changes'
+    bundle: 'aincient_page'
+  methods: [POST]
+  requirements:
+    _permission: 'use aincient studio content'
+  options:
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 
@@ -86,6 +100,7 @@ aincient_studio_content.page_submit_review:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 
@@ -97,6 +112,7 @@ aincient_studio_content.page_approve:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 
@@ -108,6 +124,7 @@ aincient_studio_content.page_reject:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 
@@ -119,6 +136,7 @@ aincient_studio_content.page_archive:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 
@@ -130,6 +148,7 @@ aincient_studio_content.page_restore:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 
@@ -143,6 +162,7 @@ aincient_studio_content.page_transition:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 
@@ -210,6 +230,7 @@ aincient_studio_content.page_diverge:
     # on top — but it is still this studio's write, and 403s with it off.
     _aincient_studio_enabled: 'content'
   options:
+    _aincient_once: TRUE
     # JSON/data API for the console SPA — never let a (future) redirect-module
     # route normalizer 301 these: a 301 on a POST drops the body and breaks the
     # call. Language is always an explicit `langcode` param, never negotiated.
@@ -229,6 +250,7 @@ aincient_studio_content.page_converge:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
     # JSON/data API for the console SPA — never let a (future) redirect-module
     # route normalizer 301 these: a 301 on a POST drops the body and breaks the
     # call. Language is always an explicit `langcode` param, never negotiated.
@@ -252,10 +274,23 @@ aincient_studio_content.block_save:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 
 # Editorial transitions for a block (mirror of the page transitions above).
+aincient_studio_content.block_going_live:
+  path: '/atelier/block/going-live'
+  defaults:
+    _controller: '\Drupal\aincient_studio_content\Controller\GoingLiveController::changes'
+    bundle: 'block'
+  methods: [POST]
+  requirements:
+    _permission: 'use aincient studio content'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie']
+
 aincient_studio_content.block_publish:
   path: '/atelier/block/publish'
   defaults:
@@ -264,6 +299,7 @@ aincient_studio_content.block_publish:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 
@@ -275,6 +311,7 @@ aincient_studio_content.block_submit_review:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 
@@ -286,6 +323,7 @@ aincient_studio_content.block_approve:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 
@@ -297,6 +335,7 @@ aincient_studio_content.block_reject:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 
@@ -308,6 +347,7 @@ aincient_studio_content.block_archive:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 
@@ -319,6 +359,7 @@ aincient_studio_content.block_restore:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 
@@ -332,6 +373,7 @@ aincient_studio_content.block_transition:
   requirements:
     _permission: 'use aincient studio content'
   options:
+    _aincient_once: TRUE
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 

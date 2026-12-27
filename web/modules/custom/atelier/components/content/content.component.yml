@@ -42,6 +42,11 @@ thirdPartySettings:
       image:
         view_mode: content
         view_modes: { crop: content, whole: content_whole }
+    # Fields the form hides while they have no effect (0667): shown only when
+    # the other prop has one of these values. A stored value stays stored.
+    show_when:
+      image: { variant: [image-right, image-left] }
+      fit: { variant: [image-right, image-left] }
     use: 'Text beside an image: one idea in depth. Alternate image-left and image-right when stacking several; text-only drops the image.'
     props:
       variant: image-right|image-left|text-only

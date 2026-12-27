@@ -108,9 +108,8 @@ final class UsageMeteringTest extends KernelTestBase {
     // up on it, so it must survive the trip verbatim.
     $this->assertSame('aincient_chat_thread_namer', $row['context_id']);
     // 1240 × $0.000002 + 96 × $0.00001 = $0.003440. Compared as a NUMBER, not as
-    // the string the driver hands back: the column is DECIMAL(12,8) and its
-    // textual form is driver-specific ('0.00344000' on PostgreSQL, '0.00344' on
-    // the SQLite the fast lane uses), which says nothing about the money.
+    // the string the driver hands back: the column is DECIMAL(12,8), so it says
+    // '0.00344000', and the zeros say nothing about the money.
     $this->assertEqualsWithDelta(0.00344, (float) $row['cost_usd'], 1.0e-10);
   }
 
@@ -167,12 +166,8 @@ final class UsageMeteringTest extends KernelTestBase {
     $row = $this->rows()[0];
     $this->assertSame(7417, (int) $row['input_tokens']);
     // 2 × $2/Mtok + 7415 × $2.50/Mtok + 56 × $10/Mtok = $0.0191015. Priced as
-    // plain input the same call comes to $0.014894 — a 22% under-report. The
-    // tolerance is a millionth of a dollar, not a ten-billionth, because the
-    // fast lane's SQLite rounds the DECIMAL(12,8) column to $0.019102 on the way
-    // back out; the claim under test is the write premium, not the driver's
-    // last decimal place.
-    $this->assertEqualsWithDelta(0.0191015, (float) $row['cost_usd'], 1.0e-6);
+    // plain input the same call comes to $0.014894 — a 22% under-report.
+    $this->assertEqualsWithDelta(0.0191015, (float) $row['cost_usd'], 1.0e-10);
     $this->assertSame(7415, json_decode((string) $row['token_details'], TRUE)['cache_creation']);
   }
 

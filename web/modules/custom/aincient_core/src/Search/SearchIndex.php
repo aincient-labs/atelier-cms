@@ -14,11 +14,10 @@ use Drupal\Core\State\StateInterface;
  * Rows live in `aincient_search_chunk`, tagged by `source`. Today the only
  * source is `docs` (the bundled Atelier docs, {@see DocsCorpus}); site content
  * joins later as its own sources, opened up one at a time (plans/docs-search.md
- * D7). On PostgreSQL the ranking is native full-text search — an expression GIN
- * index over title (weight A), heading (B) and body (D) with the `english`
- * configuration. Other drivers (the SQLite `--fast` test runs) get a plain term
- * match in PHP, good enough for a few hundred rows. No embeddings: this works
- * on every install, including one that only has a Claude key.
+ * D7). The ranking is PostgreSQL's full-text search: an expression GIN index
+ * over title (weight A), heading (B) and body (D) with the `english`
+ * configuration. No embeddings: this works on every install, including one that
+ * only has a Claude key.
  *
  * The docs are indexed lazily: a search compares the bundle's hash with the one
  * stored at the last index and re-indexes on a mismatch, so an upgrade that
@@ -37,11 +36,6 @@ final class SearchIndex {
    * The document vector; the GIN index is built over EXACTLY this expression.
    */
   private const PG_VECTOR = "(setweight(to_tsvector('english', coalesce(title, '')), 'A') || setweight(to_tsvector('english', coalesce(heading, '')), 'B') || setweight(to_tsvector('english', coalesce(body, '')), 'D'))";
-
-  /**
-   * Words the PHP fallback ignores (PostgreSQL drops its own stop words).
-   */
-  private const STOP_WORDS = ['a', 'an', 'and', 'are', 'can', 'do', 'does', 'for', 'how', 'i', 'in', 'is', 'it', 'me', 'my', 'of', 'on', 'or', 'the', 'to', 'what', 'where', 'with', 'you', 'your'];
 
   /**
    * One-way query expansions (word → also search for).
@@ -102,9 +96,7 @@ final class SearchIndex {
     if ($terms === []) {
       return [];
     }
-    return $this->isPostgres()
-      ? $this->searchPostgres($source, $terms, $limit)
-      : $this->searchFallback($source, $terms, $limit);
+    return $this->ranked($source, $terms, $limit);
   }
 
   /**
@@ -176,13 +168,13 @@ final class SearchIndex {
   }
 
   /**
-   * PostgreSQL full-text search: any term may match, ranked by cover density.
+   * Full-text search: any term may match, ranked by cover density.
    *
    * @param list<string> $terms
    *
    * @return list<array{title: string, heading: string, url: string, body: string, score: float}>
    */
-  private function searchPostgres(string $source, array $terms, int $limit): array {
+  private function ranked(string $source, array $terms, int $limit): array {
     // OR the terms: a question in plain words rarely has ALL its words in one
     // section, and ranking already puts sections that match more of them first.
     // Terms are [\p{L}\p{N}]+ only, so nothing in them is tsquery syntax.
@@ -232,70 +224,12 @@ final class SearchIndex {
   }
 
   /**
-   * Plain term match for drivers without full-text search.
-   *
-   * @param list<string> $terms
-   *
-   * @return list<array{title: string, heading: string, url: string, body: string, score: float}>
-   */
-  private function searchFallback(string $source, array $terms, int $limit): array {
-    $terms = array_values(array_filter($terms, static fn(string $t): bool => !in_array($t, self::STOP_WORDS, TRUE)));
-    if ($terms === []) {
-      return [];
-    }
-    $rows = $this->database->select(self::TABLE, 'c')
-      ->fields('c', ['id', 'title', 'heading', 'url', 'body'])
-      ->condition('source', $source)
-      ->orderBy('id')
-      ->execute()
-      ->fetchAll(\PDO::FETCH_ASSOC);
-    $hits = [];
-    foreach ($rows as $row) {
-      $score = 0.0;
-      foreach ($terms as $term) {
-        // Crude stemming: "components" finds "component" and vice versa.
-        $stem = (string) preg_replace('/(ies|es|s|ing|ed)$/u', '', $term);
-        $stem = mb_strlen($stem) >= 3 ? $stem : $term;
-        $pattern = '/\b' . preg_quote($stem, '/') . '/iu';
-        $weight = 1.0 * (preg_match($pattern, (string) $row['title']) ? 1 : 0)
-          + 0.4 * (preg_match($pattern, (string) $row['heading']) ? 1 : 0)
-          + 0.1 * min(5, (int) preg_match_all($pattern, (string) $row['body']));
-        // Each matched word counts 10 before any weighting, as on PostgreSQL:
-        // more of the question's words beats one word in a title.
-        $score += $weight > 0 ? 10 + $weight : 0;
-      }
-      if ($score > 0) {
-        $hits[] = [
-          'title' => (string) $row['title'],
-          'heading' => (string) $row['heading'],
-          'url' => (string) $row['url'],
-          'body' => (string) $row['body'],
-          'score' => $score,
-        ];
-      }
-    }
-    // usort is stable: equal scores keep table (= corpus) order.
-    usort($hits, static fn(array $a, array $b): int => $b['score'] <=> $a['score']);
-    return array_slice($hits, 0, max(1, min(20, $limit)));
-  }
-
-  /**
-   * Create the PostgreSQL GIN index over the document vector, once.
+   * Create the GIN index over the document vector, once.
    */
   private function ensureFullTextIndex(): void {
-    if (!$this->isPostgres()) {
-      return;
-    }
     // The prefixed table name keeps the index name unique per test prefix.
     $table = trim($this->database->getPrefix() . self::TABLE, '"');
     $this->database->query('CREATE INDEX IF NOT EXISTS ' . $table . '_fts ON {' . self::TABLE . '} USING GIN (' . self::PG_VECTOR . ')');
-  }
-
-  /**
-   * Whether the site runs on PostgreSQL.
-   */
-  private function isPostgres(): bool {
-    return $this->database->databaseType() === 'pgsql';
   }
 
 }

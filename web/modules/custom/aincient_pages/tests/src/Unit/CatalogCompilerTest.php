@@ -480,4 +480,14 @@ final class CatalogCompilerTest extends UnitTestCase {
     return $definitions;
   }
 
+  /**
+   * A hint that is no text must not stop the assistant's component list.
+   */
+  public function testAPropHintThatIsNoText(): void {
+    $definitions = $this->fixtureDefinitions();
+    $definitions['atelier:omega']['thirdPartySettings']['atelier']['props'] = ['heading' => NULL, 'body' => 5, 'label' => ['a']];
+    $catalog = CatalogCompiler::compile($definitions, NULL);
+    $this->assertStringContainsString('omega', $catalog->manifest());
+  }
+
 }

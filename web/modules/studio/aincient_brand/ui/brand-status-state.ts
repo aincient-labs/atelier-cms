@@ -13,11 +13,6 @@ export type BrandStatus = { stage: string; locked: boolean };
 let current: BrandStatus | null = null;
 const subscribers = new Set<(status: BrandStatus) => void>();
 
-/** The last broadcast status, or null before anything has seeded it. */
-export function getBrandStatus(): BrandStatus | null {
-  return current;
-}
-
 /** Broadcast a new status to all subscribers (idempotent for equal values). */
 export function emitBrandStatus(status: BrandStatus): void {
   if (current && current.stage === status.stage && current.locked === status.locked) return;

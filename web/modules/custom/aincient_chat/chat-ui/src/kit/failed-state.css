@@ -1,0 +1,6 @@
+/* --- FailedState (kit/failed-state.tsx): a pane that could not get its content --- */
+.ain-failed {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  padding: 16px; color: var(--ain-color-text);
+}
+.ain-failed p { margin: 0; font-size: var(--ain-font-size-md); }

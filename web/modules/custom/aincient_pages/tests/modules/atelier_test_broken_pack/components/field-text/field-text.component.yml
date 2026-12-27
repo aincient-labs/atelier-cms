@@ -1,0 +1,5 @@
+name: A
+props:
+  type: object
+  properties:
+    heading: text

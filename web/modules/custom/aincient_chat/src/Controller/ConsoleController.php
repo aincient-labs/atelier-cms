@@ -12,6 +12,8 @@ use Drupal\aincient_chat\Studio\StudioSwitch;
 use Aincient\Capability\CapabilitySet;
 use Aincient\Inference\Exception\ProviderConfigurationException;
 use Aincient\Inference\PlatformRegistry;
+use Drupal\aincient_core\Context\ContextStore;
+use Drupal\aincient_core\File\ImageUploadValidator;
 use Drupal\aincient_core\InstallCapabilities;
 use Drupal\aincient_core\ModelRoleResolver;
 use Aincient\Inference\ModelRoles;
@@ -152,6 +154,14 @@ HTML;
       // Self-contained identity card: name, email, avatar, AIncient roles, tenure
       // and status — so the operator never has to visit Drupal's /user/N page.
       'viewer' => $this->viewer(),
+      // The files each place takes: the file fields offer only those, and one
+      // that is too large is told before it is sent. The library's come from
+      // aincient_pages.
+      'uploads' => [
+        'avatar' => $this->viewerCard->photoLimits($this->currentUser),
+        'image' => ImageUploadValidator::limits(ContextStore::ALLOWED_EXTENSIONS, ContextStore::MAX_FILESIZE),
+        'document' => ImageUploadValidator::limits(ContextStore::ALLOWED_DOC_EXTENSIONS, ContextStore::MAX_DOC_FILESIZE),
+      ],
       // Drupal's "User account menu" drives the avatar flyout — site builders
       // add/remove links (Log out, …) via the normal menu UI. The "My account"
       // canonical link is filtered out: the `viewer` card replaces it.
@@ -182,6 +192,10 @@ HTML;
       // Where a pack studio's `ctx.api.fetch` gets the CSRF token for a write to
       // a route with `_csrf_request_header_token` (Drupal's own /session/token).
       'csrfTokenUrl' => Url::fromRoute('system.csrftoken')->toString(),
+      // Whether anybody is still signed in, asked when a request is refused
+      // without a reason; and where to sign in again.
+      'loginStatusUrl' => Url::fromRoute('user.login_status.http', [], ['query' => ['_format' => 'json']])->toString(),
+      'loginUrl' => Url::fromRoute('user.login')->toString(),
       // What this install can DO, in three product verbs — Write / Describe /
       // Draw — each either available or needs-setup, never a hedged third state.
       // The chat rail renders these above the composer in EVERY room, always: the

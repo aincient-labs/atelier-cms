@@ -16,8 +16,8 @@ emoji-font:
 # website→console bridge keeps one typographic voice. Always self-hosted and
 # always attached (offline-first, no Google request, no consent gate), the same
 # always-on posture as the emoji font. Operators may still swap fonts via the
-# brand studio — that path uses the dynamic Google/self-host loader
-# (BrandRepository::webFont()); these bundled faces just carry the default.
+# brand studio; those are bundled or downloaded to this site
+# (BrandRepository::fontHrefs()). These bundled faces just carry the default.
 # Vendored under fonts/ by aincient_core/scripts/fetch-brand-fonts.php.
 brand-fonts:
   version: 1.x

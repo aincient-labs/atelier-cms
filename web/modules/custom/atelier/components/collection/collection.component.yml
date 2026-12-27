@@ -55,6 +55,12 @@ thirdPartySettings:
     tier: reference
     order: 30
     icon: ⊟
+    # Each mode reads its own count; only the strip has a link (0667).
+    show_when:
+      limit: { mode: [strip] }
+      per_page: { mode: [index] }
+      cta_label: { mode: [strip] }
+      cta_url: { mode: [strip] }
     use: 'A LIVE list of the site''s own posts, never typed. mode strip = a preview of recent posts on a landing page ("latest from the blog"): set limit, optionally a View all link via cta_label + cta_url; may repeat. mode index = the page IS the full, filterable list ("build me a blog page"): at most one per page, sized by per_page.'
     props:
       tone: ''

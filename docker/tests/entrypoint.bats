@@ -45,6 +45,14 @@ stub_converge() {
   done
 }
 
+@test "no room for a backup of data this same version converged → served" {
+  stub_converge 1 no-snapshot
+  echo ': > "$(dirname "$AINCIENT_LOCAL_RESULT")/same-version"' > "$WORK/note"
+  sed -i "2r $WORK/note" "$WORK/converge.sh"
+  run bash "$WORK/entrypoint.sh" echo served
+  [ ! -e "$AINCIENT_MAINTENANCE_FLAG" ]
+}
+
 @test "rolled back to data this same version converged → served, no maintenance" {
   stub_converge 1 rolledback
   echo ': > "$(dirname "$AINCIENT_LOCAL_RESULT")/same-version"' > "$WORK/note"
@@ -62,12 +70,42 @@ stub_converge() {
   [ -e "$AINCIENT_MAINTENANCE_FLAG" ]
 }
 
-@test "failure with no result (database never answered) → no maintenance, as before" {
-  stub_converge 1
+@test "failure with no result, or one we do not know → maintenance page, never the site" {
+  for r in "" no-snapshot backups-exist something-new; do
+    rm -f "$AINCIENT_MAINTENANCE_FLAG"
+    stub_converge 1 "$r"
+    run bash "$WORK/entrypoint.sh" echo served
+    [ "$status" -eq 0 ]
+    [ -e "$AINCIENT_MAINTENANCE_FLAG" ] || { echo "no flag for '$r'"; return 1; }
+    [[ "$output" == *"converge FAILED"* ]]
+  done
+}
+
+@test "a database that does not answer yet → tried again until it does, nothing served before" {
+  export AINCIENT_DB_RETRY_PAUSE=0
+  {
+    echo '#!/usr/bin/env bash'
+    echo "mkdir -p \"\$(dirname \"\$AINCIENT_LOCAL_RESULT\")\"; echo try >> '$WORK/tries'"
+    echo "if [ \"\$(wc -l < '$WORK/tries')\" -lt 3 ]; then printf no-database > \"\$AINCIENT_LOCAL_RESULT\"; exit 1; fi"
+    echo "printf ok > \"\$AINCIENT_LOCAL_RESULT\""
+  } > "$WORK/converge.sh"; chmod +x "$WORK/converge.sh"
   run bash "$WORK/entrypoint.sh" echo served
   [ "$status" -eq 0 ]
+  [ "$(wc -l < "$WORK/tries")" -eq 3 ]
   [ ! -e "$AINCIENT_MAINTENANCE_FLAG" ]
-  [[ "$output" == *"converge FAILED — starting server"* ]]
+  [[ "$output" == *"converge succeeded"*"served"* ]]
+}
+
+@test "Docker's check stays out from the first try to the last, also in between" {
+  cat > "$WORK/converge.sh" <<EOF
+#!/usr/bin/env bash
+[ -e "\$(dirname "\$AINCIENT_LOCAL_RESULT")/converging" ] && echo yes >> "$WORK/working"
+printf ok > "\$AINCIENT_LOCAL_RESULT"
+EOF
+  chmod +x "$WORK/converge.sh"
+  run bash "$WORK/entrypoint.sh" true
+  [ "$(cat "$WORK/working")" = yes ]
+  [ ! -e "$(dirname "$AINCIENT_LOCAL_RESULT")/converging" ]
 }
 
 @test "a failed fresh install → no maintenance (no other version's data to protect)" {
@@ -80,7 +118,7 @@ stub_converge() {
   mkdir -p "$(dirname "$AINCIENT_MAINTENANCE_FLAG")"
   : > "$AINCIENT_MAINTENANCE_FLAG"
   printf rolledback > "$AINCIENT_LOCAL_RESULT"
-  stub_converge 1
+  stub_converge 0 ok
   run bash "$WORK/entrypoint.sh" echo served
   [ ! -e "$AINCIENT_MAINTENANCE_FLAG" ]
 }

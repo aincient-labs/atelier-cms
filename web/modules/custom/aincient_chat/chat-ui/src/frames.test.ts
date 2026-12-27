@@ -22,9 +22,15 @@ import { join, relative } from "node:path";
 type Reason = "control" | "overlay" | "swatch" | "thumbnail" | "chip" | "plate" | "highlight";
 
 const KEEP: Record<string, Reason> = {
+  "aincient_studio_content/ui/styles.css .ain-content-row__thumb": "thumbnail",
+  "aincient_studio_content/ui/styles.css .ain-content-swatches__btn": "control",
+  "aincient_studio_content/ui/styles.css .ain-content-swatches__color": "swatch",
+  "aincient_studio_content/ui/styles.css .ain-content-symbols__grid": "control",
   "chat/kit-gallery/gallery.css .ain-kitgallery__specimen": "plate",
+  "chat/styles.css .ain-signedout": "overlay",
+  "chat/who-is-writing.css .ain-who__avatar[data-watches]": "thumbnail",
+  "chat/who-is-writing.css .ain-who__badge": "chip",
   "chat/styles.css .ain-wipaction": "control",
-  "chat/styles.css .ain-newchat": "control",
   "chat/styles.css .ain-tli": "control",
   "chat/styles.css .ain-crumb__trigger, .ain-crumb.ain-crumb--static": "control",
   "chat/styles.css .ain-usermenu__trigger": "control",
@@ -50,7 +56,7 @@ const KEEP: Record<string, Reason> = {
   "chat/styles.css .ain-onboard__input, .ain-onboard__select": "control",
   "chat/styles.css .ain-wiz__provider-badge": "thumbnail",
   "chat/styles.css .ain-wiz__card": "overlay",
-  "chat/styles.css .ain-wiz__input, .ain-wiz__select": "control",
+  "chat/styles.css .ain-wiz__input": "control",
   "chat/styles.css .ain-wiz__segmented": "control",
   "chat/styles.css .ain-picker__trigger": "control",
   "chat/styles.css .ain-picker__list": "overlay",

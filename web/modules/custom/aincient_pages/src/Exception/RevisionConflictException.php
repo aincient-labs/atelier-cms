@@ -15,6 +15,11 @@ namespace Drupal\aincient_pages\Exception;
  */
 final class RevisionConflictException extends \RuntimeException {
 
+  /**
+   * The title of the page whose save was refused, where that is known.
+   */
+  public ?string $page = NULL;
+
   public function __construct(
     public readonly int $expectedVid,
     public readonly ?int $currentVid,

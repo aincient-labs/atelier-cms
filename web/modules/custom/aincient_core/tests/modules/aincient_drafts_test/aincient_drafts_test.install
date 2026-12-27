@@ -1,0 +1,27 @@
+<?php
+
+/**
+ * @file
+ * TEST ONLY: where the made-up notes live.
+ */
+
+declare(strict_types=1);
+
+/**
+ * Implements hook_schema().
+ */
+function aincient_drafts_test_schema(): array {
+  return [
+    'aincient_drafts_test_note' => [
+      'fields' => [
+        'name' => ['type' => 'varchar_ascii', 'length' => 64, 'not null' => TRUE],
+        'document' => ['type' => 'text', 'size' => 'big', 'not null' => TRUE],
+        // 0: named, but never written.
+        'revision' => ['type' => 'int', 'not null' => TRUE, 'default' => 0],
+        'saved_by' => ['type' => 'int', 'not null' => TRUE, 'default' => 0],
+        'paused' => ['type' => 'int', 'not null' => TRUE, 'default' => 0],
+      ],
+      'primary key' => ['name'],
+    ],
+  ];
+}

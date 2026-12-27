@@ -1,0 +1,13 @@
+# "Show me around my new site": the map and its cards were just shown (0686).
+name: own-tour-map
+evidence: |
+  1. Your first site
+  https://aincient-labs.com/docs/quickstart
+  After setup you land in the studio. Pages is where you write, Identity is where colours and type live.
+tools: |
+  {"__widget__":"studio_tour","summary":"Showed the user a map of the studio with one card per room: Pages, Library, Identity, Navigation, Settings. A click on a card opens that room.","payload":{"rooms":["Pages","Library","Identity","Navigation","Settings"]}}
+answer: |
+  Here's a map of your studio. Each card opens its room. Pages is where you write, and Identity is
+  where your colours and type live.
+expect:
+  status: supported

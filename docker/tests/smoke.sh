@@ -8,6 +8,7 @@
 # Runs in an ISOLATED compose project so it never touches a running dev stack.
 #
 set -euo pipefail
+. "$(dirname "$0")/found.sh"
 
 DOCKER_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 COMPOSE=(docker compose -p atelier_smoke -f "$DOCKER_DIR/compose.yaml")
@@ -110,13 +111,13 @@ echo "== fresh install (clean DB) =="
 "${COMPOSE[@]}" up -d db app >/dev/null
 # Wait for converge to finish (health check passes → container healthy).
 for _ in $(seq 1 60); do
-  "${COMPOSE[@]}" logs app 2>&1 | grep -q "converge OK" && break
+  "${COMPOSE[@]}" logs app 2>&1 | found "converge OK" && break
   sleep 3
 done
 
 echo "== assert: install-from-config brought up the stack =="
 for m in aincient_core aincient_chat aincient_assistant_ui key; do
-  if drush pm:list --status=enabled --field=name 2>/dev/null | grep -qx "$m"; then ok "module enabled: $m"; else bad "module NOT enabled: $m"; fi
+  if drush pm:list --status=enabled --field=name 2>/dev/null | found -x "$m"; then ok "module enabled: $m"; else bad "module NOT enabled: $m"; fi
 done
 # The inverse assertion, and it is the point of the two above it being shorter:
 # inference runs on our own adapters over symfony/ai, so `ai` and the per-vendor
@@ -124,9 +125,9 @@ done
 # composer.json for the uninstall window, which is exactly why a stray dependency
 # or an `.info.yml` line could quietly switch one back on.
 for m in ai ai_provider_anthropic; do
-  if drush pm:list --status=enabled --field=name 2>/dev/null | grep -qx "$m"; then bad "module unexpectedly enabled: $m"; else ok "module absent as intended: $m"; fi
+  if drush pm:list --status=enabled --field=name 2>/dev/null | found -x "$m"; then bad "module unexpectedly enabled: $m"; else ok "module absent as intended: $m"; fi
 done
-if drush php:eval 'print \Drupal::entityTypeManager()->getStorage("user_role")->load("content_editor")->hasPermission("use aincient operator console") ? "Y" : "N";' 2>/dev/null | grep -q Y; then
+if drush php:eval 'print \Drupal::entityTypeManager()->getStorage("user_role")->load("content_editor")->hasPermission("use aincient operator console") ? "Y" : "N";' 2>/dev/null | found Y; then
   ok "console permission granted to content_editor"; else bad "console permission NOT granted"; fi
 
 echo "== assert: console reachability =="
@@ -162,13 +163,13 @@ for path in / /atelier; do
               "Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()"; do
     name="${want%%:*}"
     n="$(printf '%s\n' "$h" | grep -ci "^$name:" || true)"
-    if [ "$n" = "1" ] && printf '%s\n' "$h" | grep -qiF "$want"; then
+    if [ "$n" = "1" ] && printf '%s\n' "$h" | found -iF "$want"; then
       ok "edge $path: $want (once)"
     else
       bad "edge $path: expected '$want' exactly once, got $n:"; printf '%s\n' "$h" | grep -i "^$name:" | sed 's/^/      /'
     fi
   done
-  if printf '%s\n' "$h" | grep -qi '^Strict-Transport-Security:'; then bad "edge $path: HSTS sent over plain http"; else ok "edge $path: no HSTS over plain http"; fi
+  if printf '%s\n' "$h" | found -i '^Strict-Transport-Security:'; then bad "edge $path: HSTS sent over plain http"; else ok "edge $path: no HSTS over plain http"; fi
   hs="$(hdrs -H 'X-Forwarded-Proto: https' "http://edge$path")" || hs=""
   if [ "$(printf '%s\n' "$hs" | grep -ci '^Strict-Transport-Security: max-age=31536000$' || true)" = "1" ]; then
     ok "edge $path: HSTS once behind https"; else bad "edge $path: HSTS missing behind X-Forwarded-Proto: https"; fi
@@ -203,11 +204,26 @@ else
   bad "studio discovery in the image (found $studio_ok ok):"; printf '%s\n' "$studio_bad" | sed 's/^/      /'
 fi
 
+echo "== assert: a phone photo (more than PHP's default 2 MB) can be uploaded =="
+login="$(drush uli --uid=1 --no-browser --uri=http://localhost 2>/dev/null | tail -1 | tr -d '\r')" || login=""
+upload="$(drush php:eval '
+  $im = imagecreatetruecolor(1100, 1100);
+  for ($x = 0; $x < 1100; $x++) { for ($y = 0; $y < 1100; $y++) { imagesetpixel($im, $x, $y, random_int(0, 0xFFFFFF)); } }
+  imagepng($im, "/tmp/photo.png");
+  $http = \Drupal::httpClient();
+  $o = ["cookies" => new \GuzzleHttp\Cookie\CookieJar(), "http_errors" => FALSE];
+  $http->get("'"$login"'", $o);
+  $token = (string) $http->get("http://localhost/session/token", $o)->getBody();
+  $r = $http->post("http://localhost/atelier/media/upload", $o + ["headers" => ["X-CSRF-Token" => $token], "multipart" => [["name" => "file", "contents" => fopen("/tmp/photo.png", "r"), "filename" => "photo.png"]]]);
+  print intdiv(filesize("/tmp/photo.png"), 1048576) . " MB: " . $r->getStatusCode() . " " . substr((string) $r->getBody(), 0, 200);
+' 2>&1)" || true
+case "$upload" in "3 MB: 201 "*) ok "a 3 MB picture is taken" ;; *) bad "a 3 MB picture is refused: $upload" ;; esac
+
 echo "== assert: default brand seeded (config/install is skipped by --existing-config) =="
 # Regression guard: aincient_pages.brand is config-ignored, so it must ship in
 # config/sync to survive a fresh install-from-config — a module config/install
 # default alone is NEVER read on this path, leaving the site with no brand.
-if drush config:get aincient_pages.brand tokens.neutral_surface --format=string 2>/dev/null | grep -q "#fcfaf7"; then
+if drush config:get aincient_pages.brand tokens.neutral_surface --format=string 2>/dev/null | found "#fcfaf7"; then
   ok "default warm off-white brand present"
 else
   bad "aincient_pages.brand missing on fresh install (warm surface not seeded)"
@@ -235,7 +251,7 @@ echo "== assert: the image's ImageMagick can WRITE avif + webp =="
 # the user that renders derivatives) and check the magic bytes: a listed coder
 # can still lack its encoder plugin at runtime.
 im_formats="$("${COMPOSE[@]}" exec -T app magick -list format 2>&1)" || true
-im_listed() { printf '%s\n' "$im_formats" | grep -qE "^[[:space:]]*$1\\*?[[:space:]]+([A-Z0-9]+[[:space:]]+)?rw"; }
+im_listed() { printf '%s\n' "$im_formats" | found -E "^[[:space:]]*$1\\*?[[:space:]]+([A-Z0-9]+[[:space:]]+)?rw"; }
 im_encode() {
   "${COMPOSE[@]}" exec -T -u www-data app sh -c \
     "magick -size 8x8 xc:red /tmp/smoke-probe.$1 && od -An -c -N 12 /tmp/smoke-probe.$1 | tr -d ' \\n'; rm -f /tmp/smoke-probe.$1" 2>/dev/null
@@ -292,8 +308,7 @@ else
 fi
 
 echo "== assert: fast restart (recreate the same build) skips the upgrade =="
-# Install recorded this build's fingerprint (the forced upgrade above records
-# none), so a plain recreate must skip snapshot, updates, import and gate.
+# The forced upgrade above recorded this build's fingerprint, so a plain recreate must skip snapshot, updates, import and gate.
 "${COMPOSE[@]}" exec -T app sh -c 'rm -f /shared/converge.result' 2>/dev/null || true
 snaps_before="$("${COMPOSE[@]}" exec -T app sh -c 'ls /opt/drupal/private/snapshots/pre-converge-*.sql.gz 2>/dev/null | wc -l' | tr -d '[:space:]')" || true
 "${COMPOSE[@]}" up -d --force-recreate app >/dev/null
@@ -309,7 +324,7 @@ if [ "$snaps_after" = "$snaps_before" ]; then ok "fast restart took no snapshot"
 # converge writes the result file a moment before it logs the line: poll briefly.
 restart_logged=0
 for _ in $(seq 1 10); do
-  if "${COMPOSE[@]}" logs app 2>&1 | grep -q 'restart of the build that converged this site'; then restart_logged=1; break; fi
+  if "${COMPOSE[@]}" logs app 2>&1 | found 'restart of the build that converged this site'; then restart_logged=1; break; fi
   sleep 1
 done
 if [ "$restart_logged" = "1" ]; then ok "fast restart logged the restart path"; else bad "no restart-path log line"; fi
@@ -321,7 +336,7 @@ drush config:set system.site name "SMOKE-BROKEN" -y >/dev/null
 drush sql:drop -y >/dev/null
 "${COMPOSE[@]}" exec -T app sh -c 'zcat /opt/drupal/private/snapshots/smoke.sql.gz | /opt/drupal/vendor/bin/drush --root=/opt/drupal/web sql:cli' >/dev/null 2>&1
 drush cache:rebuild >/dev/null
-if drush config:get system.site name --format=string 2>/dev/null | grep -q "SMOKE-GOOD"; then ok "rollback reverted the change"; else bad "rollback did NOT revert"; fi
+if drush config:get system.site name --format=string 2>/dev/null | found "SMOKE-GOOD"; then ok "rollback reverted the change"; else bad "rollback did NOT revert"; fi
 
 echo "== result: $pass passed, $fail failed =="
 [ "$fail" -eq 0 ]

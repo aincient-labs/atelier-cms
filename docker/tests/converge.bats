@@ -31,7 +31,27 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   run bash "$CONVERGE"
   [ "$status" -ne 0 ]
   [[ "$output" == *"database not reachable"* ]]
-  ! grep -q "site:install" "$DRUSH_LOG"
+  ! grep -q "site:install" "$DRUSH_LOG" || return 1
+}
+
+@test "a database other than PostgreSQL → REFUSED before anything reads or writes it" {
+  for scheme in mysql mariadb sqlite; do
+    : > "$DRUSH_LOG"; rm -f "$AINCIENT_SHARED_DIR/converge.result"
+    DATABASE_URL="$scheme://u:secretpw@db/site" run bash "$CONVERGE"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"Atelier needs PostgreSQL"* ]]
+    [[ "$output" != *"secretpw"* ]]
+    [ ! -s "$DRUSH_LOG" ]
+    [ "$(result)" = "unbootable" ]   # → the updater re-pins the previous image
+  done
+}
+
+@test "postgres:// and postgresql:// are PostgreSQL too" {
+  for scheme in pgsql postgres postgresql; do
+    export MOCK_INSTALLED=0
+    DATABASE_URL="$scheme://u:p@db/site" run bash "$CONVERGE"
+    [ "$status" -eq 0 ]
+  done
 }
 
 @test "empty DB → fresh install from config/sync (NOT the recipe), and NO snapshot taken" {
@@ -40,8 +60,8 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   [ "$status" -eq 0 ]
   grep -q "site:install" "$DRUSH_LOG"
   grep -q -- "--existing-config" "$DRUSH_LOG"   # install-from-config, not recipe
-  ! grep -q "^recipe " "$DRUSH_LOG"             # the recipe is dev/demo-only now
-  ! grep -q "sql:dump"  "$DRUSH_LOG"            # nothing to snapshot on a fresh DB
+  ! grep -q "^recipe " "$DRUSH_LOG" || return 1             # the recipe is dev/demo-only now
+  ! grep -q "sql:dump"  "$DRUSH_LOG" || return 1            # nothing to snapshot on a fresh DB
 }
 
 # --- The three-state branch -------------------------------------------------
@@ -59,9 +79,9 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   [[ "$output" == *"REFUSING TO CONTINUE"* ]]
   [[ "$output" == *"HAS NOT BEEN TOUCHED"* ]]
   # The whole incident, asserted: no install, no migration, no drop.
-  ! grep -q "site:install" "$DRUSH_LOG"
-  ! grep -q "updatedb"     "$DRUSH_LOG"
-  ! grep -q "sql:drop"     "$DRUSH_LOG"
+  ! grep -q "site:install" "$DRUSH_LOG" || return 1
+  ! grep -q "updatedb"     "$DRUSH_LOG" || return 1
+  ! grep -q "sql:cli"     "$DRUSH_LOG" || return 1
   [ "$(result)" = "unbootable" ]   # → the updater re-pins the previous image
   [ "$(result)" != "ok" ]
 }
@@ -77,7 +97,7 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   [ "$status" -ne 0 ]
   [[ "$output" == *"missing code your site uses"* ]]
   [[ "$output" == *"ai_agents"* ]]
-  ! grep -q "site:install" "$DRUSH_LOG"
+  ! grep -q "site:install" "$DRUSH_LOG" || return 1
   [ "$(result)" = "missing-code" ]
 }
 
@@ -93,8 +113,8 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
     run bash "$CONVERGE"
     [ "$status" -ne 0 ]
   done
-  ! grep -q "site:install" "$DRUSH_LOG"
-  ! grep -q "sql:drop"     "$DRUSH_LOG"
+  ! grep -q "site:install" "$DRUSH_LOG" || return 1
+  ! grep -q "sql:cli"     "$DRUSH_LOG" || return 1
 }
 
 @test "information_schema unavailable → key_value fallback still refuses a populated DB" {
@@ -105,7 +125,7 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   export MOCK_CORE_EXTENSION="$(core_extension node)"
   run bash "$CONVERGE"
   [ "$status" -ne 0 ]
-  ! grep -q "site:install" "$DRUSH_LOG"
+  ! grep -q "site:install" "$DRUSH_LOG" || return 1
   [ "$(result)" = "unbootable" ]
 }
 
@@ -135,7 +155,7 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   grep -q "sql:dump" "$DRUSH_LOG"
   grep -q "updatedb" "$DRUSH_LOG"
   [ "$(line_of sql:dump)" -lt "$(line_of updatedb)" ]
-  ! grep -q "site:install" "$DRUSH_LOG"        # don't reinstall an existing site
+  ! grep -q "site:install" "$DRUSH_LOG" || return 1        # don't reinstall an existing site
 }
 
 @test "fresh_install refuses a non-empty database even when called directly" {
@@ -145,7 +165,7 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   run bash -c "source '$CONVERGE'; fresh_install"
   [ "$status" -ne 0 ]
   [[ "$output" == *"non-empty database"* ]]
-  ! grep -q "site:install" "$DRUSH_LOG"
+  ! grep -q "site:install" "$DRUSH_LOG" || return 1
 }
 
 @test "snapshots are timestamped and pruned to the retention count" {
@@ -199,7 +219,7 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   export MOCK_INSTALLED=1 AINCIENT_IMPORT_CONFIG=0
   run bash "$CONVERGE"
   [ "$status" -eq 0 ]
-  ! grep -q "config:import" "$DRUSH_LOG"
+  ! grep -q "config:import" "$DRUSH_LOG" || return 1
   [[ "$output" == *"config:import skipped"* ]]
 }
 
@@ -207,7 +227,7 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   export MOCK_INSTALLED=1 MOCK_CIM_FAIL=1
   run bash "$CONVERGE"
   [ "$status" -ne 0 ]
-  grep -q "sql:drop" "$DRUSH_LOG"              # restore_snapshot ran
+  grep -q "sql:cli" "$DRUSH_LOG"              # restore_snapshot ran
   [[ "$output" == *"rolled back"* ]]
 }
 
@@ -215,7 +235,7 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   export MOCK_INSTALLED=1 MOCK_UPDATEDB_FAIL=1
   run bash "$CONVERGE"
   [ "$status" -ne 0 ]
-  grep -q "sql:drop" "$DRUSH_LOG"              # restore_snapshot ran
+  grep -q "sql:cli" "$DRUSH_LOG"              # restore_snapshot ran
   grep -q "sql:cli"  "$DRUSH_LOG"
   [[ "$output" == *"rolled back"* ]]
 }
@@ -229,7 +249,7 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   run bash "$CONVERGE"
   [ "$status" -ne 0 ]
   cli_line=$(grep -n "sql:cli" "$DRUSH_LOG" | tail -1 | cut -d: -f1)
-  ! tail -n +"$cli_line" "$DRUSH_LOG" | grep -q "cache:rebuild"
+  ! tail -n +"$cli_line" "$DRUSH_LOG" | grep -q "cache:rebuild" || return 1
   tail -n +"$cli_line" "$DRUSH_LOG" | grep -q "TRUNCATE %I"
 }
 
@@ -240,7 +260,7 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   export HEALTHCHECK_CMD=false
   run bash "$CONVERGE"
   [ "$status" -ne 0 ]
-  grep -q "sql:drop" "$DRUSH_LOG"
+  grep -q "sql:cli" "$DRUSH_LOG"
   [[ "$output" == *"rolled back"* ]]
 }
 
@@ -295,7 +315,7 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   export MOCK_INSTALLED=1
   run bash "$CONVERGE"
   [ "$status" -eq 0 ]
-  ! grep -q "sql:drop" "$DRUSH_LOG"
+  ! grep -q "sql:cli" "$DRUSH_LOG" || return 1
   [[ "$output" == *"converge OK"* ]]
 }
 
@@ -320,10 +340,10 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   [[ "$output" == *"REFUSING TO UPGRADE"* ]]
   [[ "$output" == *"0.3.0"* ]]                 # names the waypoint to go through
   # The whole point: no dump, no migration, no rollback — nothing happened.
-  ! grep -q "sql:dump"    "$DRUSH_LOG"
-  ! grep -q "updatedb"    "$DRUSH_LOG"
-  ! grep -q "config:import" "$DRUSH_LOG"
-  ! grep -q "sql:drop"    "$DRUSH_LOG"
+  ! grep -q "sql:dump"    "$DRUSH_LOG" || return 1
+  ! grep -q "updatedb"    "$DRUSH_LOG" || return 1
+  ! grep -q "config:import" "$DRUSH_LOG" || return 1
+  ! grep -q "sql:cli"    "$DRUSH_LOG" || return 1
   [ "$(result)" = "too-old" ]                  # updater re-pins the old image
 }
 
@@ -451,10 +471,10 @@ core_extension() {
   [[ "$output" == *"ai"* ]]
   [[ "$output" == *"ai_agents"* ]]
   # Same contract as the floor refusal: nothing happened at all.
-  ! grep -q "sql:dump"      "$DRUSH_LOG"
-  ! grep -q "updatedb"      "$DRUSH_LOG"
-  ! grep -q "config:import" "$DRUSH_LOG"
-  ! grep -q "sql:drop"      "$DRUSH_LOG"
+  ! grep -q "sql:dump"      "$DRUSH_LOG" || return 1
+  ! grep -q "updatedb"      "$DRUSH_LOG" || return 1
+  ! grep -q "config:import" "$DRUSH_LOG" || return 1
+  ! grep -q "sql:cli"      "$DRUSH_LOG" || return 1
   [ "$(result)" = "missing-code" ]
 }
 
@@ -514,7 +534,7 @@ core_extension() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"missing code your site uses"* ]]
   [ "$(result)" = "missing-code" ]
-  ! grep -q "sql:dump" "$DRUSH_LOG"
+  ! grep -q "sql:dump" "$DRUSH_LOG" || return 1
 }
 
 @test "the floor alone still refuses, before the database is touched" {
@@ -527,7 +547,7 @@ core_extension() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"REFUSING TO UPGRADE"* ]]
   [ "$(result)" = "too-old" ]
-  ! grep -q "sql:dump" "$DRUSH_LOG"
+  ! grep -q "sql:dump" "$DRUSH_LOG" || return 1
 }
 
 @test "a fresh install skips both refusals (there is no state to be wrong about)" {
@@ -554,7 +574,7 @@ core_extension() {
   export ATELIER_VERSION=v0.4.0
   run bash "$CONVERGE"
   [ "$status" -ne 0 ]
-  ! grep -q "state:set aincient.appliance_version" "$DRUSH_LOG"
+  ! grep -q "state:set aincient.appliance_version" "$DRUSH_LOG" || return 1
 }
 
 @test "an unstamped build records nothing rather than 'dev'" {
@@ -562,7 +582,7 @@ core_extension() {
   export ATELIER_VERSION=dev
   run bash "$CONVERGE"
   [ "$status" -eq 0 ]
-  ! grep -q "state:set aincient.appliance_version" "$DRUSH_LOG"
+  ! grep -q "state:set aincient.appliance_version" "$DRUSH_LOG" || return 1
 }
 
 @test "a fresh install records its version too (so its first upgrade is checkable)" {
@@ -580,7 +600,7 @@ core_extension() {
   [ "$status" -eq 0 ]
   # site:install received a non-empty, non-'admin' --account-pass
   grep -q -- "--account-pass=" "$DRUSH_LOG"
-  ! grep -qE -- "--account-pass=admin( |$)" "$DRUSH_LOG"
+  ! grep -qE -- "--account-pass=admin( |$)" "$DRUSH_LOG" || return 1
   [ -s "$AINCIENT_PRIVATE_DIR/INITIAL_ADMIN_PASSWORD" ]
   # The minted password must never reach the converge log (CRA hardening M2).
   pw="$(cat "$AINCIENT_PRIVATE_DIR/INITIAL_ADMIN_PASSWORD")"
@@ -629,7 +649,7 @@ pack_env() {
   pack_env
   run bash "$CONVERGE"
   [ "$status" -eq 0 ]
-  ! grep -q "pm:install" "$DRUSH_LOG"
+  ! grep -q "pm:install" "$DRUSH_LOG" || return 1
 }
 
 @test "a pack that fails to enable is SKIPPED — boot succeeds, others enable" {
@@ -690,7 +710,7 @@ pack_env() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"missing code your site uses"* ]]
   [ "$(result)" = "missing-code" ]
-  ! grep -q "updatedb" "$DRUSH_LOG"
+  ! grep -q "updatedb" "$DRUSH_LOG" || return 1
 }
 
 @test "a BAKED pack (modules/custom) is never shadowed by a mount link" {
@@ -715,7 +735,7 @@ pack_env() {
   run bash "$CONVERGE"
   [ "$status" -eq 0 ]
   [[ "$output" == *"declares no valid 'module:' key"* ]]
-  ! grep -q "pm:install" "$DRUSH_LOG"
+  ! grep -q "pm:install" "$DRUSH_LOG" || return 1
 }
 
 # --- The restart fast path (C-03: a woken resting site boots in seconds) -----
@@ -730,7 +750,11 @@ fp_setup() {
   printf 'abc123\n' > "$AINCIENT_FINGERPRINT_FILE"
 }
 # What converge derives from the file (plus the import switch it reads).
-fp_of() { { cat "$AINCIENT_FINGERPRINT_FILE"; printf 'import-config=%s\n' "${AINCIENT_IMPORT_CONFIG:-1}"; } | sha256sum | cut -c1-64; }
+fp_of() {
+  local newest
+  newest="$(ls "$AINCIENT_SNAPSHOT_DIR"/pre-converge-*.sql.gz 2>/dev/null | sort | tail -1)" || true
+  { cat "$AINCIENT_FINGERPRINT_FILE"; printf 'import-config=%s\nbackup=%s\n' "${AINCIENT_IMPORT_CONFIG:-1}" "$(basename "${newest:-none}")"; } | sha256sum | cut -c1-64
+}
 
 @test "a successful upgrade records this build's fingerprint" {
   fp_setup
@@ -756,12 +780,12 @@ fp_of() { { cat "$AINCIENT_FINGERPRINT_FILE"; printf 'import-config=%s\n' "${AIN
   run bash "$CONVERGE"
   [ "$status" -eq 0 ]
   [[ "$output" == *"restart (no snapshot"* ]]
-  ! grep -q "sql:dump" "$DRUSH_LOG"
-  ! grep -q "updatedb" "$DRUSH_LOG"
-  ! grep -q "config:import" "$DRUSH_LOG"
-  ! grep -q "cache:rebuild" "$DRUSH_LOG"
-  ! grep -q "TRUNCATE" "$DRUSH_LOG"
-  ! grep -q "state:set" "$DRUSH_LOG"
+  ! grep -q "sql:dump" "$DRUSH_LOG" || return 1
+  ! grep -q "updatedb" "$DRUSH_LOG" || return 1
+  ! grep -q "config:import" "$DRUSH_LOG" || return 1
+  ! grep -q "cache:rebuild" "$DRUSH_LOG" || return 1
+  ! grep -q "TRUNCATE" "$DRUSH_LOG" || return 1
+  ! grep -q "state:set" "$DRUSH_LOG" || return 1
   [ "$(result)" = "ok" ]
 }
 
@@ -795,8 +819,8 @@ fp_of() { { cat "$AINCIENT_FINGERPRINT_FILE"; printf 'import-config=%s\n' "${AIN
   export MOCK_INSTALLED=1
   run bash "$CONVERGE"
   [ "$status" -eq 0 ]
-  ! grep -q "REINDEX" "$DRUSH_LOG"
-  ! grep -q "REFRESH COLLATION" "$DRUSH_LOG"
+  ! grep -q "REINDEX" "$DRUSH_LOG" || return 1
+  ! grep -q "REFRESH COLLATION" "$DRUSH_LOG" || return 1
 }
 
 @test "a failed reindex leaves the versions stale (next start retries) and still boots" {
@@ -806,7 +830,7 @@ fp_of() { { cat "$AINCIENT_FINGERPRINT_FILE"; printf 'import-config=%s\n' "${AIN
   run bash "$CONVERGE"
   [ "$status" -eq 0 ]
   [[ "$output" == *"NOT refreshed"* ]]
-  ! grep -q "REFRESH COLLATION" "$DRUSH_LOG"
+  ! grep -q "REFRESH COLLATION" "$DRUSH_LOG" || return 1
 }
 
 @test "a different build (or a restored older database) upgrades in full" {
@@ -820,12 +844,86 @@ fp_of() { { cat "$AINCIENT_FINGERPRINT_FILE"; printf 'import-config=%s\n' "${AIN
   grep -q "config:import" "$DRUSH_LOG"
 }
 
+@test "pages are made ready for shared drafts after the config import and before the caches, on an upgrade and an install" {
+  export MOCK_INSTALLED=1
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  [ "$(line_of 'config:import')" -lt "$(line_of 'aincient:prepare-shared-drafts')" ]
+  [ "$(line_of 'aincient:prepare-shared-drafts')" -lt "$(line_of 'cache:rebuild')" ]
+  : > "$DRUSH_LOG"
+  export MOCK_INSTALLED=0
+  rm -f "$AINCIENT_SNAPSHOT_DIR"/*   # a new site: no backups
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  [ "$(line_of 'pm:install aincient_demo')" -lt "$(line_of 'aincient:prepare-shared-drafts')" ]
+}
+
+@test "pages that were never made ready: the upgrade rolls back, the install fails" {
+  fp_setup
+  export MOCK_INSTALLED=1 MOCK_DRAFTS_FAIL=1
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ERROR: the pages could not be made ready for shared drafts"* ]]
+  [ "$(result)" = "rolledback" ]
+  grep -q "sql:cli" "$DRUSH_LOG"
+  ! grep -q "state:set aincient.appliance_converged" "$DRUSH_LOG" || return 1
+  export MOCK_INSTALLED=0
+  rm -f "$AINCIENT_SNAPSHOT_DIR"/*   # a new site: no backups
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ "$(result)" = "install-failed" ]
+}
+
+@test "pages that were ready before and cannot be made ready again: a warning, a healthy site, another try" {
+  fp_setup
+  export MOCK_INSTALLED=1 MOCK_DRAFTS_FAIL=1 MOCK_DRAFTS_BEFORE=1
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"WARNING: pages written by an older release could not be made ready"* ]]
+  [ "$(result)" = "ok" ]
+  ! grep -q "sql:cli" "$DRUSH_LOG" || return 1
+  ! grep -q "state:set aincient.appliance_converged" "$DRUSH_LOG" || return 1
+}
+
+@test "a missing language field is added before the pages are made ready, on an install and an upgrade" {
+  export MOCK_COLUMN_MISSING=1
+  for installed in 0 1; do
+    : > "$DRUSH_LOG"
+    export MOCK_INSTALLED=$installed
+    run bash "$CONVERGE"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"the field was added"* ]]
+    [ "$(line_of 'revision_graph_update_11002')" -lt "$(line_of 'aincient:prepare-shared-drafts')" ]
+    [ "$(result)" = "ok" ]
+  done
+}
+
+@test "an install whose language field cannot be added fails; an upgrade of a site that was ready only warns" {
+  export MOCK_COLUMN_MISSING=1 MOCK_COLUMN_REPAIR_FAIL=1 MOCK_DRAFTS_FAIL=1 MOCK_DRAFTS_BEFORE=1
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ "$(result)" = "install-failed" ]
+  [[ "$output" == *"the install is incomplete"* ]]
+  export MOCK_INSTALLED=1
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"the field could not be added"* ]]
+  [ "$(result)" = "ok" ]
+}
+
+@test "with the language field there, nothing is repaired" {
+  export MOCK_INSTALLED=1
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  ! grep -q "revision_graph_update" "$DRUSH_LOG" || return 1
+}
+
 @test "a rolled-back upgrade does NOT record the fingerprint" {
   fp_setup
   export MOCK_INSTALLED=1 MOCK_UPDATEDB_FAIL=1
   run bash "$CONVERGE"
   [ "$status" -ne 0 ]
-  ! grep -q "state:set aincient.appliance_converged" "$DRUSH_LOG"
+  ! grep -q "state:set aincient.appliance_converged" "$DRUSH_LOG" || return 1
 }
 
 @test "no fingerprint file → always the full upgrade, nothing recorded" {
@@ -834,8 +932,8 @@ fp_of() { { cat "$AINCIENT_FINGERPRINT_FILE"; printf 'import-config=%s\n' "${AIN
   run bash "$CONVERGE"
   [ "$status" -eq 0 ]
   grep -q "updatedb" "$DRUSH_LOG"
-  ! grep -q "state:get aincient.appliance_converged" "$DRUSH_LOG"
-  ! grep -q "state:set aincient.appliance_converged" "$DRUSH_LOG"
+  ! grep -q "state:get aincient.appliance_converged" "$DRUSH_LOG" || return 1
+  ! grep -q "state:set aincient.appliance_converged" "$DRUSH_LOG" || return 1
 }
 
 @test "mounted pack sources (a dev stack) → always the full upgrade" {
@@ -852,6 +950,20 @@ fp_of() { { cat "$AINCIENT_FINGERPRINT_FILE"; printf 'import-config=%s\n' "${AIN
   fp_setup
   export MOCK_INSTALLED=1 AINCIENT_FAST_RESTART=0
   export MOCK_STATE_aincient_appliance_converged="$(fp_of)"
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  grep -q "updatedb" "$DRUSH_LOG"
+  # The update took the old record away: without a new one the next plain
+  # restart would be a full upgrade too.
+  grep -q "state:set aincient.appliance_converged $(fp_of)" "$DRUSH_LOG"
+}
+
+@test "another release ran here since (its backup is the newest) → full upgrade" {
+  fp_setup
+  export MOCK_INSTALLED=1
+  export MOCK_STATE_aincient_appliance_converged="$(fp_of)"
+  mkdir -p "$AINCIENT_SNAPSHOT_DIR"
+  echo x | gzip > "$AINCIENT_SNAPSHOT_DIR/pre-converge-20990101-000000.sql.gz"
   run bash "$CONVERGE"
   [ "$status" -eq 0 ]
   grep -q "updatedb" "$DRUSH_LOG"
@@ -872,7 +984,7 @@ fp_of() { { cat "$AINCIENT_FINGERPRINT_FILE"; printf 'import-config=%s\n' "${AIN
   export MOCK_INSTALLED=1
   export MOCK_STATE_aincient_appliance_converged="$(fp_of)"
   run bash "$CONVERGE"
-  ! grep -q "aincient:seed-credentials" "$DRUSH_LOG"
+  ! grep -q "aincient:seed-credentials" "$DRUSH_LOG" || return 1
   : > "$DRUSH_LOG"
   export ATELIER_DEFAULT_OPENAI_KEY=x
   run bash "$CONVERGE"
@@ -896,4 +1008,317 @@ fp_of() { { cat "$AINCIENT_FINGERPRINT_FILE"; printf 'import-config=%s\n' "${AIN
   run bash "$CONVERGE"
   [ "$status" -eq 0 ]
   grep -qx "strict=0" "$BATS_TEST_TMPDIR/health.env"
+}
+
+# --- An update that is cut off, and a backup that cannot be made ---------------
+# Review of 2026-12-26, B2-1, B2-2, B2-3, B2-8, B2-9.
+
+# The one backup's file name.
+the_backup() { ls "$AINCIENT_SNAPSHOT_DIR" | grep pre-converge | head -1; }
+note() { cat "$AINCIENT_PRIVATE_DIR/converge.note" 2>/dev/null; }
+
+@test "killed during the updates → the next start puts that backup back first, then updates" {
+  export MOCK_INSTALLED=1
+  MOCK_KILL_AT=updatedb run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [[ "$(note)" == *"backup=unfinished-"* ]]
+  # What an older release that runs now would prune.
+  rm -f "$AINCIENT_SNAPSHOT_DIR"/pre-converge-*
+  : > "$DRUSH_LOG"
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"putting its backup back first"* ]]
+  [ "$(line_of sql:cli)" -lt "$(line_of updatedb)" ]
+  grep -q snapshot-data "$DRUSH_LOG.restored"
+  ! grep -q "sql:dump" "$DRUSH_LOG" || return 1          # the first try's backup is used again
+  [ "$(ls "$AINCIENT_SNAPSHOT_DIR" | wc -l)" -eq 1 ]
+  [[ "$(the_backup)" == pre-converge-* ]]
+  [ -z "$(note)" ]
+  [ ! -e "$DRUSH_LOG.token" ]
+  [ "$(result)" = "ok" ]
+}
+
+@test "killed while restoring → the next start restores again; it never installs" {
+  export MOCK_INSTALLED=1
+  MOCK_UPDATEDB_FAIL=1 MOCK_KILL_AT=sql:cli run bash "$CONVERGE"
+  [ -n "$(note)" ]
+  [ "$(result)" = "restoring" ]
+  # Whatever the site can do meanwhile, the restore comes first.
+  : > "$DRUSH_LOG"
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  [ "$(line_of sql:cli)" -lt "$(line_of updatedb)" ]
+  ! grep -q "site:install" "$DRUSH_LOG" || return 1
+}
+
+@test "a restore that fails keeps the note, names the backup, and is tried again" {
+  export MOCK_INSTALLED=1
+  MOCK_UPDATEDB_FAIL=1 MOCK_RESTORE_FAIL=1 run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"$AINCIENT_SNAPSHOT_DIR/unfinished-"* ]]
+  [[ "$output" != *"down -v"* ]]
+  [ "$(result)" = "restoring" ]
+  MOCK_RESTORE_FAIL=1 run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ "$(result)" = "restoring" ]
+  [ -n "$(note)" ]
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  [ -z "$(note)" ]
+}
+
+@test "an older release ran since, or somebody restored → the old backup is not put back" {
+  export MOCK_INSTALLED=1
+  MOCK_KILL_AT=updatedb run bash "$CONVERGE"
+  cp "$DRUSH_LOG.token" "$BATS_TEST_TMPDIR/token"; note > "$BATS_TEST_TMPDIR/note"
+  : > "$DRUSH_LOG"
+  MOCK_OLDER_RAN=1 MOCK_KILL_AT=sql:dump run bash "$CONVERGE"
+  ! grep -q "sql:cli" "$DRUSH_LOG" || return 1
+  [ -z "$(note)" ]
+  cp "$BATS_TEST_TMPDIR/note" "$AINCIENT_PRIVATE_DIR/converge.note"; rm -f "$DRUSH_LOG.token"
+  : > "$DRUSH_LOG"
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  ! grep -q "sql:cli" "$DRUSH_LOG" || return 1
+}
+
+@test "the restore is one transaction that stops at the first error and counts the tables" {
+  export MOCK_INSTALLED=1 MOCK_UPDATEDB_FAIL=1
+  run bash "$CONVERGE"
+  [ "$(head -1 "$DRUSH_LOG.restored")" = '\set ON_ERROR_STOP on' ]
+  [ "$(sed -n 2p "$DRUSH_LOG.restored")" = 'BEGIN;' ]
+  [ "$(tail -1 "$DRUSH_LOG.restored")" = 'COMMIT;' ]
+  grep -q "<> 2 THEN" "$DRUSH_LOG.restored"   # not the one inside the data
+  ! grep -q "transaction_timeout" "$DRUSH_LOG.restored" || return 1
+  grep -q -- "sql:dump.*--create-db.*--extra-dump=--no-comments" "$DRUSH_LOG"
+  [ "$(result)" = "rolledback" ]
+  [ -z "$(note)" ]
+}
+
+@test "a failure inside a step's own function rolls back too" {
+  export MOCK_INSTALLED=1 MOCK_DRAFTS_FAIL=1
+  run bash "$CONVERGE"
+  [ "$(result)" = "rolledback" ]
+}
+
+@test "an empty database beside backups → REFUSED, nothing installed, the backup named" {
+  export MOCK_INSTALLED=0
+  echo x | gzip > "$AINCIENT_SNAPSHOT_DIR/pre-converge-20260101-000000.sql.gz"
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  ! grep -q "site:install" "$DRUSH_LOG" || return 1
+  [ "$(result)" = "backups-exist" ]
+  [[ "$output" == *"pre-converge-20260101-000000.sql.gz"* ]]
+}
+
+@test "too little room for the backup → nothing changed, says how much is missing" {
+  export MOCK_INSTALLED=1 MOCK_DB_KB=999999999999
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the disk is too full"* ]]
+  [[ "$output" == *"MB more"* ]]
+  [ "$(result)" = "no-snapshot" ]
+  ! grep -q "sql:dump\|updatedb" "$DRUSH_LOG" || return 1
+}
+
+@test "a backup that cannot be written → nothing changed, no half file left" {
+  export MOCK_INSTALLED=1 MOCK_DUMP_FAIL=1
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ "$(result)" = "no-snapshot" ]
+  [ -z "$(ls "$AINCIENT_SNAPSHOT_DIR")" ]
+  ! grep -q "updatedb" "$DRUSH_LOG" || return 1
+}
+
+@test "a database that cannot be marked → nothing migrated, result says so" {
+  export MOCK_INSTALLED=1 MOCK_MARK_FAIL=1
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ "$(result)" = "no-snapshot" ]
+  ! grep -q "updatedb" "$DRUSH_LOG" || return 1
+  [ -z "$(note)" ]
+}
+
+@test "the backup from before the first try outlives any number of tries" {
+  export MOCK_INSTALLED=1 AINCIENT_SNAPSHOT_KEEP=1
+  echo x | gzip > "$AINCIENT_SNAPSHOT_DIR/pre-converge-20260101-000000.sql.gz"
+  MOCK_UPDATEDB_FAIL=1 run bash "$CONVERGE"
+  first="$(ls "$AINCIENT_SNAPSHOT_DIR" | grep first-try)"
+  sleep 1
+  MOCK_UPDATEDB_FAIL=1 run bash "$CONVERGE"
+  [ "$(ls "$AINCIENT_SNAPSHOT_DIR" | grep first-try)" = "$first" ]
+  sleep 1
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  [ "$(ls "$AINCIENT_SNAPSHOT_DIR" | wc -l)" -eq 1 ]
+}
+
+@test "maintenance mode the owner switched on is off for the check and on again after it" {
+  export MOCK_INSTALLED=1 MOCK_STATE_system_maintenance_mode=1
+  export HEALTHCHECK_CMD="$BATS_TEST_TMPDIR/health"
+  printf '#!/bin/sh\necho HEALTH >> "%s"\n' "$DRUSH_LOG" > "$HEALTHCHECK_CMD"; chmod +x "$HEALTHCHECK_CMD"
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  [ "$(line_of 'state:set system.maintenance_mode 0')" -lt "$(line_of HEALTH)" ]
+  [ "$(line_of HEALTH)" -lt "$(line_of 'state:set system.maintenance_mode 1')" ]
+}
+
+@test "a database that never answers says so in the result (entrypoint.sh waits on it)" {
+  MOCK_DB_READY=1 run bash "$CONVERGE"
+  [ "$(cat "$AINCIENT_LOCAL_RESULT")" = "no-database" ]
+}
+
+@test "the token cannot be read → the note stays and nothing is migrated further" {
+  export MOCK_INSTALLED=1
+  MOCK_KILL_AT=updatedb run bash "$CONVERGE"
+  : > "$DRUSH_LOG"
+  MOCK_NOTE_UNKNOWN=1 run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ "$(result)" = "restoring" ]
+  [ -n "$(note)" ]
+  ! grep -q "updatedb\|sql:dump\|sql:cli" "$DRUSH_LOG" || return 1
+}
+
+@test "an older release's rollback left the database empty → the noted backup comes back" {
+  export MOCK_INSTALLED=1
+  MOCK_KILL_AT=updatedb run bash "$CONVERGE"
+  : > "$DRUSH_LOG"
+  MOCK_INSTALLED=0 MOCK_NOTE_UNKNOWN=1 run bash "$CONVERGE"
+  grep -q "sql:cli" "$DRUSH_LOG"
+  ! grep -q "site:install" "$DRUSH_LOG" || return 1
+}
+
+@test "a database that stops answering is never taken for an empty one" {
+  export MOCK_INSTALLED=0 MOCK_TABLE_COUNT_FAIL=1 MOCK_DB_SILENT=1
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ "$(result)" = "no-database" ]
+  ! grep -q "site:install" "$DRUSH_LOG" || return 1
+}
+
+@test "a second converge waits for the first" {
+  export MOCK_INSTALLED=1
+  ( flock 9; sleep 2; echo FIRST-DONE >> "$DRUSH_LOG" ) 9>>"$AINCIENT_PRIVATE_DIR/converge.lock" &
+  sleep 0.5
+  run bash "$CONVERGE"
+  wait
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"waiting for it"* ]]
+  [ "$(head -1 "$DRUSH_LOG")" = "FIRST-DONE" ]
+}
+
+@test "a restore run inside the maintenance page's container is not failed by the page, and ends it" {
+  export MOCK_INSTALLED=1 AINCIENT_MAINTENANCE_FLAG="$BATS_TEST_TMPDIR/maintenance"
+  : > "$AINCIENT_MAINTENANCE_FLAG"
+  export HEALTHCHECK_CMD="$BATS_TEST_DIRNAME/../healthcheck.sh"
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  [ ! -e "$AINCIENT_MAINTENANCE_FLAG" ]
+}
+
+@test "an older release's restore was cut off half way → the noted backup comes back" {
+  export MOCK_INSTALLED=1
+  MOCK_KILL_AT=updatedb run bash "$CONVERGE"
+  rm -f "$DRUSH_LOG.token"
+  : > "$DRUSH_LOG"
+  MOCK_HALF_LOADED=1 run bash "$CONVERGE"
+  grep -q "sql:cli" "$DRUSH_LOG"
+}
+
+@test "a restore was cut off, and there is no note → refused, nothing changed, the backups and the steps named" {
+  fp_setup
+  export MOCK_INSTALLED=1 MOCK_HALF_LOADED=1
+  echo x | gzip > "$AINCIENT_SNAPSHOT_DIR/pre-converge-20200102-000000.sql.gz"
+  # Also when the restored rows say that this build converged the site.
+  export MOCK_STATE_aincient_appliance_converged="$(fp_of)"
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ "$(result)" = "backups-exist" ]
+  [[ "$output" == *"20200102"*"gzip -t"*"DROP SCHEMA public CASCADE"*"CREATE EXTENSION vector"* ]]
+  ! grep -qE "updatedb|sql:cli|sql:dump" "$DRUSH_LOG" || return 1
+}
+
+@test "cut off so early that key_value is not there yet → refused too" {
+  export MOCK_INSTALLED=0 MOCK_TABLE_COUNT=5 MOCK_NO_KEY_VALUE=1
+  run bash "$CONVERGE"
+  [ "$(result)" = "backups-exist" ]
+  [[ "$output" == *"empty database volume"* ]]
+}
+
+@test "a new database volume beside backups (Manager's restore) → installs, and keeps the newest backup" {
+  export MOCK_INSTALLED=0 MOCK_VECTOR=0
+  echo x | gzip > "$AINCIENT_SNAPSHOT_DIR/pre-converge-20260101-000000.sql.gz"
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  grep -q "site:install" "$DRUSH_LOG"
+  [ -e "$AINCIENT_SNAPSHOT_DIR/site-before-20260101-000000.sql.gz" ]
+  [[ "$output" == *"pre-converge-20260101-000000.sql.gz"* ]]
+}
+
+@test "the first tries without a database are no FATAL (Manager keeps the first one as the reason)" {
+  export MOCK_DB_READY=1
+  AINCIENT_CONVERGE_TRY=1 run bash "$CONVERGE"
+  [ "$status" -ne 0 ] && [[ "$output" == *"not reachable"* ]] && [[ "$output" != *"FATAL"* ]]
+  AINCIENT_CONVERGE_TRY=4 run bash "$CONVERGE"
+  [[ "$output" == *"FATAL: database not reachable"* ]]
+}
+
+@test "whether the database is complete cannot be read, and there is no note → no answer, nothing changed" {
+  export MOCK_INSTALLED=1 MOCK_NOTE_UNKNOWN=1
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ "$(result)" = "no-database" ]
+  ! grep -qE "updatedb|sql:cli|sql:dump" "$DRUSH_LOG" || return 1
+}
+
+@test "half a database and no backup → refused, nothing changed" {
+  export MOCK_INSTALLED=1 MOCK_HALF_LOADED=1
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ "$(result)" = "backups-exist" ]
+  ! grep -qE "updatedb|sql:cli|sql:dump" "$DRUSH_LOG" || return 1
+}
+
+@test "no answer right after the marking → the note stays, and nobody serves the site meanwhile" {
+  export MOCK_INSTALLED=1
+  MOCK_NOTE_UNKNOWN=marked run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ "$(result)" = "no-database" ]
+  [ -n "$(note)" ]
+}
+
+@test "other schemas stay out of the backup; one that cannot be named stops the update first" {
+  export MOCK_INSTALLED=1
+  MOCK_SCHEMAS="theirs more_1" run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  grep -q -- "--exclude-schema=theirs --exclude-schema=more_1" "$DRUSH_LOG"
+  : > "$DRUSH_LOG"
+  MOCK_SCHEMAS="My-Schema" run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ "$(result)" = "no-snapshot" ]
+  ! grep -q "sql:dump\|updatedb" "$DRUSH_LOG" || return 1
+}
+
+@test "rolled back to another version's data → the maintenance page is up before converge ends" {
+  export MOCK_INSTALLED=1 AINCIENT_MAINTENANCE_FLAG="$BATS_TEST_TMPDIR/maintenance"
+  MOCK_UPDATEDB_FAIL=1 run bash "$CONVERGE"
+  [ "$(result)" = "rolledback" ]
+  [ -e "$AINCIENT_MAINTENANCE_FLAG" ]
+}
+
+@test "the backups are listed by their time; another site's go last and are named so" {
+  export MOCK_INSTALLED=1 MOCK_HALF_LOADED=1
+  for f in site-before-20270101-000000 pre-converge-20200102-000000 unfinished-20210102-000000; do echo x | gzip > "$AINCIENT_SNAPSHOT_DIR/$f.sql.gz"; done
+  run bash "$CONVERGE"
+  [[ "$output" == *"unfinished-20210102"*"pre-converge-20200102"*"site-before-20270101-000000.sql.gz  (another site"* ]]
+}
+
+@test "a first install leaves the mark of a site only once there is one" {
+  export MOCK_INSTALLED=0 MOCK_VECTOR=0
+  MOCK_KILL_AT=site:install run bash "$CONVERGE"
+  ! grep -q "CREATE EXTENSION" "$DRUSH_LOG" || return 1
+  : > "$DRUSH_LOG"
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  grep -A99 "site:install" "$DRUSH_LOG" | grep -q "CREATE EXTENSION"
 }

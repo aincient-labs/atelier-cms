@@ -1,0 +1,8 @@
+{% if heading == 'BREAK' %}{{ constant('NO_SUCH_CONSTANT') }}{% endif %}
+<section>
+  <h2>{{ heading }}</h2>
+  {% if note %}<p>{{ note|inline_md }}</p>{% endif %}
+  {% if booking %}<p data-seats>{{ seats }} seats</p>{% endif %}
+  <ul>{% for point in points %}<li>{{ point }}</li>{% endfor %}</ul>
+  {% for stop in stops %}<p data-stop>{{ stop.place }} {{ stop.open ? 'open' : 'closed' }}</p>{% endfor %}
+</section>

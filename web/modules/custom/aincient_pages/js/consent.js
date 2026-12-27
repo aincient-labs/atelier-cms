@@ -4,9 +4,9 @@
  * raw-HTML page shell from PageSpikeController).
  *
  * Privacy by default: third-party assets are emitted in a GATED form by the
- * server — a stylesheet as <link ... media="not all" data-consent="fonts"> never
- * fetches until this script flips its media to "all". So nothing reaches Google
- * (or any third party) until the visitor opts in. The choice is stored in a
+ * server — a script as <script type="text/plain" data-src="…" data-consent="…">
+ * never fetches until this script activates it. So nothing reaches a third
+ * party until the visitor opts in. The choice is stored in a
  * first-party cookie; the gate is applied purely client-side, so the server can
  * cache ONE HTML for every anonymous visitor regardless of consent.
  *
@@ -65,27 +65,13 @@
         if (!granted) {
           return;
         }
-        // Gated stylesheets ship WITHOUT an href (so the browser can't fetch
-        // them — Blink downloads even media="not all" sheets at low priority,
-        // which would still leak the IP), with the real URL parked in data-href.
-        // Setting href now triggers the one and only request.
-        if (node.tagName === 'LINK') {
-          if (node.getAttribute('data-href') && !node.getAttribute('href')) {
-            node.setAttribute('href', node.getAttribute('data-href'));
-          } else {
-            node.media = 'all';
-          }
-        }
-        else if (node.tagName === 'STYLE') {
-          node.media = 'all';
-        }
         // Gated inert scripts (analytics, later embeds) carry type="text/plain"
-        // and their address in data-src, never src: like the fonts' data-href,
+        // and their address in data-src, never src:
         // nothing a browser could fetch before consent. Copy every other
         // attribute: providers read their config from data-* (Umami's
         // data-website-id, Plausible's data-domain, our Matomo and Google
         // loaders), and defer/async must survive too (DECISIONS 0550).
-        else if (node.tagName === 'SCRIPT' && node.type === 'text/plain') {
+        if (node.tagName === 'SCRIPT' && node.type === 'text/plain') {
           var s = document.createElement('script');
           Array.prototype.forEach.call(node.attributes, function (attr) {
             if (attr.name !== 'type' && attr.name !== 'data-consent' && attr.name !== 'data-src') {
@@ -140,7 +126,7 @@
     panel.appendChild(el(
       'p',
       'aincient-consent__text',
-      'This site can load resources from third parties (such as web fonts or an analytics service), which shares your IP address with them. Choose what to allow — nothing non-essential loads until you do.'
+      'This site can load resources from third parties (such as an analytics service), which shares your IP address with them. Choose what to allow — nothing non-essential loads until you do.'
     ));
 
     // Preferences (built once, toggled by Customize).

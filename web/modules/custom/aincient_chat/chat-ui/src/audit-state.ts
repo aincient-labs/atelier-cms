@@ -1,3 +1,4 @@
+import { request } from "./request";
 import { apiUrl } from "./console-config";
 /**
  * The Checks studio's "which node is being audited" — the audit parallel of
@@ -64,14 +65,9 @@ export async function fetchAuditSummary(node: string, langcode: string | null): 
     `/audit/${encodeURIComponent(node)}/report?revision=draft` +
       (langcode ? `&langcode=${encodeURIComponent(langcode)}` : ""),
   );
-  try {
-    const res = await fetch(url, { credentials: "same-origin" });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { summary?: Partial<AuditSummary> };
-    const s = data?.summary;
-    if (!s || typeof s.fail !== "number" || typeof s.warn !== "number" || typeof s.pass !== "number") return null;
-    return { fail: s.fail, warn: s.warn, pass: s.pass };
-  } catch {
-    return null;
-  }
+  const said = await request<{ summary?: Partial<AuditSummary> }>(url);
+  // A help beside the page: without it nothing is said.
+  const s = said.kind === "ok" ? said.data?.summary : null;
+  if (!s || typeof s.fail !== "number" || typeof s.warn !== "number" || typeof s.pass !== "number") return null;
+  return { fail: s.fail, warn: s.warn, pass: s.pass };
 }

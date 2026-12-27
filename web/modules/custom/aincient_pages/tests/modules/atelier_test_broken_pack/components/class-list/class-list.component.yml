@@ -1,0 +1,8 @@
+name: A
+class: [x]
+props:
+  type: object
+  properties:
+    heading:
+      type: string
+      title: Heading

@@ -1,0 +1,14 @@
+# The assistant listed pages with a tool: how it sorted them is not the docs' business (0686).
+name: own-list-of-pages
+evidence: |
+  1. Pages
+  https://aincient-labs.com/docs/page-studio
+  Pages lists every page of your site. Open one to edit it, or start a new one with New page.
+  Each page shows whether it is a draft or published.
+tools: |
+  {"__widget__":"page_list","summary":"3 pages, sorted by last change, newest first: Launch (draft), About us (published), Team (published).","payload":{"sort":"changed","pages":[{"title":"Launch","status":"draft"},{"title":"About us","status":"published"},{"title":"Team","status":"published"}]}}
+answer: |
+  Here are your three newest pages, the latest change first: **Launch** (still a draft), **About us**
+  and **Team**, both published.
+expect:
+  status: supported

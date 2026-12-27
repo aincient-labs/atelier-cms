@@ -5,146 +5,173 @@ declare(strict_types=1);
 namespace Drupal\aincient_chat\Chat;
 
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\flowdrop_job\Constants\JobStatus;
+use Drupal\flowdrop_pipeline\Constants\PipelineStatus;
 use Drupal\flowdrop_pipeline\Entity\FlowDropPipelineInterface;
+use Drupal\flowdrop_session\Constants\MessageStatus;
 use Drupal\flowdrop_session\Constants\SessionStatus;
 use Drupal\flowdrop_session\Entity\FlowDropSessionInterface;
 use Psr\Log\LoggerInterface;
 
 /**
- * Releases a console thread whose turn died without ending.
+ * Releases a console thread whose turn went away without ending.
  *
- * A turn is a serialized unit: FlowDrop refuses a second one while the session
- * is RUNNING ({@see \Drupal\flowdrop_session\Service\SessionTurnService}, which
- * gates on `$session->getStatus()` alone). That guard is right about a live
- * turn and wrong about a dead one — if the PHP process disappears mid-graph the
- * status stays RUNNING with nobody to clear it, and every later message in that
- * thread is refused. The thread is bricked, and the wording ("give it a moment
- * and try again") promises a recovery that never comes.
+ * FlowDrop refuses a second turn while the session is RUNNING and reads the
+ * status alone. If the process disappears in the middle of the graph, nobody
+ * clears it, and the thread refuses every later message for good. FlowDrop's
+ * own repair in cron skips a session whose run still says "running", and cron
+ * is rare on the appliance; so the console repairs at the door, before a turn.
  *
- * Observed on a hosted demo (DECISIONS 0333): the reasoning node completed in
- * 52s, the process vanished before the next job was scheduled, and the pipeline
- * sat at `Running: 0, Pending: 0, Failed: 0` with eleven idle jobs — no work in
- * flight, no failure, no way forward.
+ * Only asked by a request that holds the thread ({@see TurnControl}): then no
+ * other console turn is running, and one of the console that died is ended for
+ * certain ({@see self::breakOff()}). A run that something else started (an
+ * answer given in FlowDrop's inbox) does not hold it, so its job counts as alive
+ * for the time a turn may take.
  *
- * FlowDrop already recovers this in `hook_cron` (`recoverStuckSessions()`, 600s
- * threshold). That is the right mechanism in the wrong place for an interactive
- * console: the appliance runs Drupal's automated cron every **3 hours**, and
- * only on a page request, so a 600-second threshold is honoured up to 18×
- * later than it reads. This service is that same repair, moved to the door —
- * the read-path repair the native `conversation_normalize` node already
- * performs on a damaged conversation buffer (DECISIONS 0270), applied here to
- * the lock that would otherwise stop the buffer repair from ever running.
- *
- * It deliberately does NOT resume the dead turn. Resuming means re-entering a
- * partially-run graph, and a job left RUNNING by a vanished owner cannot be
- * replayed safely: nothing records whether its side effects landed, so a
- * re-run could apply the same page ops twice. Releasing the lock composes with
- * what already exists instead — the buffer repairs on read, and the user's next
- * message is a clean turn.
+ * It does NOT resume the dead turn: nothing records whether the side effects
+ * of its last job landed, so a re-run could apply the same edit twice.
  */
 final class StaleTurnRecovery {
 
   /**
-   * Seconds a RUNNING session must be untouched before it can be released.
-   *
-   * Not a turn budget — the liveness check below is what decides whether work
-   * is in flight, and it holds for a turn of any length because a node that is
-   * working has a RUNNING job for as long as it works. This threshold only
-   * covers the moments when liveness is legitimately blind:
-   *
-   * - the sub-second gap between one job completing and the next being
-   *   scheduled, where a healthy pipeline momentarily has nothing running;
-   * - the deferred-sync path, which flips the session RUNNING and schedules the
-   *   work after the response, so for an instant a live turn owns no jobs at
-   *   all.
-   *
-   * 60s is orders of magnitude above both and still 10× tighter than cron's
-   * 600s. The cost is stated plainly: a user who retries within a minute of the
-   * crash still gets the refusal, and only their next attempt goes through.
+   * Seconds without a sign of life before a run not started by the console is
+   * judged at all: between two jobs nothing is running for a moment.
    */
   private const STALE_AFTER = 60;
 
+  /**
+   * Seconds after which a running job has no process any more: more than the
+   * web server lets a request run (600 s).
+   */
+  private const DEAD_AFTER = 660;
+
   public function __construct(
     private readonly EntityTypeManagerInterface $entityTypeManager,
+    private readonly TurnPipelines $pipelines,
     private readonly LoggerInterface $logger,
   ) {}
 
   /**
-   * Releases the session's turn lock if no turn is really running.
-   *
-   * @param string $sessionId
-   *   The FlowDrop session id.
+   * Make a session ready for a turn, if it is not really busy.
    *
    * @return bool
-   *   TRUE if a stale lock was released, so the caller may retry the turn.
-   *   FALSE when the session is fine, genuinely busy, or too fresh to judge.
+   *   FALSE when something is still working on it.
    */
-  public function recoverIfStale(string $sessionId): bool {
+  public function release(string $sessionId): bool {
     $session = $this->loadSession($sessionId);
-    if ($session === NULL) {
+    // AWAITING_INPUT is a pause whose resume IS the next message.
+    if ($session === NULL || $session->getStatus() !== SessionStatus::Running->value) {
+      return TRUE;
+    }
+    $age = time() - $session->getChangedTime();
+    if ($age < self::STALE_AFTER || $this->hasWorkInFlight($session)) {
       return FALSE;
     }
-    // Only a RUNNING session holds the lock this repairs. AWAITING_INPUT is a
-    // deliberate pause whose resume IS the next message, and the turn guard
-    // lets it through already.
-    if ($session->getStatus() !== SessionStatus::Running->value) {
-      return FALSE;
-    }
-    if (time() - $session->getChangedTime() < self::STALE_AFTER) {
-      return FALSE;
-    }
-    if ($this->hasWorkInFlight($session)) {
-      return FALSE;
-    }
-
-    $session->setStatus(SessionStatus::Idle->value)->save();
-    // WARNING, not info: reaching here means a turn died without ending, which
-    // is a bug somewhere upstream of the lock. The recovery keeps the thread
-    // usable; it does not make the crash acceptable, and this line is the only
-    // trace of it on an appliance with no dblog.
-    $this->logger->warning('Released a stale turn lock on session @session: status was running, last touched @age seconds ago, and no job was running or pending. A turn ended without clearing its own status.', [
+    $this->finish($sessionId);
+    // WARNING, not info: a turn died without ending, which is a fault
+    // somewhere else, and this line is the only trace of it.
+    $this->logger->warning('Released session @session: a turn on it ended without clearing its own status, last touched @age seconds ago.', [
       '@session' => $sessionId,
-      '@age' => time() - $session->getChangedTime(),
+      '@age' => $age,
     ]);
-
     return TRUE;
   }
 
   /**
-   * Whether any pipeline of this session still has work to do.
+   * End a turn of the console whose process is gone: its message, its runs with
+   * the cards they raised, the session.
    *
-   * RUNNING or PENDING jobs mean a worker owns this turn — including for the
-   * whole of a slow model call, which is why a long turn is never mistaken for
-   * a dead one. IDLE jobs are deliberately NOT work in flight: an idle job is
-   * waiting for a dependency, and when nothing is running or pending, nothing
-   * will ever satisfy it. That combination — idle successors behind a completed
-   * frontier, with no runnable work — is exactly the wedged shape.
+   * The message first: FlowDrop's cron starts the run of one that still says
+   * "processing" again, up to three times, and without the console's lock.
+   */
+  public function breakOff(string $sessionId, ?int $messageId): void {
+    $message = $messageId === NULL ? NULL : $this->entityTypeManager->getStorage('flowdrop_session_message')->load($messageId);
+    if ($message !== NULL && $message->getStatus() !== MessageStatus::Failed->value) {
+      $message->setStatus(MessageStatus::Failed->value)->save();
+    }
+    $this->cancelCards((int) $sessionId);
+    $this->finish($sessionId);
+    $this->logger->warning('A turn on session @session ended with its process; what was left of it is ended.', ['@session' => $sessionId]);
+  }
+
+  /**
+   * Cancel the open cards of a session, those of runs below its own included, and
+   * FlowDrop's own rows for runs that wait for each other.
+   */
+  public function cancelCards(int $sessionId): void {
+    while (($card = $this->pipelines->waiting($sessionId)) !== NULL) {
+      if (!\Drupal::service('flowdrop_interrupt.manager')->cancelInterrupt($card->uuid())) {
+        return;
+      }
+    }
+  }
+
+  /**
+   * End what is left of a turn: its unfinished runs, their jobs, the session.
+   */
+  public function finish(string $sessionId): void {
+    $session = $this->loadSession($sessionId);
+    if ($session === NULL) {
+      return;
+    }
+    foreach ($this->unfinished($session) as $pipeline) {
+      $over = in_array($pipeline->getStatus(), PipelineStatus::terminalStatuses(), TRUE);
+      foreach ($pipeline->getJobs() as $job) {
+        if (in_array($job->getStatus(), [JobStatus::Running->value, JobStatus::Pending->value], TRUE)) {
+          $job->markAsCancelled();
+          $job->save();
+        }
+      }
+      if (!$over) {
+        $pipeline->markAsCancelled();
+        $pipeline->save();
+      }
+    }
+    if (in_array($session->getStatus(), [SessionStatus::Running->value, SessionStatus::AwaitingInput->value], TRUE)) {
+      $session->setStatus(SessionStatus::Idle->value);
+      $session->setCurrentPipelineId(NULL);
+      $session->save();
+    }
+  }
+
+  /**
+   * Whether a run of this session has a job that a process can still be on.
+   *
+   * IDLE jobs are not work in flight: they wait for one that is.
    */
   private function hasWorkInFlight(FlowDropSessionInterface $session): bool {
+    foreach ($this->unfinished($session) as $pipeline) {
+      foreach ($pipeline->getJobs() as $job) {
+        if (in_array($job->getStatus(), [JobStatus::Running->value, JobStatus::Pending->value], TRUE)
+          && time() - max($job->getStarted(), $job->getChangedTime()) < self::DEAD_AFTER) {
+          return TRUE;
+        }
+      }
+    }
+    return FALSE;
+  }
+
+  /**
+   * The unfinished runs of a session with every run below them.
+   *
+   * @return list<\Drupal\flowdrop_pipeline\Entity\FlowDropPipelineInterface>
+   */
+  private function unfinished(FlowDropSessionInterface $session): array {
     $storage = $this->entityTypeManager->getStorage('flowdrop_pipeline');
+    $open = [PipelineStatus::Pending->value, PipelineStatus::Running->value];
     $ids = $storage->getQuery()
       ->condition('session_id', $session->id())
-      // Access bypassed: this is the system deciding whether a lock is dead,
-      // not a user reading somebody's pipelines.
+      ->condition('status', $open, 'IN')
+      // The system deciding whether a lock is dead, not a person reading.
       ->accessCheck(FALSE)
       ->execute();
-    if ($ids === []) {
-      // A RUNNING session that owns no pipeline at all is the deferred-sync
-      // window; the staleness threshold above is what makes this safe to read
-      // as dead rather than not-yet-started.
-      return FALSE;
+    $all = [];
+    while ($ids !== []) {
+      $all += $ids;
+      $below = $storage->getQuery()->condition('parent_pipeline_id', array_values($ids), 'IN')->accessCheck(FALSE)->execute();
+      $ids = array_diff_key($below, $all);
     }
-
-    foreach ($storage->loadMultiple($ids) as $pipeline) {
-      if (!$pipeline instanceof FlowDropPipelineInterface) {
-        continue;
-      }
-      if ($pipeline->hasRunningJobs() || $pipeline->hasPendingJobs()) {
-        return TRUE;
-      }
-    }
-
-    return FALSE;
+    return array_values(array_filter($storage->loadMultiple($all), static fn(mixed $p): bool => $p instanceof FlowDropPipelineInterface));
   }
 
   /**

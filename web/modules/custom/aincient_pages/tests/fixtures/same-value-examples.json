@@ -1,0 +1,15 @@
+{
+  "about": "Whether two values of a draft are the same, the same in PHP (WorkingCopyPatch::same) and in the browser (draft-ops.ts sameValue).",
+  "examples": [
+    [{"a": 1, "b": 2}, {"b": 2, "a": 1}, true],
+    [[{"x": {"a": 1, "b": 2}}], [{"x": {"b": 2, "a": 1}}], true],
+    [{}, [], true],
+    [[1, 2], [2, 1], false],
+    [{"id": "1", "t": "x"}, {"id": "2", "t": "x"}, false],
+    [{"children": []}, {}, false],
+    ["", null, false],
+    [1, "1", false],
+    [true, true, true],
+    ["ä/\"", "ä/\"", true]
+  ]
+}

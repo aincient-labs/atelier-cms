@@ -32,7 +32,7 @@ let routes: Record<string, Responder>;
 let calls: { key: string; url: string; body: unknown }[];
 
 const jsonResponse = (status: number, json: unknown) =>
-  ({ ok: status >= 200 && status < 300, status, json: async () => json }) as unknown as Response;
+  new Response(JSON.stringify(json), { status });
 
 beforeEach(() => {
   routes = {

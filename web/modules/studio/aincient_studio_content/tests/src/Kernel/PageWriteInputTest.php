@@ -51,11 +51,18 @@ final class PageWriteInputTest extends KernelTestBase {
     $this->assertSame('A page needs a title.', $body['error']);
   }
 
-  #[DataProvider('blankTitles')]
-  public function testPublishRejectsBlankTitle(mixed $title): void {
-    [$status, $body] = $this->post('publish', ['node_id' => '1', 'schema' => ['type' => 'landing', 'title' => $title]]);
-    $this->assertSame(400, $status);
-    $this->assertSame('A page needs a title.', $body['error']);
+  /**
+   * `base` is the sent page as the server tidies it, without the ops: what
+   * differs between it and `schema` is the agent's, and nothing else.
+   */
+  public function testApplyAlsoAnswersTheSentPageTidied(): void {
+    [$status, $body] = $this->post('apply', [
+      'schema' => ['type' => 'landing', 'title' => 'Q&amp;A', 'meta' => ['description' => ' '], 'sections' => []],
+      'ops' => [['op' => 'set_meta', 'description' => 'By the agent']],
+    ]);
+    $this->assertSame(200, $status);
+    $this->assertSame(['type' => 'landing', 'title' => 'Q&A', 'sections' => []], $body['base']);
+    $this->assertSame($body['base'] + ['meta' => ['description' => 'By the agent']], array_merge($body['base'], $body['schema']));
   }
 
   public static function outOfRangeDocIds(): array {

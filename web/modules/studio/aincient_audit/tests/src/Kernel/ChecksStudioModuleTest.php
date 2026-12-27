@@ -115,15 +115,6 @@ final class ChecksStudioModuleTest extends KernelTestBase {
     $this->assertSame('use aincient studio checks', $route->getRequirement('_permission'));
     $this->assertSame('checks', $route->getRequirement('_aincient_studio_enabled'));
     $this->assertStringStartsWith('\\' . AuditController::class . '::', $route->getDefault('_controller'));
-
-    // The editor-lock routes Checks SHARES with Content (one writer per draft)
-    // are core's: a `+` permission, so the subscriber stamps no
-    // studio on them and switching Checks off leaves the Content editor whole.
-    foreach (['aincient_pages.page_lock_acquire', 'aincient_pages.page_lock_release', 'aincient_pages.page_lock_status'] as $name) {
-      $route = $provider->getRouteByName($name);
-      $this->assertStringContainsString('+', (string) $route->getRequirement('_permission'), $name);
-      $this->assertNull($route->getRequirement('_aincient_studio_enabled'), $name);
-    }
   }
 
   /**

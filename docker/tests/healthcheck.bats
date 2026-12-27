@@ -74,7 +74,7 @@ setup() {
   run bash "$HEALTH"
   [ "$status" -ne 0 ]
   [[ "$output" == *"FAIL: front page returns HTTP 500"* ]]
-  ! grep -q "FRONTCAUSE" "$DRUSH_LOG"   # no cause probe for a server error
+  ! grep -q "FRONTCAUSE" "$DRUSH_LOG" || return 1   # no cause probe for a server error
 }
 
 @test "fresh install (strict) with a draft front page → FAIL, cause never asked" {
@@ -83,7 +83,7 @@ setup() {
   run bash "$HEALTH"
   [ "$status" -ne 0 ]
   [[ "$output" == *"FAIL: front page returns HTTP 403"* ]]
-  ! grep -q "FRONTCAUSE" "$DRUSH_LOG"
+  ! grep -q "FRONTCAUSE" "$DRUSH_LOG" || return 1
 }
 
 @test "draft front page does not hide later failures: pending updates still FAIL" {
@@ -113,4 +113,31 @@ setup() {
   run bash "$HEALTH"
   [ "$status" -ne 0 ]
   [[ "$output" == *"FAIL: front page returns HTTP 403"* ]]
+}
+
+@test "maintenance mode the owner switched on → WARN, not a broken site" {
+  export MOCK_FRONT_STATUS=503 MOCK_STATE_system_maintenance_mode=1
+  run bash "$HEALTH"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"WARN: maintenance mode is on"* ]]
+}
+
+@test "503 without maintenance mode → FAIL" {
+  export MOCK_FRONT_STATUS=503
+  run bash "$HEALTH"
+  [ "$status" -ne 0 ]
+}
+
+@test "Docker's check stays out while converge works; converge's own does not" {
+  export AINCIENT_PRIVATE_DIR="$BATS_TEST_TMPDIR"
+  ( flock 9; sleep 3 ) 9>>"$AINCIENT_PRIVATE_DIR/converge.lock" &
+  sleep 0.5
+  : > "$DRUSH_LOG"
+  run bash "$HEALTH"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"converge is still at work"* ]]
+  [ ! -s "$DRUSH_LOG" ]
+  AINCIENT_IN_CONVERGE=1 run bash "$HEALTH"
+  [ "$status" -eq 0 ]
+  wait
 }

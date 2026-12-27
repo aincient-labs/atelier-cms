@@ -16,6 +16,7 @@
 #   E2E_NO_TEARDOWN=1 ./frozen-redirect-e2e.sh             # leave the stack up
 #
 set -uo pipefail
+. "$(dirname "$0")/found.sh"
 
 DOCKER_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PROJ=atelier_frozenredir
@@ -75,14 +76,14 @@ ids="$(drush php:eval '
 echo "   pages: $ids"
 
 r="$(get /web-design)"
-if [ "$(status "$r")" = "301" ] && header "$r" Location | grep -q '/services/web-design$'; then
+if [ "$(status "$r")" = "301" ] && header "$r" Location | found '/services/web-design$'; then
   ok "live: /web-design → 301 /services/web-design"; else bad "live: /web-design gave $(status "$r") $(header "$r" Location)"; fi
 
 echo "== freeze =="
 drush aincient:freeze --label redirect-e2e --force --skip-link-check --base-url=http://edge 2>&1 | tail -2
 
 r="$(get /web-design)"
-if [ "$(status "$r")" = "301" ] && header "$r" Location | grep -q '/services/web-design$' && [ "$(header "$r" X-Atelier-Served)" = "frozen-redirect" ]; then
+if [ "$(status "$r")" = "301" ] && header "$r" Location | found '/services/web-design$' && [ "$(header "$r" X-Atelier-Served)" = "frozen-redirect" ]; then
   ok "frozen: /web-design → 301 /services/web-design from the snapshot map"
 else bad "frozen: /web-design gave $(status "$r") Location=$(header "$r" Location) Served=$(header "$r" X-Atelier-Served)"; fi
 printf '%s\n' "$r" | sed -n '1p;/^Location/p;/^X-Atelier/p' | sed 's/^/      /'
@@ -105,7 +106,7 @@ if [ "$(status "$r")" = "404" ] && [ -z "$body" ]; then
 echo "== app down (lockdown) =="
 "${COMPOSE[@]}" stop app >/dev/null
 r="$(get /web-design)"
-if [ "$(status "$r")" = "200" ] && printf '%s' "$r" | grep -q 'rel="canonical" href="http://edge/services/web-design"' && printf '%s' "$r" | grep -q 'http-equiv="refresh"'; then
+if [ "$(status "$r")" = "200" ] && printf '%s' "$r" | found 'rel="canonical" href="http://edge/services/web-design"' && printf '%s' "$r" | found 'http-equiv="refresh"'; then
   ok "app down: /web-design → the snapshot's refresh page (canonical + refresh)"
 else bad "app down: /web-design gave $(status "$r")"; printf '%s\n' "$r" | head -12 | sed 's/^/      /'; fi
 r="$(get /services/web-design)"

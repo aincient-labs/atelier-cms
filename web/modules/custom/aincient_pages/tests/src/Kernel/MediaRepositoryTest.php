@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\aincient_pages\Kernel;
 
+use Symfony\Component\HttpFoundation\Request;
+use Drupal\aincient_studio_media\Controller\MediaEditController;
 use Drupal\aincient_pages\MediaRepository;
 use Drupal\field\Entity\FieldConfig;
 use Drupal\field\Entity\FieldStorageConfig;
@@ -12,6 +14,7 @@ use Drupal\image\Entity\ImageStyle;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\media\Entity\Media;
 use Drupal\media\Entity\MediaType;
+use Drupal\Tests\user\Traits\UserCreationTrait;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
@@ -23,9 +26,12 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
 #[RunTestsInSeparateProcesses]
 final class MediaRepositoryTest extends KernelTestBase {
 
+  use ConsoleCallTrait;
+  use UserCreationTrait;
+
   protected static $modules = [
     'system', 'user', 'field', 'text', 'file', 'image', 'media', 'workflows', 'content_moderation',
-    'aincient_core', 'atelier', 'aincient_pages',
+    'aincient_core', 'atelier', 'aincient_pages', 'aincient_chat', 'aincient_studio_content',
   ];
 
   protected function setUp(): void {
@@ -335,7 +341,10 @@ final class MediaRepositoryTest extends KernelTestBase {
       'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGM4IScHRAwQCgAfJgQRoo8irwAAAABJRU5ErkJggg=='
     ));
     $upload = new UploadedFile($tmp, 'replacement.png', 'image/png', NULL, TRUE);
-    $after = $this->repo()->replaceFile($id, $upload);
+    $this->setCurrentUser($this->createUser(['administer media']));
+    $answer = MediaEditController::create($this->container)->replaceFile(Media::load($id), new Request([], [], [], [], ['file' => $upload]));
+    $this->assertSame(200, $answer->getStatusCode(), (string) $answer->getContent());
+    $after = json_decode((string) $answer->getContent(), TRUE)['item'];
 
     // Same media item → same id + token (every consumer keeps resolving).
     $this->assertSame($before['token'], $after['token']);
@@ -364,7 +373,10 @@ final class MediaRepositoryTest extends KernelTestBase {
     $source->save();
 
     $before = $this->repo()->detail($target);
-    $after = $this->repo()->replaceFromMedia($target, 'media:' . $source->id());
+    $this->setCurrentUser($this->createUser(['administer media']));
+    $answer = MediaEditController::create($this->container)->replaceFrom(Media::load($target), Request::create('/', 'POST', [], [], [], [], json_encode(['from' => 'media:' . $source->id()])));
+    $this->assertSame(200, $answer->getStatusCode(), (string) $answer->getContent());
+    $after = json_decode((string) $answer->getContent(), TRUE)['item'];
 
     // Target keeps its identity + its own alt; only the pixels change.
     $this->assertSame($before['token'], $after['token']);
@@ -393,6 +405,65 @@ final class MediaRepositoryTest extends KernelTestBase {
   public function testDeleteRejectsUnknownId(): void {
     $this->expectException(\RuntimeException::class);
     $this->repo()->delete(999999);
+  }
+
+  /**
+   * A description that came with an upload is the name too, which holds less;
+   * one that cannot be kept is refused in words, and leaves no file.
+   */
+  public function testTheDescriptionOfAnUpload(): void {
+    $this->container->get('router.builder')->rebuild();
+    $this->createUser();
+    $anna = $this->createUser(['use aincient studio content', 'access content']);
+    $send = function (string $alt) use ($anna): array {
+      $tmp = $this->container->get('file_system')->realpath('temporary://') . '/' . uniqid('upl');
+      file_put_contents($tmp, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADElEQVQImWP4z8AAAAMBAQCc479ZAAAAAElFTkSuQmCC'));
+      return $this->console($anna, '/atelier/media/upload', ['alt' => $alt], NULL, ['file' => new UploadedFile($tmp, 'boat.png', 'image/png', NULL, TRUE)]);
+    };
+    $long = str_repeat('ü', MediaRepository::ALT_MAX);
+    [$status, $json] = $send($long);
+    $this->assertSame(201, $status, json_encode($json));
+    $this->assertSame([$long, mb_substr($long, 0, MediaRepository::NAME_MAX)], [$json['item']['alt'], $json['item']['name']]);
+
+    $files = count($this->container->get('file_system')->scanDirectory('public://', '/boat/'));
+    $this->assertSame([422, ['error' => 'Alt text can be at most 512 characters.']], $send($long . 'ü'));
+    $this->assertSame([422, ['error' => 'Alt text must be text.']], $send("a\0b"));
+    $this->assertSame([422, ['error' => 'Alt text must be text.']], $send("\xC3("));
+    $this->assertCount($files, $this->container->get('file_system')->scanDirectory('public://', '/boat/'));
+  }
+
+  /**
+   * The upload of the console: asked for twice it is one picture; one that
+   * cannot be kept leaves no file; and a fault is not told in its own words.
+   */
+  public function testTheUploadOfTheConsole(): void {
+    $this->installSchema('aincient_core', ['aincient_once']);
+    $this->container->get('router.builder')->rebuild();
+    $this->createUser();
+    $anna = $this->createUser(['use aincient studio content', 'access content']);
+    $number = '0a51d6a4-3c5e-4b3f-9b1c-0d5a4a7c1e0';
+    $send = function (string $last, string $name = 'logo.png', ?string $bytes = NULL) use ($anna, $number): array {
+      $tmp = $this->container->get('file_system')->realpath('temporary://') . '/' . uniqid('upl');
+      file_put_contents($tmp, $bytes ?? base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADElEQVQImWP4z8AAAAMBAQCc479ZAAAAAElFTkSuQmCC'));
+      return $this->console($anna, '/atelier/media/upload', ['alt' => 'Our logo'], $number . $last, ['file' => new UploadedFile($tmp, $name, 'image/png', NULL, TRUE)]);
+    };
+    $files = fn (): int => count($this->container->get('file_system')->scanDirectory('public://', '/logo/'));
+    $media = fn (): int => (int) $this->container->get('database')->query('SELECT COUNT(*) FROM {media}')->fetchField();
+
+    [$status, $first] = $send('1');
+    $this->assertSame(201, $status, json_encode($first));
+    $this->assertSame([201, $first], $send('1'));
+    $this->assertSame([1, 1], [$media(), $files()]);
+
+    $this->assertSame([422, ['error' => 'That file is not a valid image.']], $send('2', 'logo.png', 'no picture'));
+
+    $this->container->get('database')->schema()->renameTable('media_field_data', 'media_field_data_away');
+    [$status, $json] = $send('3');
+    $this->container->get('database')->schema()->renameTable('media_field_data_away', 'media_field_data');
+    $this->assertSame([500, 'The picture could not be saved. Nothing was kept of it.'], [$status, $json['error']]);
+    $this->assertSame([1, 1], [$media(), $files()], 'And no file is left.');
+    $this->assertSame(['png', 'jpg', 'jpeg'], $this->repo()->uploadLimits()['types']);
+    $this->assertGreaterThan(0, $this->repo()->uploadLimits()['max']);
   }
 
 }

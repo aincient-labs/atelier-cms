@@ -12,7 +12,7 @@ dependencies:
   # permissions and the route gate.
   - aincient_chat
   # What this studio edits — pages and global blocks through PageStore /
-  # BlockStore / NodeModeration / EditLock and the component catalog, which all
+  # BlockStore / NodeModeration and the component catalog, which all
   # stay in core: a page must keep rendering, exporting and being audited with
   # this studio switched off. Only the editing surface (the rail, the 22 write /
   # read routes behind it) and the pages agent's composing verb are here. The

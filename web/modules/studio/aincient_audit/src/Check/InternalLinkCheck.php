@@ -51,7 +51,7 @@ final class InternalLinkCheck implements CheckInterface {
    */
   public function evaluate(NodeInterface $node, array $params = []): array {
     // v1 has no tunable knobs — a broken link is broken at any threshold.
-    return $this->evaluateSchema($this->store->resolve($node), $node->language()->getId());
+    return $this->evaluateSchema($this->store->installed($this->store->resolve($node)), $node->language()->getId());
   }
 
   /**

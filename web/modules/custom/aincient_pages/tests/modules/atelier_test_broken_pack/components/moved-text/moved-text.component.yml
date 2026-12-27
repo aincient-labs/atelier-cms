@@ -1,0 +1,11 @@
+name: A
+libraryOverrides:
+  js:
+    a.js: {}
+  moved_files: x
+props:
+  type: object
+  properties:
+    heading:
+      type: string
+      title: Heading

@@ -44,13 +44,14 @@ final class InlineMarkdownExtension extends AbstractExtension {
    * @param mixed $value
    *   The prop value (coerced to string; non-strings render as '').
    * @param bool $breaks
-   *   Convert source newlines to <br> (used on multi-paragraph `body`).
+   *   Convert source newlines to <br>. On by default: these props are typed in
+   *   a box that takes Enter, so a new line shows on the page (DECISIONS 0667).
    *
    * @return \Drupal\Core\Render\Markup|string
    *   Markup, or '' for an empty value (Markup::create('') returns a plain
    *   string — a missing faq answer or testimonial quote crashed on it).
    */
-  public function render(mixed $value, bool $breaks = FALSE): Markup|string {
+  public function render(mixed $value, bool $breaks = TRUE): Markup|string {
     $source = is_string($value) ? $value : '';
     return Markup::create($this->markdown->toInlineHtml($source, $breaks));
   }

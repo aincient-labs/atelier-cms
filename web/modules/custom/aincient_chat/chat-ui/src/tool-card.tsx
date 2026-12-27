@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ToolWidgetProps } from "./aui";
 import { CheckIcon, SpinnerIcon } from "./kit/icons";
+import { toolName as words } from "./kit/words";
 
 /**
  * Fallback renderer for tool-call parts with no dedicated UI.
@@ -42,7 +43,7 @@ export function ToolUsageCard({ toolName, args, result }: ToolWidgetProps) {
         ) : (
           <SpinnerIcon className="ain-activity__state ain-activity__state--busy" />
         )}
-        <span className="ain-activity__name">{humanizeToolName(toolName)}</span>
+        <span className="ain-activity__name">{words(toolName)}</span>
       </button>
       {open && (
         <div className="ain-activity__body">
@@ -62,14 +63,4 @@ export function ToolUsageCard({ toolName, args, result }: ToolWidgetProps) {
       )}
     </div>
   );
-}
-
-/**
- * Owner words for a machine tool id: strip the module prefix, swap the
- * underscores, sentence-case ("aincient_generate_alt_text" → "Generate alt
- * text"). Best-effort — an unknown id still reads better than raw snake_case.
- */
-function humanizeToolName(toolName: string): string {
-  const bare = toolName.replace(/^aincient(_\w+?)?[:_](?=\w)/, "").replace(/_/g, " ").trim();
-  return bare ? bare.charAt(0).toUpperCase() + bare.slice(1) : toolName;
 }

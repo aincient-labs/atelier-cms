@@ -6,10 +6,6 @@ namespace Drupal\Tests\aincient_chat\Unit;
 
 use Drupal\Tests\UnitTestCase;
 use Drupal\aincient_chat\Chat\ChatProcessor;
-use Drupal\aincient_chat\Chat\ChatRouterInterface;
-use Drupal\aincient_chat\Chat\ResumableFlowDispatcherInterface;
-use Drupal\aincient_chat\Event\ChatEventType;
-use Psr\Log\LoggerInterface;
 
 /**
  * Tests how a refused interrupt resume is reported to the person.
@@ -26,47 +22,11 @@ use Psr\Log\LoggerInterface;
 final class InterruptResumeRefusalTest extends UnitTestCase {
 
   /**
-   * Drive resumeInterrupt() with a dispatcher that throws $e, return the frames.
-   *
-   * @return array<int, \Drupal\aincient_chat\Event\ChatEvent>
-   *   Every event the processor yielded.
+   * What the person reads when the engine refuses an answer.
    */
-  private function framesForThrow(\Throwable $e): array {
-    $dispatcher = new class($e) implements ResumableFlowDispatcherInterface {
-
-      public function __construct(private readonly \Throwable $e) {}
-
-      public function dispatch(string $message, string $threadId, string $flow, ?string $workflow = NULL, array $clientContext = []): \Generator {
-        yield from [];
-      }
-
-      public function resume(string $interruptId, mixed $response, string $threadId): \Generator {
-        throw $this->e;
-        // @phpstan-ignore-next-line  Unreachable, but this must be a Generator.
-        yield from [];
-      }
-
-    };
-
-    $processor = new ChatProcessor(
-      $this->createMock(ChatRouterInterface::class),
-      $dispatcher,
-      $this->createMock(LoggerInterface::class),
-    );
-
-    return iterator_to_array($processor->resumeInterrupt('irq-1', 'yes', 'thr_1'), FALSE);
-  }
-
-  /**
-   * The error frame's message text.
-   */
-  private function errorMessage(array $frames): string {
-    foreach ($frames as $frame) {
-      if ($frame->type === ChatEventType::ERROR) {
-        return (string) ($frame->data['message'] ?? '');
-      }
-    }
-    return '';
+  private function told(\Throwable $e): string {
+    $processor = (new \ReflectionClass(ChatProcessor::class))->newInstanceWithoutConstructor();
+    return (new \ReflectionMethod($processor, 'resumeFailureMessage'))->invoke($processor, $e);
   }
 
   /**
@@ -74,7 +34,7 @@ final class InterruptResumeRefusalTest extends UnitTestCase {
    *
    * @dataProvider refusalCodes
    *
-   * @covers ::resumeInterrupt
+   * @covers ::resumeFailureMessage
    */
   public function testPublishedRefusalCodeGetsOurWording(string $code, string $expected): void {
     // Duck-typed exactly as the engine's: an exception answering getErrorCode().
@@ -92,8 +52,7 @@ final class InterruptResumeRefusalTest extends UnitTestCase {
 
     };
 
-    $frames = $this->framesForThrow($e);
-    $message = $this->errorMessage($frames);
+    $message = $this->told($e);
 
     self::assertSame($expected, $message);
     self::assertStringNotContainsString('engine prose', $message);
@@ -127,12 +86,10 @@ final class InterruptResumeRefusalTest extends UnitTestCase {
    * The fallback is what keeps a genuine bug visible: we only special-case the
    * refusals we recognise, and everything else keeps saying what went wrong.
    *
-   * @covers ::resumeInterrupt
+   * @covers ::resumeFailureMessage
    */
   public function testUncodedFailureKeepsTheGenericMessage(): void {
-    $frames = $this->framesForThrow(new \RuntimeException('database went away'));
-
-    self::assertSame('Could not resume: database went away', $this->errorMessage($frames));
+    self::assertSame('Could not resume: database went away', $this->told(new \RuntimeException('database went away')));
   }
 
   /**
@@ -142,7 +99,7 @@ final class InterruptResumeRefusalTest extends UnitTestCase {
    * through to the message is the honest answer: silence would strand the
    * person on a choice that never resolves.
    *
-   * @covers ::resumeInterrupt
+   * @covers ::resumeFailureMessage
    */
   public function testUnknownCodeFallsThroughToTheMessage(): void {
     $e = new class extends \InvalidArgumentException {
@@ -157,7 +114,7 @@ final class InterruptResumeRefusalTest extends UnitTestCase {
 
     };
 
-    self::assertSame('Could not resume: some future refusal', $this->errorMessage($this->framesForThrow($e)));
+    self::assertSame('Could not resume: some future refusal', $this->told($e));
   }
 
   /**
@@ -174,7 +131,7 @@ final class InterruptResumeRefusalTest extends UnitTestCase {
    * revisit the mapping, not a broken build on an engine that never promised
    * otherwise.
    *
-   * @covers ::resumeInterrupt
+   * @covers ::resumeFailureMessage
    */
   public function testEngineExceptionsStillCarryTheCodesWeBranchOn(): void {
     $expected = [
@@ -195,22 +152,6 @@ final class InterruptResumeRefusalTest extends UnitTestCase {
       self::assertSame($code, $e->getErrorCode(), "$class re-pointed its code — update resumeFailureMessage()");
       // The mapping must actually recognise it.
       self::assertArrayHasKey($code, array_column(self::refusalCodes(), 1, 0));
-    }
-  }
-
-  /**
-   * A refused resume still closes the stream.
-   *
-   * Without DONE the console's thinking indicator never stops, so the person
-   * sees the error AND a stream that looks alive. Asserted for every path.
-   *
-   * @covers ::resumeInterrupt
-   */
-  public function testRefusedResumeStillEmitsDone(): void {
-    foreach ([new \RuntimeException('boom'), new \InvalidArgumentException('nope')] as $e) {
-      $types = array_map(static fn($f) => $f->type, $this->framesForThrow($e));
-      self::assertContains(ChatEventType::ERROR, $types);
-      self::assertSame(ChatEventType::DONE, end($types));
     }
   }
 

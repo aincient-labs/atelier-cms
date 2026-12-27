@@ -89,6 +89,7 @@ final class AgentEvalRunner {
       $session = \Drupal::service('flowdrop_session.service')->createSession($workflow, 'console:' . $threadId);
       $sessionId = (int) $session->id();
 
+      $this->seeder->watchMedia($ctx);
       foreach ($case->turns as $i => $turn) {
         if (!empty($turn['studio_edit'])) {
           $edits = (array) AgentEvalAssertions::expand((array) $turn['studio_edit'], $ctx->tokens);
@@ -96,7 +97,6 @@ final class AgentEvalRunner {
         }
         $baseline = $draft;
         $ask = (string) AgentEvalAssertions::expand((string) $turn['ask'], $ctx->tokens);
-        $mediaMark = $this->seeder->maxMediaId();
         $pipelineMark = $this->trail->mark();
         $obs = $this->turn($case, $suite, $ctx, $ask, $threadId, $draft);
 
@@ -115,7 +115,7 @@ final class AgentEvalRunner {
           'tokens' => $ctx->tokens,
           'ask' => $ask,
           'studio_edit' => $turn['studio_edit'] ?? NULL,
-          'media_created' => $this->seeder->newMedia($mediaMark, $ctx),
+          'media_created' => $this->seeder->newMedia($ctx),
         ];
         $obs['tools'] = $this->mergeTools($this->trail->toolCalls($sessionId, $pipelineMark), $obs['widgets']);
         $obs['known'] = $this->seeder->known(AgentEvalAssertions::tokensIn($draft));

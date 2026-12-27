@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Aincient\PageModel\Catalog;
 
 use Aincient\PageModel\ComponentCatalog;
+use Aincient\PageModel\FieldTable;
+use Aincient\PageModel\PropSchema;
 
 /**
  * The admission gate — the HARD floor a component must pass to enter the
@@ -134,6 +136,13 @@ final class AdmissionGate {
       $props = is_array($atelier['props'] ?? NULL) ? $atelier['props'] : [];
       $localVocab = is_array($atelier['prop_vocab'] ?? NULL) ? $atelier['prop_vocab'] : [];
 
+      foreach ($props as $prop => $hint) {
+        if ($hint !== NULL && !is_string($hint)) {
+          $warnings[] = sprintf('the hint of prop "%s" is no text — it is ignored.', $prop);
+          $props[$prop] = '';
+        }
+      }
+
       if ($isPlaceable) {
         // `use` is mandatory: a pack component has no pretraining prior, so the
         // selection hint is the only reason the agent will ever place it.
@@ -188,6 +197,10 @@ final class AdmissionGate {
         }
       }
 
+      if ($isPlaceable && $provider !== ComponentCatalog::BUILTIN_PROVIDER) {
+        array_push($warnings, ...self::formWarnings($definition, $atelier, $props));
+      }
+
       // `examples` (Phase 4): declared render fixtures — the gallery's input,
       // Phase 5's few-shots, the visual-regression baseline. Shape errors
       // reject (a malformed example would 500 the gallery); a pack placeable
@@ -221,6 +234,63 @@ final class AdmissionGate {
       $seen[$name] ??= ['id' => sprintf('"%s:%s"', $provider, $name), 'provider' => $provider, 'tier' => $tier, 'paired' => FALSE];
     }
     return $verdicts;
+  }
+
+  /**
+   * What makes a component's form hard to use (DECISIONS 0667). Advice only:
+   * the component works, its fields just read like code.
+   *
+   * @return string[]
+   *   Warnings.
+   */
+  private static function formWarnings(array $definition, array $atelier, array $props): array {
+    $warnings = [];
+    $schema = PropSchema::describe((array) ($definition['props']['properties'] ?? []));
+    $own = is_array($atelier['fields'] ?? NULL) ? $atelier['fields'] : [];
+    // Every field of the form: [name, rows prop or NULL] by its `fields` key.
+    $fields = [];
+    foreach ($props as $prop => $hint) {
+      $prop = (string) $prop;
+      $fields[$prop] = [$prop, NULL];
+      $rows = is_string($hint) && preg_match('/^\[\{([^}]*)\}\]$/', $hint, $m)
+        ? array_map('trim', explode(',', $m[1]))
+        : array_diff(array_keys($schema[$prop]['fields'] ?? []), ['id']);
+      foreach ($rows as $field) {
+        $fields["$prop.$field"] = [(string) $field, $prop];
+      }
+    }
+    foreach ($fields as $key => [$name, $rows]) {
+      $entry = is_array($own[$key] ?? NULL) ? $own[$key] : [];
+      $described = $rows === NULL ? $schema[$name] ?? [] : $schema[$rows]['fields'][$name] ?? [];
+      if (!FieldTable::isLabelled($name, $rows, $entry, $described)) {
+        $warnings[] = sprintf('field "%s" has no label for people — the form shows its name. Add a "title" in the SDC schema or thirdPartySettings.atelier.fields.%s.label.', $key, $key);
+      }
+      if (isset($entry['control']) && !in_array($entry['control'], FieldTable::CONTROLS, TRUE)) {
+        $warnings[] = sprintf('fields.%s.control is not one of %s — the form ignores it.', $key, implode('|', FieldTable::CONTROLS));
+      }
+    }
+    foreach (array_diff(array_map('strval', array_keys($own)), array_keys($fields)) as $key) {
+      $warnings[] = sprintf('fields.%s names no field of this component.', $key);
+    }
+    foreach (is_array($atelier['show_when'] ?? NULL) ? $atelier['show_when'] : [] as $prop => $rules) {
+      foreach (is_array($rules) ? $rules : [] as $other => $values) {
+        $choices = $schema[$other]['enum'] ?? (($schema[$other]['type'] ?? '') === 'boolean' ? ['true', 'false'] : NULL);
+        if (!isset($fields[$prop], $fields[$other]) || ($choices !== NULL && array_intersect(self::words($values), $choices) === [])) {
+          $warnings[] = sprintf('show_when.%s can never be met (%s) — the form would always hide the field.', $prop, $other);
+        }
+      }
+    }
+    return $warnings;
+  }
+
+  /**
+   * The values of a condition as the form compares them.
+   *
+   * @return string[]
+   *   `true` and `false` for booleans.
+   */
+  public static function words(mixed $values): array {
+    return array_values(array_map(static fn($value): string => is_bool($value) ? ($value ? 'true' : 'false') : (is_scalar($value) ? (string) $value : ''), (array) $values));
   }
 
   /**

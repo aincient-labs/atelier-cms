@@ -67,7 +67,7 @@ final class ReadMetaTags extends CapabilityBase implements ExecutableCapabilityI
    * {@inheritdoc}
    */
   public function execute(): void {
-    if (!$this->currentUser->hasPermission('administer aincient pages')) {
+    if (!self::mayUseStudio($this->currentUser, 'checks')) {
       $this->result = 'Error: you do not have permission to read page meta tags.';
       return;
     }
@@ -82,6 +82,12 @@ final class ReadMetaTags extends CapabilityBase implements ExecutableCapabilityI
     $node = $this->target->load((string) $node_id, $revision);
     if ($node === NULL) {
       $this->result = sprintf('Error: node %s is not an AIncient page.', (string) $node_id);
+      return;
+    }
+    // The same bar as the Checks panel: a page the person may not see is not
+    // read out to them here either.
+    if (!$node->access('view', $this->currentUser)) {
+      $this->result = 'Error: you do not have access to this page.';
       return;
     }
 

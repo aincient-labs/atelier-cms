@@ -6,11 +6,14 @@ namespace Drupal\Tests\aincient_chat\Kernel;
 
 use Drupal\aincient_chat\Chat\FlowDropDispatcher;
 use Drupal\aincient_chat\Chat\SessionThreadStore;
+use Drupal\aincient_chat\Chat\TurnRequest;
+use Drupal\aincient_chat\Controller\ChatController;
 use Drupal\aincient_chat\Event\ChatEventType;
 use Drupal\aincient_core\Routing\CsrfHeaderRouteSubscriber;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\Tests\user\Traits\UserCreationTrait;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Symfony\Component\HttpFoundation\Request;
 
 /**
  * Console threads and their interrupts answer only to their owner (0511).
@@ -152,6 +155,99 @@ final class ThreadOwnershipTest extends KernelTestBase {
 
     $this->assertSame(ChatEventType::ERROR, $frames[0][0] ?? NULL);
     $this->assertSame('pending', $this->interruptStatus($uuid));
+  }
+
+  /**
+   * What a person does to a conversation from its menu, by its owner and by
+   * somebody else, who changes nothing.
+   */
+  public function testTheMenuOfAConversation(): void {
+    $this->installSchema('aincient_chat', ['aincient_chat_turns']);
+    $this->installEntitySchema('flowdrop_memory_record');
+    $this->session('thr_a', self::OWNER);
+    $users = $this->container->get('entity_type.manager')->getStorage('user');
+    $as = function (int $uid, string $what, array $body = []) use ($users): array {
+      $this->setCurrentUser($users->load($uid));
+      $controller = ChatController::create($this->container);
+      $request = Request::create('/', 'POST', [], [], [], [], json_encode($body));
+      $response = in_array($what, ['archiveThread', 'lockThread', 'noteThreadDeleted'], TRUE) ? $controller->{$what}('thr_a', $request) : $controller->{$what}('thr_a', Request::create('/', 'GET', $body));
+      return [$response->getStatusCode(), json_decode((string) $response->getContent(), TRUE)];
+    };
+    $store = $this->store();
+
+    $this->assertSame(0, $as(self::OTHER, 'archiveThread')[1]['sessions']);
+    $this->assertFalse($store->isArchived('thr_a', self::OWNER));
+    $this->assertSame(1, $as(self::OWNER, 'archiveThread')[1]['sessions']);
+    $this->assertTrue($store->isArchived('thr_a', self::OWNER));
+    $as(self::OWNER, 'archiveThread', ['archived' => FALSE]);
+    $this->assertFalse($store->isArchived('thr_a', self::OWNER));
+
+    $this->assertSame(0, $as(self::OTHER, 'lockThread')[1]['sessions']);
+    $this->assertFalse($store->isLocked('thr_a', self::OWNER));
+    $as(self::OWNER, 'lockThread', ['page_node' => '12', 'page_url' => '/about']);
+    $this->assertTrue($store->isLocked('thr_a', self::OWNER));
+    $this->assertEquals(['url' => '/about', 'node' => '12'], $store->listThreads(self::OWNER)[0]['published']);
+    $as(self::OWNER, 'lockThread', ['locked' => FALSE]);
+    $this->assertFalse($store->isLocked('thr_a', self::OWNER));
+
+    $this->assertFalse($as(self::OTHER, 'clearThread')[1]['sealed']);
+    $this->assertFalse($store->isLocked('thr_a', self::OWNER));
+    $this->assertTrue($as(self::OWNER, 'clearThread')[1]['sealed']);
+    $this->assertTrue($store->isLocked('thr_a', self::OWNER));
+
+    $memory = $this->container->get('flowdrop_memory.manager');
+    $scope = (string) $store->sessionId('thr_a', self::OWNER);
+    $memory->set('session', $scope, 'conversation', ['said'], NULL, 'entity');
+    $this->assertFalse($as(self::OTHER, 'resetThread')[1]['memoryCleared']);
+    $this->assertSame(['said'], $memory->get('session', $scope, 'conversation', NULL, 'entity'));
+    $this->assertTrue($as(self::OWNER, 'resetThread')[1]['memoryCleared']);
+    $this->assertNull($memory->get('session', $scope, 'conversation', NULL, 'entity'));
+
+    // Deleted, and taken back: out of the list and in again.
+    $as(self::OWNER, 'lockThread', ['locked' => FALSE]);
+    $as(self::OWNER, 'archiveThread', ['archived' => FALSE]);
+    [$first, $second, $third] = array_map(static fn(int $n): string => "0000000$n-0000-4000-8000-000000000000", [1, 2, 3]);
+    $note = static fn(int $uid, string $number, bool $deleted): array => $as($uid, 'noteThreadDeleted', ['number' => $number, 'deleted' => $deleted]);
+    $listed = static fn(): array => array_column($store->listThreads(self::OWNER), 'remoteId');
+    $this->assertSame(400, $as(self::OWNER, 'noteThreadDeleted', ['deleted' => TRUE])[0]);
+    $this->assertSame(0, $note(self::OTHER, $first, TRUE)[1]['sessions']);
+    $this->assertSame(['thr_a'], $listed());
+    $this->assertSame(1, $note(self::OWNER, $first, TRUE)[1]['sessions']);
+    $this->assertSame([], $listed());
+    $this->assertSame(410, $note(self::OTHER, $first, FALSE)[0]);
+    $this->assertSame([], $listed());
+    $this->assertSame(200, $note(self::OWNER, $first, FALSE)[0]);
+    $this->assertSame(['thr_a'], $listed());
+    // The same deletion arrives once more, late: it was taken back.
+    $note(self::OWNER, $first, TRUE);
+    $this->assertSame(['thr_a'], $listed());
+    $this->assertSame(0, $as(self::OWNER, 'deleteThread', ['deletion' => $first])[1]['deleted']);
+    // Somebody goes on in it: kept, whatever still arrives of that deletion.
+    $note(self::OWNER, $second, TRUE);
+    // An older one taken back, late, does not touch this one.
+    $note(self::OWNER, $first, FALSE);
+    $this->assertSame([], $listed());
+    $door = $this->container->get('aincient_chat.turn_door');
+    $this->assertSame('accepted', $door->enter(new TurnRequest($third, self::OWNER, 'thr_a', 'Hello'))['state']);
+    $this->container->get('aincient_chat.turn_control')->release();
+    $this->assertSame(0, $as(self::OWNER, 'deleteThread', ['deletion' => $second])[1]['deleted']);
+    $this->assertSame([], $store->deletedBefore(time() + 10));
+
+    // The console never came back to it: cron deletes it after its hour, and only it.
+    $this->session('thr_gone', self::OWNER);
+    $store->noteDeleted('thr_gone', self::OWNER, $first, TRUE);
+    $door->finishDeleting();
+    $this->assertNotNull($store->sessionId('thr_gone', self::OWNER), 'Not before the hour is over.');
+    $session = $this->container->get('entity_type.manager')->getStorage('flowdrop_session')->load($store->sessionId('thr_gone', self::OWNER));
+    SessionThreadStore::write($session, ['ain_deleted' => ['number' => $first, 'at' => time() - 3700]] + $session->getMetadata());
+    $door->finishDeleting();
+    $this->assertNull($store->sessionId('thr_gone', self::OWNER));
+    $this->assertNotNull($store->sessionId('thr_a', self::OWNER));
+
+    $this->assertSame(0, $as(self::OTHER, 'deleteThread')[1]['deleted']);
+    $this->assertNotNull($store->sessionId('thr_a', self::OWNER));
+    $this->assertSame(1, $as(self::OWNER, 'deleteThread')[1]['deleted']);
+    $this->assertNull($store->sessionId('thr_a', self::OWNER));
   }
 
   /**

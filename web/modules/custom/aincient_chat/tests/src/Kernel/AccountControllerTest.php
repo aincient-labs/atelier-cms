@@ -308,6 +308,11 @@ final class AccountControllerTest extends KernelTestBase {
     $this->assertNotNull($file, 'The uploaded avatar was saved as a managed file.');
     $this->assertSame('jpg', pathinfo($file->getFileUri(), PATHINFO_EXTENSION), 'A .jpeg source is re-encoded to the canonical .jpg extension.');
 
+    $gone = json_decode((string) $this->controller()->deleteAvatar()->getContent(), TRUE);
+    $this->assertTrue($gone['ok']);
+    $this->assertNull($gone['avatarUrl']);
+    $this->assertTrue($this->reloadUser((int) $account->id())->get('user_picture')->isEmpty(), 'The photo is taken off.');
+
     unlink($path);
   }
 

@@ -69,6 +69,21 @@ aincient_studio_media.media_replace_from:
       media:
         type: 'entity:media'
 
+# Where an image is still used, asked before offering to delete it.
+aincient_studio_media.media_usage:
+  path: '/atelier/media/{media}/usage'
+  defaults:
+    _controller: '\Drupal\aincient_studio_media\Controller\MediaEditController::usage'
+  methods: [GET]
+  requirements:
+    _permission: 'use aincient studio media'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie']
+    parameters:
+      media:
+        type: 'entity:media'
+
 # Delete an image-media item (the human's explicit discard of an unwanted asset).
 aincient_studio_media.media_delete:
   path: '/atelier/media/{media}/delete'

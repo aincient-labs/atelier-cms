@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { canonicalTarget, checkCanonicalTarget } from "./canonical-check";
 
 const O = "https://example.test";
@@ -30,20 +31,23 @@ describe("canonicalTarget", () => {
 });
 
 describe("checkCanonicalTarget", () => {
-  const respond = (status: number) => (async () => new Response(null, { status })) as unknown as typeof fetch;
+  const respond = (answer: () => Promise<Response>) => vi.stubGlobal("fetch", vi.fn(answer));
+  afterEach(() => vi.unstubAllGlobals());
 
   it("reports a 404 as missing", async () => {
-    expect(await checkCanonicalTarget("/nope", undefined, respond(404))).toBe("missing");
+    respond(async () => new Response(null, { status: 404 }));
+    expect(await checkCanonicalTarget("/nope")).toBe("missing");
   });
 
   it("reports a found page as elsewhere", async () => {
-    expect(await checkCanonicalTarget("/about", undefined, respond(200))).toBe("elsewhere");
+    respond(async () => new Response(null, { status: 200 }));
+    expect(await checkCanonicalTarget("/about")).toBe("elsewhere");
   });
 
   it("never claims missing when the request fails", async () => {
-    const fail = (async () => {
+    respond(async () => {
       throw new TypeError("offline");
-    }) as unknown as typeof fetch;
-    expect(await checkCanonicalTarget("/about", undefined, fail)).toBe("elsewhere");
+    });
+    expect(await checkCanonicalTarget("/about")).toBe("elsewhere");
   });
 });

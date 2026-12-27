@@ -4,38 +4,67 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_pages;
 
+use Aincient\PageModel\FontCatalogue;
 use Aincient\PageModel\FontPairings;
+use Aincient\PageModel\FontRecord;
+use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Extension\ModuleExtensionList;
 use Drupal\Core\File\FileExists;
 use Drupal\Core\File\FileSystemInterface;
 use Drupal\Core\File\FileUrlGeneratorInterface;
+use Drupal\Core\State\StateInterface;
 use GuzzleHttp\ClientInterface;
+use GuzzleHttp\Exception\BadResponseException;
+use GuzzleHttp\Pool;
+use GuzzleHttp\Psr7\Request;
+use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
 
 /**
- * Self-hosts a site's chosen brand web fonts so the PUBLIC pages never hot-link
- * Google — the operator's privacy-first delivery option (the alternative is the
- * consent-gated Google delivery; see {@see BrandRepository::fontDelivery}).
+ * Puts the brand's fonts on this site, so visitors never load them from Google.
  *
- * Mirrors the self-hosted emoji font (DECISIONS 0058), but for the user-chosen,
- * RUNTIME-variable brand families: on brand save we fetch Google's already-
- * optimised, unicode-range-subset woff2 chunks for the configured families,
- * vendor them under public://aincient/fonts/<key>/, and rewrite the CSS to local
- * URLs. Visitors then load the brand font from OUR origin — no third-party
- * request, so no consent banner is needed for fonts.
- *
- * Content-addressed by the family set (the <key> is a hash of the sorted family
- * names), so re-saving the same fonts is a no-op and a font change vendors a
- * fresh set without clobbering the old one. Best-effort: any fetch failure
- * returns NULL and the caller falls back to the system font stack — we NEVER
- * silently fall back to hot-linking Google (that would defeat the point).
+ * A font is either bundled (it ships in aincient_pages/fonts) or downloaded
+ * from Google Fonts to the server, once, when it is picked (DECISIONS 0663).
+ * Each family is its own download, under public://aincient/fonts/<slug>/, with
+ * its licence in public://aincient/fonts/licenses/<slug>.txt: one that fails
+ * takes no other with it. A failure is recorded with its reason until a later
+ * try succeeds; the site never falls back to linking Google.
  */
 final class BrandFontVendor {
 
   /**
-   * The public:// subdirectory holding every vendored family set.
+   * The public:// subdirectory holding every downloaded family.
    */
   private const BASE = 'public://aincient/fonts';
+
+  /**
+   * State key: family => ['reason' => string, 'time' => int] of the last failure.
+   */
+  public const FAILURES = 'aincient_pages.font_failures';
+
+  /**
+   * Why a download failed.
+   */
+  public const OFFLINE = 'offline';
+  public const INTERRUPTED = 'interrupted';
+  public const UNKNOWN = 'unknown';
+  public const TOO_LARGE = 'too_large';
+  public const INVALID = 'invalid';
+  public const NOT_SAVED = 'not_saved';
+
+  /**
+   * Limits for one family. The largest real ones (Japanese, Korean) come in
+   * about 120 parts and under 10 MB as variable fonts.
+   */
+  private const MAX_FILES = 260;
+  private const MAX_BYTES = 30 * 1024 * 1024;
+  private const MAX_SECONDS = 120;
+
+  /**
+   * How long cron leaves a font alone that trying again will hardly bring:
+   * Google does not have it, or it is too large.
+   */
+  private const LONG_WAIT = 86400;
 
   /**
    * A real desktop UA so css2 serves woff2 subsets (not the legacy TTF).
@@ -49,211 +78,387 @@ final class BrandFontVendor {
     private readonly FileUrlGeneratorInterface $fileUrlGenerator,
     private readonly LoggerInterface $logger,
     private readonly ModuleExtensionList $modules,
+    private readonly StateInterface $state,
+    private readonly TimeInterface $time,
+    private readonly FontCatalogue $catalogue,
   ) {}
 
   /**
-   * Splits brand families into bundled stylesheets and the rest (DECISIONS 0513).
+   * The local stylesheet of a family, or NULL when this site does not have it.
    *
-   * A family a curated pairing uses ships in aincient_pages/fonts/pairings/ and
-   * loads from this site's own origin, so it needs no consent and no outbound
-   * request. The always-on default pair (Fraunces + Schibsted Grotesk) needs no
-   * link at all: the brand-fonts library already carries it. Everything else
-   * goes back to the caller's delivery mode (Google, consent-gated, or self-host).
-   *
-   * @param list<string> $families
-   *   The brand's configured families.
-   *
-   * @return array{hrefs: list<string>, rest: list<string>}
-   *   Stylesheet URLs for the bundled families, and the families left over.
+   * '' for the default pair (Fraunces + Schibsted Grotesk): the always-on
+   * brand-fonts stylesheet already carries it. A pure read, safe on render.
    */
-  public function bundled(array $families): array {
-    $bundled = FontPairings::bundledFamilies();
-    $dir = $this->modules->getPath('aincient_pages') . '/fonts/pairings';
-    $hrefs = [];
-    $rest = [];
-    foreach ($families as $family) {
-      $family = trim($family);
-      if (in_array($family, FontPairings::DEFAULT_FAMILIES, TRUE)) {
-        continue;
-      }
-      $css = $dir . '/' . FontPairings::slug($family) . '.css';
-      if (in_array($family, $bundled, TRUE) && is_file($css)) {
-        $hrefs[] = $this->fileUrlGenerator->generateString($css);
-        continue;
-      }
-      $rest[] = $family;
+  public function href(string $family): ?string {
+    $family = $this->canonical($family);
+    if (!BrandRepository::isFontName($family)) {
+      return NULL;
     }
-    return ['hrefs' => array_values(array_unique($hrefs)), 'rest' => $rest];
+    if (in_array($family, FontPairings::DEFAULT_FAMILIES, TRUE)) {
+      return '';
+    }
+    $slug = FontPairings::slug($family);
+    if (in_array($family, FontPairings::bundledFamilies(), TRUE)) {
+      $css = $this->modules->getPath('aincient_pages') . "/fonts/pairings/$slug.css";
+      if (is_file($css)) {
+        return $this->fileUrlGenerator->generateString($css);
+      }
+    }
+    $uri = self::BASE . "/$slug/$slug.css";
+    return $slug !== '' && is_file($uri) ? $this->fileUrlGenerator->generateString($uri) : NULL;
   }
 
   /**
-   * Every curated pairing family mapped to its bundled, same-origin stylesheet.
+   * The stylesheets to link for a list of families, without the ones missing.
    *
-   * The console's CSP allows fonts and stylesheets from 'self' only, so the
-   * Brand studio's pairing gallery and preview load these instead of Google
-   * Fonts (which the CSP blocked, leaving every option in one fallback face).
-   * A family whose file is missing is left out; the caller falls back.
+   * @param list<string> $families
+   *   Family names.
    *
    * @return array<string, string>
-   *   Family name => stylesheet URL.
+   *   Family => stylesheet URL. The default pair needs none, so is not listed.
    */
-  public function bundledHrefs(): array {
-    $map = [];
-    $families = FontPairings::bundledFamilies();
-    $hrefs = $this->bundled($families)['hrefs'];
+  public function hrefs(array $families): array {
+    $hrefs = [];
     foreach ($families as $family) {
-      $slug = FontPairings::slug($family);
-      foreach ($hrefs as $href) {
-        if (str_ends_with(parse_url($href, PHP_URL_PATH) ?: $href, '/' . $slug . '.css')) {
-          $map[$family] = $href;
+      $href = $this->href($family);
+      if ($href !== NULL && $href !== '') {
+        $hrefs[$this->canonical($family)] = $href;
+      }
+    }
+    return $hrefs;
+  }
+
+  /**
+   * Whether the site can show the font: bundled or downloaded.
+   */
+  public function has(string $family): bool {
+    return $this->href($family) !== NULL;
+  }
+
+  /**
+   * Where a font stands, for people: bundled, downloaded, failed or missing.
+   *
+   * @return array{name: string, state: string, reason: string}
+   */
+  public function status(string $family): array {
+    $family = $this->canonical($family);
+    $state = match (TRUE) {
+      in_array($family, [...FontPairings::DEFAULT_FAMILIES, ...FontPairings::bundledFamilies()], TRUE) && $this->has($family) => 'bundled',
+      $this->has($family) => 'downloaded',
+      isset($this->failures()[$family]) => 'failed',
+      default => 'missing',
+    };
+    return [
+      'name' => $family,
+      'state' => $state,
+      'reason' => $state === 'failed' ? $this->reasonText($family, $this->failures()[$family]['reason']) : '',
+    ];
+  }
+
+  /**
+   * Downloads every family the site does not have; each one on its own.
+   *
+   * Makes outbound requests: call it on a save, a retry or cron, never on
+   * render.
+   *
+   * @param list<string> $families
+   *   Family names.
+   * @param int $wait
+   *   Skip a family whose last try failed less than this many seconds ago.
+   * @param list<string> $now
+   *   Families to try whatever happened before: the ones just picked.
+   *
+   * @return array{downloaded: list<string>, failed: list<string>}
+   *   What arrived and what did not.
+   */
+  public function ensure(array $families, int $wait = 0, array $now = []): array {
+    $result = ['downloaded' => [], 'failed' => []];
+    $offline = FALSE;
+    $now = array_map($this->canonical(...), $now);
+    foreach (array_unique(array_map($this->canonical(...), $families)) as $family) {
+      if ($this->has($family)) {
+        $this->remember($family, NULL);
+        continue;
+      }
+      $failure = $this->failures()[$family] ?? NULL;
+      if ($wait > 0 && $failure && !in_array($family, $now, TRUE)) {
+        $pause = in_array($failure['reason'], [self::UNKNOWN, self::TOO_LARGE], TRUE) ? max($wait, self::LONG_WAIT) : $wait;
+        if ($failure['time'] > $this->time->getCurrentTime() - $pause) {
+          continue;
+        }
+      }
+      // Google did not answer for the family before: don't wait for it again.
+      $reason = $offline ? self::OFFLINE : $this->download($family);
+      $offline = $offline || $reason === self::OFFLINE;
+      $this->remember($family, $reason);
+      $result[$reason === NULL ? 'downloaded' : 'failed'][] = $family;
+      if ($reason !== NULL) {
+        $this->logger->warning('Brand font: @why', ['@why' => $this->reasonText($family, $reason)]);
+      }
+    }
+    return $result;
+  }
+
+  /**
+   * Splits the sets downloaded before 0663 (one directory per set of families,
+   * named by a hash) into one directory per family.
+   *
+   * Keeps a self-hosting site's fonts through the upgrade without a request.
+   */
+  public function adoptOldSets(): void {
+    foreach (is_dir(self::BASE) ? scandir(self::BASE) : [] as $name) {
+      $dir = self::BASE . "/$name";
+      $css = "$dir/fonts.css";
+      if (!preg_match('/^[0-9a-f]{16}$/', $name) || !is_file($css)) {
+        continue;
+      }
+      $families = [];
+      foreach ($this->parse((string) file_get_contents($css)) as $face) {
+        $families[$face['family']][] = $face;
+      }
+      foreach ($families as $family => $faces) {
+        $family = $this->canonical((string) $family);
+        if (!BrandRepository::isFontName($family) || $this->has($family)) {
+          continue;
+        }
+        $bodies = array_map(static fn (array $face): string => (string) @file_get_contents($dir . '/' . basename($face['url'])), $faces);
+        if (!in_array('', $bodies, TRUE)) {
+          $this->save($family, $faces, $bodies);
         }
       }
     }
-    ksort($map);
-    return $map;
   }
 
   /**
-   * The public URL of the already-vendored stylesheet for $families, or NULL if
-   * it hasn't been vendored yet. A pure read — never fetches (safe on the hot
-   * render path; vendoring happens on save via {@see ensure}).
+   * Why a font is not there, in a sentence a site owner can act on.
    */
-  public function vendoredHref(array $families): ?string {
-    $families = $this->normalise($families);
-    if (!$families) {
-      return NULL;
-    }
-    $uri = self::BASE . '/' . $this->key($families) . '/fonts.css';
-    return is_file($this->fileSystem->realpath($uri) ?: '') ? $this->fileUrlGenerator->generateString($uri) : NULL;
+  public function reasonText(string $family, string $reason): string {
+    return match ($reason) {
+      self::UNKNOWN => sprintf('Google Fonts has no font called “%s”.', $family),
+      self::TOO_LARGE => sprintf('“%s” is too large to download.', $family),
+      self::INVALID => sprintf('Google Fonts sent something other than a font for “%s”.', $family),
+      self::NOT_SAVED => sprintf('“%s” could not be saved on this server.', $family),
+      self::INTERRUPTED => sprintf('“%s” could not be downloaded: Google Fonts refused it or broke off.', $family),
+      default => sprintf('“%s” could not be downloaded: this server could not reach Google Fonts.', $family),
+    };
   }
 
   /**
-   * Ensure $families are vendored locally; returns the stylesheet URL or NULL.
-   *
-   * Idempotent: if the set is already vendored it returns immediately; otherwise
-   * it fetches + writes it. Call on brand save (NOT on render). Outbound HTTP, so
-   * never invoke it from a cacheable render path.
+   * Fetches one family. Returns NULL when it is there, else the reason.
    */
-  public function ensure(array $families): ?string {
-    $families = $this->normalise($families);
-    if (!$families) {
-      return NULL;
+  private function download(string $family): ?string {
+    if (!BrandRepository::isFontName($family)) {
+      return self::UNKNOWN;
     }
-    $existing = $this->vendoredHref($families);
-    if ($existing !== NULL) {
-      return $existing;
+    $record = $this->catalogue->find($family);
+    // A family that is not in the catalogue (added or renamed by Google since)
+    // has no known weights, so ask from the widest form to the narrowest.
+    $axes = $record ? [$record->axis()] : [':wght@400..800', ':wght@400;700', ''];
+    $css = NULL;
+    foreach ($axes as $axis) {
+      try {
+        $css = (string) $this->http->request('GET', 'https://fonts.googleapis.com/css2?family=' . str_replace(' ', '+', $family) . $axis . '&display=swap', $this->options())->getBody();
+        break;
+      }
+      catch (BadResponseException $e) {
+        // 400 and 404: Google answered, and has no such font or weights.
+        if (!in_array($e->getResponse()->getStatusCode(), [400, 404], TRUE)) {
+          return self::INTERRUPTED;
+        }
+      }
+      catch (\Throwable) {
+        // No answer at all: no connection, a time-out, a refused certificate.
+        return self::OFFLINE;
+      }
     }
-    return $this->build($families);
-  }
-
-  /**
-   * Fetch Google's subset woff2 for $families, vendor them, write fonts.css.
-   */
-  private function build(array $families): ?string {
-    $key = $this->key($families);
-    $dir = self::BASE . '/' . $key;
-    if (!$this->fileSystem->prepareDirectory($dir, FileSystemInterface::CREATE_DIRECTORY | FileSystemInterface::MODIFY_PERMISSIONS)) {
-      $this->logger->warning('Could not prepare brand-font directory @dir', ['@dir' => $dir]);
-      return NULL;
-    }
-
-    $css = $this->fetch($this->cssUrl($families));
     if ($css === NULL) {
-      return NULL;
+      return self::UNKNOWN;
     }
 
+    $faces = $this->parse($css);
+    if (count($faces) > self::MAX_FILES) {
+      // A static font for a large script: regular and bold are enough.
+      $faces = array_values(array_filter($faces, static fn (array $face): bool => in_array($face['weight'], ['400', '700'], TRUE)));
+    }
+    if (count($faces) > self::MAX_FILES) {
+      return self::TOO_LARGE;
+    }
+    foreach ($faces as $face) {
+      if (!str_starts_with($face['url'], 'https://fonts.gstatic.com/')) {
+        return self::INVALID;
+      }
+    }
+    if (!$faces) {
+      return self::INVALID;
+    }
+
+    $bodies = [];
+    $bytes = 0;
+    $reason = NULL;
+    $deadline = microtime(TRUE) + self::MAX_SECONDS;
+    // One file that fails settles it, so nothing more is asked for after that.
+    $requests = static function () use ($faces, $deadline, &$reason): \Generator {
+      foreach ($faces as $i => $face) {
+        if ($reason === NULL && microtime(TRUE) > $deadline) {
+          $reason = self::INTERRUPTED;
+        }
+        if ($reason !== NULL) {
+          return;
+        }
+        yield $i => new Request('GET', $face['url']);
+      }
+    };
+    $pool = new Pool($this->http, $requests(), [
+      'concurrency' => 8,
+      'options' => $this->options(),
+      'fulfilled' => function (ResponseInterface $response, int $i) use (&$bodies, &$bytes, &$reason): void {
+        if ($reason !== NULL) {
+          return;
+        }
+        $body = (string) $response->getBody();
+        $bytes += strlen($body);
+        if ($bytes > self::MAX_BYTES) {
+          $reason = self::TOO_LARGE;
+          $bodies = [];
+        }
+        elseif (!str_starts_with($body, 'wOF2')) {
+          $reason = self::INVALID;
+        }
+        else {
+          $bodies[$i] = $body;
+        }
+      },
+      'rejected' => function () use (&$reason): void {
+        $reason ??= self::INTERRUPTED;
+      },
+    ]);
+    $pool->promise()->wait();
+    if ($reason !== NULL) {
+      return $reason;
+    }
+    ksort($bodies);
+    return $this->save($family, $faces, $bodies) ? NULL : self::NOT_SAVED;
+  }
+
+  /**
+   * The @font-face blocks of a stylesheet.
+   *
+   * @return list<array{family: string, style: string, weight: string, range: string, url: string}>
+   */
+  private function parse(string $css): array {
     preg_match_all('/@font-face\s*\{([^}]*)\}/s', $css, $blocks);
-    $out = "/* GENERATED self-hosted brand fonts — served from our origin, never\n"
-      . "   Google, so the public site leaks no visitor IP. Vendored on brand save\n"
-      . "   by Drupal\\aincient_pages\\BrandFontVendor. Families: "
-      . implode(', ', $families) . ". */\n\n";
-    $count = 0;
+    $faces = [];
     foreach ($blocks[1] as $block) {
-      if (!preg_match('/url\(([^)]+)\)/', $block, $u)) {
+      $get = static fn (string $property, string $default = ''): string => preg_match('/' . $property . ':\s*([^;]+);/', $block, $m) ? trim($m[1]) : $default;
+      if (!preg_match('/url\(([^)]+)\)/', $block, $url)) {
         continue;
       }
-      $woff2 = $this->fetch(trim($u[1], "'\" "), "$dir/font.$count.woff2");
-      if ($woff2 === NULL) {
-        return NULL;
-      }
-      // Preserve the per-block family/style/weight/range verbatim — a multi-
-      // family request returns one block per (family × axis × subset).
-      $family = preg_match('/font-family:\s*([^;]+);/', $block, $f) ? trim($f[1]) : '';
-      $style = preg_match('/font-style:\s*([^;]+);/', $block, $s) ? trim($s[1]) : 'normal';
-      $weight = preg_match('/font-weight:\s*([^;]+);/', $block, $w) ? trim($w[1]) : '400';
-      $range = preg_match('/unicode-range:\s*([^;]+);/', $block, $r) ? trim($r[1]) : '';
-      $out .= "@font-face {\n"
-        . ($family !== '' ? "  font-family: $family;\n" : '')
-        . "  font-style: $style;\n"
-        . "  font-weight: $weight;\n"
-        . "  font-display: swap;\n"
-        . "  src: url(font.$count.woff2) format('woff2');\n"
-        . ($range !== '' ? "  unicode-range: $range;\n" : '')
-        . "}\n";
-      $count++;
+      $faces[] = [
+        'family' => trim($get('font-family'), "'\" "),
+        'style' => $get('font-style', 'normal'),
+        'weight' => $get('font-weight', '400'),
+        'range' => $get('unicode-range'),
+        'url' => trim($url[1], "'\" "),
+      ];
     }
-
-    if ($count === 0) {
-      $this->logger->warning('No @font-face blocks parsed for brand fonts (@f)', ['@f' => implode(', ', $families)]);
-      return NULL;
-    }
-
-    $uri = "$dir/fonts.css";
-    if ($this->fileSystem->saveData($out, $uri, FileExists::Replace) === FALSE) {
-      return NULL;
-    }
-    $this->logger->info('Vendored @n brand-font chunk(s) for @f', ['@n' => $count, '@f' => implode(', ', $families)]);
-    return $this->fileUrlGenerator->generateString($uri);
+    return $faces;
   }
 
   /**
-   * GET a URL with the desktop UA; write to $out if given. NULL on any failure.
+   * Writes a family: its licence, its files, and last the stylesheet.
+   *
+   * The stylesheet is what makes a font count as there, so a write that stops
+   * half way leaves a font that is still missing, never a broken one.
+   *
+   * @param string $family
+   *   The family name.
+   * @param list<array{family: string, style: string, weight: string, range: string, url: string}> $faces
+   *   Its font faces.
+   * @param array<int, string> $bodies
+   *   The woff2 data, one per face.
    */
-  private function fetch(string $url, ?string $out = NULL): ?string {
+  private function save(string $family, array $faces, array $bodies): bool {
+    $slug = FontPairings::slug($family);
+    $dir = self::BASE . "/$slug";
+    $licences = self::BASE . '/licenses';
+    $record = $this->catalogue->find($family);
+    $css = "/* GENERATED: $family, served from this site and never from Google (DECISIONS 0663).\n   Licence: ../licenses/$slug.txt */\n\n";
     try {
-      $options = ['headers' => ['User-Agent' => self::UA], 'timeout' => 15];
-      if ($out !== NULL) {
-        $options['sink'] = $this->fileSystem->realpath($out) ?: $out;
-        $this->http->request('GET', $url, $options);
-        return '';
+      foreach ([$dir, $licences] as $directory) {
+        if (!$this->fileSystem->prepareDirectory($directory, FileSystemInterface::CREATE_DIRECTORY | FileSystemInterface::MODIFY_PERMISSIONS)) {
+          return FALSE;
+        }
       }
-      return (string) $this->http->request('GET', $url, $options)->getBody();
+      $this->fileSystem->saveData($this->licence($family, $record), "$licences/$slug.txt", FileExists::Replace);
+      foreach ($faces as $i => $face) {
+        $this->fileSystem->saveData($bodies[$i], "$dir/$slug.$i.woff2", FileExists::Replace);
+        $css .= "@font-face {\n"
+          . "  font-family: '$family';\n"
+          . "  font-style: {$face['style']};\n"
+          . "  font-weight: {$face['weight']};\n"
+          . "  font-display: swap;\n"
+          . "  src: url($slug.$i.woff2) format('woff2');\n"
+          . ($face['range'] !== '' ? "  unicode-range: {$face['range']};\n" : '')
+          . "}\n";
+      }
+      $this->fileSystem->saveData($css, "$dir/$slug.css", FileExists::Replace);
     }
     catch (\Throwable $e) {
-      $this->logger->warning('Brand-font fetch failed (@url): @msg', ['@url' => $url, '@msg' => $e->getMessage()]);
-      return NULL;
+      $this->logger->error('Brand font @f: @msg', ['@f' => $family, '@msg' => $e->getMessage()]);
+      return FALSE;
     }
+    return TRUE;
   }
 
   /**
-   * The Google css2 URL for $families — IDENTICAL weights to
-   * {@see BrandRepository::fontLinkHref} so self-host and Google delivery fetch
-   * the same glyph set.
+   * The licence file for a family.
    */
-  private function cssUrl(array $families): string {
-    $parts = [];
-    foreach ($families as $name) {
-      $parts[] = 'family=' . str_replace(' ', '+', $name) . ':wght@400;500;600;700;800';
+  private function licence(string $family, ?FontRecord $record): string {
+    return $record
+      ? $this->catalogue->licenceText($record)
+      : "$family, from Google Fonts: https://fonts.google.com/specimen/" . str_replace(' ', '+', $family) . "/license\nThe copyright and licence are also named inside the font files.\n";
+  }
+
+  /**
+   * Records or clears a family's failure.
+   */
+  private function remember(string $family, ?string $reason): void {
+    $failures = $this->failures();
+    if ($reason !== NULL) {
+      $failures[$family] = ['reason' => $reason, 'time' => $this->time->getCurrentTime()];
     }
-    return 'https://fonts.googleapis.com/css2?' . implode('&', $parts) . '&display=swap';
+    elseif (isset($failures[$family])) {
+      unset($failures[$family]);
+    }
+    else {
+      return;
+    }
+    $this->state->set(self::FAILURES, $failures);
   }
 
   /**
-   * A stable directory key for a family set (order-independent).
-   */
-  private function key(array $families): string {
-    $sorted = $families;
-    sort($sorted);
-    return substr(hash('sha256', implode('|', $sorted)), 0, 16);
-  }
-
-  /**
-   * Trim + validate family names (the same gate the config writer applies).
+   * The recorded failures.
    *
-   * @return string[]
+   * @return array<string, array{reason: string, time: int}>
    */
-  private function normalise(array $families): array {
-    return array_values(array_filter(array_map('trim', $families), [BrandRepository::class, 'isFontName']));
+  private function failures(): array {
+    return (array) $this->state->get(self::FAILURES, []);
+  }
+
+  /**
+   * The family name as Google spells it, when the catalogue knows it.
+   */
+  private function canonical(string $family): string {
+    return $this->catalogue->find($family)?->name ?? trim($family);
+  }
+
+  /**
+   * Request options for every call to Google.
+   *
+   * @return array<string, mixed>
+   */
+  private function options(): array {
+    return ['headers' => ['User-Agent' => self::UA], 'timeout' => 20, 'connect_timeout' => 5];
   }
 
 }

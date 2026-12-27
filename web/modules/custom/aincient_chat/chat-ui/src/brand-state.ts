@@ -102,6 +102,28 @@ export function clearBrandDraftHistory(): void {
   }
 }
 
+/**
+ * What a turn that is still running has worked out so far. The preview paints it
+ * over the draft; it is no edit, and is gone when the turn's result is in.
+ */
+let glimpse: BrandDraft | null = null;
+
+export function addBrandGlimpse(next: BrandDraft): void {
+  glimpse = { tokens: { ...glimpse?.tokens, ...next.tokens }, fonts: next.fonts ? [...new Set([...(glimpse?.fonts ?? []), ...next.fonts])] : (glimpse?.fonts ?? null) };
+  emit();
+}
+
+export function clearBrandGlimpse(): void {
+  if (glimpse === null) return;
+  glimpse = null;
+  emit();
+}
+
+/** What the preview paints: the draft, and what a running turn puts on it. */
+export function getBrandPaint(): BrandDraft {
+  return { tokens: { ...current, ...glimpse?.tokens }, fonts: glimpse?.fonts ? [...new Set([...(pendingFonts ?? []), ...glimpse.fonts])] : pendingFonts };
+}
+
 /** The fonts staged for the next Publish, if any. */
 export function getPendingFonts(): string[] | null {
   return pendingFonts;

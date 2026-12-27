@@ -7,6 +7,8 @@
 #   - Existing database   → snapshot → run pending updates → rebuild → health
 #                           check → roll back to the snapshot if anything fails.
 #   - Populated database that cannot bootstrap → REFUSE. Never install.
+#   - Empty database beside backups of a site → REFUSE. Never install.
+#   - An update that was cut off → put its backup back first, then upgrade.
 #
 # That third state is not a nicety. Until 2026-08-06 the branch was binary and
 # asked `drush status` — "can Drupal boot right now?" — so a populated database
@@ -55,28 +57,63 @@ FINGERPRINT_STATE_KEY="aincient.appliance_converged"
 # sidecar can tell a healthy upgrade from one that rolled back (the server is
 # started either way, so container-start alone can't signal failure).
 SHARED_DIR="${AINCIENT_SHARED_DIR:-/shared}"
+# What an update leaves for the next start when it is cut off (begin_update).
+NOTE_FILE="${PRIVATE_DIR}/converge.note"
+TOKEN_STATE_KEY="aincient.appliance_updating"
+NOTE_KEYS="'${TOKEN_STATE_KEY}', '${VERSION_STATE_KEY}', '${FINGERPRINT_STATE_KEY}'"
+LOCK_FILE="${PRIVATE_DIR}/converge.lock"
 
 log() { printf '[converge] %s\n' "$*"; }
 die() { printf '[converge] FATAL: %s\n' "$*" >&2; exit 1; }
 
-# Printed whenever the site ends up unhealthy, so the operator gets an honest
-# signal + a recovery path instead of a container that reports "healthy" while
-# serving a 404. The web server is still started (see entrypoint.sh) so the
-# broken state can be inspected, but the health check has already failed, so the
-# container is marked unhealthy rather than silently OK.
-recovery_hint() {
+# Printed when a first install ends up unhealthy: nothing of a site exists yet.
+# The web server is still started (entrypoint.sh) so the state can be inspected;
+# the health check has failed, so the container is marked unhealthy.
+install_hint() {
   log "----------------------------------------------------------------"
-  log "  The site did not converge to a healthy state."
-  log "  If this was a first install that was interrupted, the database"
-  log "  may be half-populated. To reinstall from a clean slate, remove"
-  log "  the data volumes and start again (THIS DELETES SITE DATA):"
-  log "      docker compose down -v && docker compose up -d"
-  log "  If you have data you need, take a backup of the db volume first."
+  log "  This first install did not finish. The reason is in the log above."
+  log "  A new install needs an empty database volume; nothing was in this"
+  log "  one before."
   log "----------------------------------------------------------------"
 }
 
+# The backups a person can go back to, newest first, by their full path. The two
+# kept under names of their own (keep_as) only where the plain one is gone.
+# Sorted by their time, not their name; those of a site before this one go last.
+list_backups() {
+  local f name stamp group all=''
+  for f in "$SNAPSHOT_DIR"/pre-converge-*.sql.gz "$SNAPSHOT_DIR"/unfinished-*.sql.gz "$SNAPSHOT_DIR"/first-try-*.sql.gz "$SNAPSHOT_DIR"/site-before-*.sql.gz; do
+    [ -e "$f" ] || continue
+    name="${f##*/}"; stamp="$(sed -E 's/^(pre-converge|unfinished|first-try|site-before)-//' <<<"$name")"; group=2
+    case "$name" in
+      pre-converge-*) ;;
+      site-before-*) group=1 ;;
+      *) [ ! -e "${SNAPSHOT_DIR}/pre-converge-${stamp}" ] || continue ;;
+    esac
+    [ "$group" = 2 ] || [ ! -e "${SNAPSHOT_DIR}/pre-converge-${stamp}" ] || continue
+    all+="${group} ${stamp} ${f}"$'\n'
+  done
+  if [ -z "$all" ]; then log "      (none in ${SNAPSHOT_DIR})"; return 0; fi
+  while read -r group stamp f; do
+    if [ "$group" = 1 ]; then log "      ${f}  (another site, from before this one)"; else log "      ${f}"; fi
+  done < <(printf '%s' "$all" | sort -r)
+}
+# The way that always works, with every backup of every release.
+restore_by_hand() {
+  log "  By hand, inside the app container, with the newest good backup:"
+  list_backups
+  # Tested first: a mistyped name must not end in an empty database. With the
+  # extension that database still counts as a site's (had_site), should the second
+  # line never be run.
+  log "      gzip -t <backup> && echo 'DROP SCHEMA public CASCADE; CREATE SCHEMA public; CREATE EXTENSION vector;' | ${DRUSH} sql:cli"
+  log "      zcat <backup> | ${DRUSH} sql:cli"
+  log "  Then restart the container."
+}
+
+have_backups() { compgen -G "$SNAPSHOT_DIR/*.sql.gz" >/dev/null; }
+
 # Record the convergence outcome (ok|rolledback|install-failed|too-old|
-# missing-code|unbootable) on the shared volume, if one is mounted. No-op
+# missing-code|unbootable|no-database|no-snapshot|backups-exist|restoring) on the shared volume, if one is mounted. No-op
 # otherwise (e.g. the slim curl topology). Anything that is not `ok` makes the
 # updater sidecar re-pin the previous image, which is the correct response to
 # every refusal here.
@@ -89,6 +126,8 @@ LOCAL_RESULT="${AINCIENT_LOCAL_RESULT:-/run/atelier/converge.result}"
 # sees a created-but-empty file. `restoring` is a passing state: readers wait
 # for what follows it, unless converge is over (entrypoint.sh, updater.sh).
 write_result() {
+  # Run inside a container that shows the maintenance page (Manager's restore).
+  [ "$1" != "ok" ] || rm -f "${AINCIENT_MAINTENANCE_FLAG:-/run/atelier/maintenance}" 2>/dev/null || true
   mkdir -p "$(dirname "$LOCAL_RESULT")" 2>/dev/null || true
   write_atomically "$LOCAL_RESULT" "$1"
   [ -d "$SHARED_DIR" ] || return 0
@@ -105,6 +144,8 @@ write_atomically() {
 # cannot tell, so they never note it.
 note_same_version() {
   local site stamp="${ATELIER_VERSION:-}"
+  # Of an earlier converge in this container: another backup may be in place now.
+  rm -f "$(dirname "$LOCAL_RESULT")/same-version" 2>/dev/null || true
   case "$stamp" in ''|dev) return 0 ;; esac
   site="$(recorded_version)"
   [ "$site" = "$stamp" ] || return 0
@@ -138,45 +179,68 @@ site_installed() {
 # state in which nothing that boots Drupal can answer anything.
 
 # Echo the number of tables in the site's schema, or fail when the question can't
-# be answered. `information_schema.tables` is SQL-standard, so this is the same
-# query on PostgreSQL and MySQL/MariaDB; the excluded schemas are the server's own
-# catalogs, which MySQL would otherwise count as the site's.
+# be answered. The excluded schemas are the server's own catalogs.
 table_count() {
   local out
   out="$($DRUSH sql:query \
-    "SELECT COUNT(*) FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'information_schema', 'mysql', 'sys', 'performance_schema');" \
+    "SELECT COUNT(*) FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'information_schema');" \
     2>/dev/null)" || return 1
   out="$(printf '%s' "$out" | grep -oE '[0-9]+' | head -1)"
   [ -n "$out" ] || return 1
   printf '%s' "$out"
 }
 
-# Echo `empty` or `populated`. Never anything else: an install decision cannot be
-# deferred, so the fallbacks are chosen to fail towards "populated" (refuse), the
-# direction that cannot destroy data.
+# Echo `empty`, `populated`, or `unknown` when the database gives no answer: only
+# a database that says so itself is empty.
 #
-# If information_schema is unavailable (an exotic driver — SQLite has none), ask
-# instead for a row from `key_value`, a table every installed Drupal site has and
-# no empty database does. That is strictly more information than the old boolean
-# had, and it answers the incident case correctly: that database still had its
-# key_value table even though the site could not boot.
+# If the count fails, ask instead whether `key_value` is there, a table every
+# installed Drupal site has and no empty database does. The incident database
+# still had it even though the site could not boot.
 database_state() {
   local n
   if n="$(table_count)"; then
     if [ "$n" -eq 0 ]; then printf 'empty'; else printf 'populated'; fi
     return 0
   fi
-  if $DRUSH sql:query 'SELECT 1 FROM key_value LIMIT 1;' >/dev/null 2>&1; then
-    printf 'populated'
-  else
-    printf 'empty'
-  fi
+  case "$(key_value_table)" in
+    '') printf 'unknown' ;;
+    none) printf 'empty' ;;
+    *) printf 'populated' ;;
+  esac
+}
+# Its name, `none`, or nothing when the database does not answer.
+key_value_table() {
+  $DRUSH sql:query "SELECT 'kv:' || coalesce(to_regclass('key_value')::text, 'none');" 2>/dev/null | grep -o 'kv:.*' | sed 's/^kv://' | tr -d '[:space:]' || true
+}
+# entrypoint.sh tries again on this result. Manager up to 0.19 takes the first FATAL of a
+# start for the reason it failed, so the first tries don't say that word.
+no_answer() {
+  local why="${1:-the database stopped answering; nothing was changed}"
+  write_result no-database
+  if [ "${AINCIENT_CONVERGE_TRY:-9}" -ge 4 ]; then die "$why"; fi
+  log "$why"
+  exit 1
+}
+
+# PostgreSQL is the only database Atelier runs on (0646). Asked before anything
+# reads or writes the database, so a refusal costs nothing. Prints the scheme
+# only: the URL holds the password.
+require_postgres() {
+  case "${DATABASE_URL:-pgsql://}" in
+    pgsql:*|postgres:*|postgresql:*) return 0 ;;
+  esac
+  log "Atelier needs PostgreSQL, and DATABASE_URL points at: ${DATABASE_URL%%:*}"
+  log "YOUR DATABASE HAS NOT BEEN TOUCHED."
+  write_result unbootable
+  die "refusing a database that is not PostgreSQL"
 }
 
 wait_for_db() {
   local waited=0
   until db_ready; do
-    [ "$waited" -ge "$DB_MAX_WAIT" ] && die "database not reachable after ${DB_MAX_WAIT}s"
+    if [ "$waited" -ge "$DB_MAX_WAIT" ]; then
+      no_answer "database not reachable after ${DB_MAX_WAIT}s"
+    fi
     log "waiting for database… (${waited}s)"
     sleep 2; waited=$((waited + 2))
   done
@@ -185,17 +249,20 @@ wait_for_db() {
 
 # Activate the pgvector extension so `vector`-typed columns are usable the moment
 # any module needs them. Idempotent (CREATE EXTENSION IF NOT EXISTS); runs on
-# every boot before install/upgrade. The db image (pgvector/pgvector:pg16-trixie) ships
+# every boot, before an upgrade and after an install. The db image (pgvector/pgvector:pg16-trixie) ships
 # the extension files; the `aincient` DB user owns its database, so it may create
-# the extension. Postgres only — settings.appliance.php still accepts a
-# mysql/mariadb DATABASE_URL, and there this is a no-op. Not fatal: nothing uses
-# vector yet (search integration is deferred — see plans/pgvector.md), so a
-# failure here warns rather than gating boot.
-ensure_pgvector() {
-  case "${DATABASE_URL:-pgsql://}" in
-    pgsql:*) ;;
-    *) return 0 ;;
+# the extension. Not fatal: nothing uses vector yet (search integration is
+# deferred — see plans/pgvector.md), so a failure here warns rather than
+# gating boot.
+# Whether Atelier has been in this database before, however empty it is now: only the
+# line below creates the extension. Without an answer it counts as yes.
+HAD_SITE=1
+had_site() {
+  case "$($DRUSH sql:query "SELECT 'vector:' || count(*) FROM pg_extension WHERE extname = 'vector';" 2>/dev/null)" in
+    *vector:0*) HAD_SITE=0 ;;
   esac
+}
+ensure_pgvector() {
   if $DRUSH sql:query 'CREATE EXTENSION IF NOT EXISTS vector;' >/dev/null 2>&1; then
     log "pgvector extension present"
   else
@@ -217,10 +284,6 @@ ensure_pgvector() {
 # unique index whose values now collide) leaves the site as it ran before and the
 # version unrefreshed, so the next start tries again and the warning stays loud.
 refresh_collation_versions() {
-  case "${DATABASE_URL:-pgsql://}" in
-    pgsql:*) ;;
-    *) return 0 ;;
-  esac
   local stale d
   if ! stale="$($DRUSH sql:query "SELECT string_agg(quote_ident(datname), ' ') FROM pg_database WHERE datcollversion IS NOT NULL AND datcollversion <> pg_database_collation_actual_version(oid);" 2>/dev/null)"; then
     log "WARN: could not read the database collation versions (continuing)"
@@ -340,6 +403,55 @@ check_installed_code_present() {
   die "refusing to migrate: installed modules absent from this image ($(printf '%s' "$missing" | tr '\n' ' '))"
 }
 
+# --- Shared drafts -----------------------------------------------------------
+#
+# Several people on one draft of a page (apps/cms docs/shared-drafts.md). Pages an
+# older release wrote are made ready for it on every install and upgrade: a site may
+# have run an older release in between. It needs the revision fields that updatedb and
+# config:import bring, so it runs after them, and before the cache rebuild and the
+# health check.
+#
+# There is no other way to edit a page (0656), so where it never worked the install or
+# upgrade fails: an upgrade rolls back, and the site keeps editing on its old version.
+# Where it worked before, people have work in the drafts: that is only a warning, and
+# the build is not recorded as converged, so the next start tries again.
+# One fresh install in 28 finished without the column that records the language a
+# version was saved for (2026-12-25, cause unknown), and nothing adds it later: the
+# update that would counts as done. So look, and run that update's own code, which
+# does nothing where the field is there. Silent where the answer cannot be read.
+language_column_missing() {
+  local n
+  n="$($DRUSH sql:query "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'node_field_revision' AND column_name = 'revision_graph_branch';" 2>/dev/null | tr -d '[:space:]')" || return 1
+  [ "$n" = "0" ]
+}
+ensure_language_column() {
+  language_column_missing || return 0
+  log "WARNING: the pages have no field for the language of a version; adding it"
+  $DRUSH php:eval '\Drupal::moduleHandler()->loadInclude("revision_graph", "install"); echo revision_graph_update_11001(), "\n", revision_graph_update_11002(), "\n";' || true
+  if language_column_missing; then
+    log "WARNING: the field could not be added"
+  else
+    log "the field was added"
+  fi
+}
+SHARED_DRAFTS_OWED=0
+prepare_shared_drafts() {
+  local said
+  ensure_language_column
+  if said="$($DRUSH aincient:prepare-shared-drafts)"; then
+    log "$said"
+    return 0
+  fi
+  case "$said" in
+    *"an earlier run was"*)
+      SHARED_DRAFTS_OWED=1
+      log "WARNING: pages written by an older release could not be made ready for shared drafts: such a page may open at an earlier version. The next start tries again." ;;
+    *)
+      log "ERROR: the pages could not be made ready for shared drafts"
+      return 1 ;;
+  esac
+}
+
 # --- Branch 1: fresh install ------------------------------------------------
 #
 # `site:install` DROPS EVERY TABLE. This function is the whole blast radius of
@@ -353,7 +465,10 @@ check_installed_code_present() {
 # before a destructive step you intend to run; here the destructive step is
 # refused outright unless there is provably nothing to lose.
 fresh_install() {
-  if [ "$(database_state)" != "empty" ]; then
+  local now
+  now="$(database_state)"
+  [ "$now" != "unknown" ] || no_answer
+  if [ "$now" != "empty" ]; then
     log "----------------------------------------------------------------"
     log "  ABORTING — asked to install over a database that is not empty."
     log "  This is a bug in converge.sh, not a state you can be in legitimately."
@@ -363,7 +478,36 @@ fresh_install() {
     die "refusing to install over a non-empty database"
   fi
 
+  # An emptied database beside backups is a site in the middle of a restore (an
+  # older release's rollback, Manager's), not a new one. Emptying leaves the
+  # extension (had_site). A new database volume has none: there Atelier installs, as
+  # it always did, because Manager's restore onto a new volume begins like that.
+  # The newest backup of the site before is then kept under a name of its own.
+  if have_backups && [ "$HAD_SITE" = "1" ]; then
+    log "----------------------------------------------------------------"
+    log "  REFUSING TO INSTALL — the database is empty, but there are backups"
+    log "  of a site here. Nothing has been changed."
+    log ""
+    log "  If Atelier Manager was restoring a backup, start that restore again."
+    log "  Otherwise:"
+    restore_by_hand
+    log ""
+    log "  To start a new site instead, move these files away first."
+    log "----------------------------------------------------------------"
+    write_result backups-exist
+    die "refusing to install a new site beside the backups of another"
+  fi
+  if have_backups; then
+    local newest
+    newest="$(ls -1 "$SNAPSHOT_DIR"/pre-converge-*.sql.gz 2>/dev/null | sort | tail -1)" || true
+    [ -z "$newest" ] || ln -f "$newest" "${newest/pre-converge-/site-before-}" 2>/dev/null || true
+    log "WARN: this is a new, empty database, but there are backups of a site here. A new"
+    log "      site is installed; the backups stay:"
+    list_backups
+  fi
+
   log "empty database → fresh install"
+  INSTALLING=1
 
   # Never ship a known default credential. If the operator did not pin
   # AINCIENT_ADMIN_PASS, mint a random one and surface it (log + a private file)
@@ -386,6 +530,9 @@ fresh_install() {
     --account-name="$ADMIN_USER" \
     --account-pass="$ADMIN_PASS" \
     --site-name="Atelier"
+  # Not before: cut off without a table, the next start must still see a new
+  # database (had_site).
+  ensure_pgvector
 
   if [ "$generated" = "1" ]; then
     mkdir -p "$PRIVATE_DIR"
@@ -413,6 +560,11 @@ fresh_install() {
   else
     log "WARN: demo seed skipped (site installs unbranded front page). drush said:"
     printf '%s\n' "$demo_out" | sed 's/^/[converge]   /'
+  fi
+
+  # Nothing is lost yet, and nobody could edit a page on such a site: say so now.
+  if ! prepare_shared_drafts || language_column_missing; then
+    die "the install is incomplete: its pages are not ready for shared drafts"
   fi
 
   $DRUSH cache:rebuild
@@ -559,32 +711,328 @@ check_upgrade_floor() {
 # single fixed `pre-converge.sql.gz`, overwritten by every converge — so during an
 # incident, where the user restarts repeatedly, each attempt destroyed the copy
 # taken before the previous one. The one file you want is the oldest.
+#
+# Written under another name and moved when complete, so a cut-off dump never
+# lies among the good ones. Nothing has been changed yet when this fails.
 take_snapshot() {
   mkdir -p "$SNAPSHOT_DIR"
+  rm -f "${SNAPSHOT_DIR:?}"/pre-converge-*.part.gz
+  if ! room_for_snapshot; then
+    write_result no-snapshot
+    die "no room for the backup before the update; nothing was changed"
+  fi
   SNAPSHOT_FILE="${SNAPSHOT_DIR}/pre-converge-$(date -u +%Y%m%d-%H%M%S).sql.gz"
   log "snapshotting database → ${SNAPSHOT_FILE}"
-  $DRUSH sql:dump --gzip --result-file="${SNAPSHOT_FILE%.gz}" >/dev/null
+  local part="${SNAPSHOT_FILE%.gz}.part"
+  # A restore must run without a single error, also as an ordinary database user
+  # beside other people's data: no DROP statements (--create-db omits them), no
+  # comments on extensions, and only what is ours, the schema `public`.
+  local foreign
+  if ! foreign="$(foreign_schemas)"; then
+    write_result no-snapshot
+    die "the database has a schema that cannot be left out of the backup (only a-z, 0-9 and _ in its name can), or does not say; nothing was changed"
+  fi
+  if ! { $DRUSH sql:dump --gzip --create-db --extra-dump="--no-comments --no-publications --no-subscriptions${foreign}" --result-file="$part" >/dev/null \
+      && gzip -t "${part}.gz" && mv "${part}.gz" "$SNAPSHOT_FILE"; }; then
+    rm -f "${SNAPSHOT_DIR:?}"/pre-converge-*.part.gz
+    write_result no-snapshot
+    die "the backup before the update could not be written; nothing was changed"
+  fi
+  to_disk "$SNAPSHOT_FILE"
+  # The backup from before the first try outlives the later tries.
+  compgen -G "$SNAPSHOT_DIR/first-try-*.sql.gz" >/dev/null || keep_as first-try
   prune_snapshots
 }
 
+# A second name for the backup (a hard link, no second copy), one that no
+# release's clean-up of pre-converge-* files touches.
+keep_as() {
+  local kept="${SNAPSHOT_FILE/pre-converge-/$1-}"
+  ln -f "$SNAPSHOT_FILE" "$kept" 2>/dev/null || return 0
+  if [ "$1" = unfinished ]; then SNAPSHOT_FILE="$kept"; fi
+}
+
+# ` --exclude-schema=…` for every schema that is not ours. Fails when one cannot be
+# named: a backup with a foreign schema in it could never be restored beside it.
+foreign_schemas() {
+  local names
+  names="$($DRUSH sql:query "SELECT 'schemas:' || coalesce(string_agg(nspname, ' '), '') || ':end' FROM pg_namespace WHERE nspname NOT IN ('public', 'information_schema') AND nspname !~ '^pg_';" 2>/dev/null | grep -o 'schemas:.*:end')" || return 1
+  names="${names#schemas:}"; names="${names%:end}"
+  [[ "$names" =~ ^[a-z0-9_\ ]*$ ]] || return 1
+  [ -z "$names" ] || printf ' --exclude-schema=%s' $names
+}
+
+# Whether the backup fits: the size of the last one and half as much again, or a
+# third of the database when there is none. Says how much is missing. A size
+# that cannot be read does not stop an update: a failed dump will.
+room_for_snapshot() {
+  local last free need
+  last="$(ls -1 "$SNAPSHOT_DIR"/pre-converge-*.sql.gz 2>/dev/null | sort | tail -1)" || true
+  if [ -n "$last" ]; then
+    need=$(( $(wc -c < "$last") * 3 / 2 / 1024 ))
+  else
+    need="$($DRUSH sql:query 'SELECT pg_database_size(current_database()) / 3 / 1024;' 2>/dev/null | grep -oE '[0-9]+' | head -1)" || true
+  fi
+  free="$(df -Pk "$SNAPSHOT_DIR" 2>/dev/null | awk 'NR==2 {print $4}')" || true
+  case "${need:-x}${free:-x}" in *[!0-9]*) return 0 ;; esac
+  [ "$free" -lt "$need" ] || return 0
+  log "----------------------------------------------------------------"
+  log "  NOT UPDATED — the disk is too full for the backup before the update."
+  log ""
+  log "    needed for the backup:  $(( need / 1024 + 1 )) MB"
+  log "    free:                   $(( free / 1024 )) MB"
+  log ""
+  log "  Make room (at least $(( (need - free) / 1024 + 1 )) MB more), then restart the container."
+  log "  Your site is unchanged; the version before runs it as it was."
+  log "----------------------------------------------------------------"
+  return 1
+}
+
 # Keep the newest SNAPSHOT_KEEP pre-converge dumps; delete older ones. Names sort
-# chronologically (UTC, fixed width), so `ls` order is age order. Best-effort:
-# failing to prune must never fail a converge.
+# chronologically (UTC, fixed width), so `ls` order is age order; the one just
+# taken stays even when the clock was set back. Best-effort: failing to prune
+# must never fail a converge.
 prune_snapshots() {
-  local old
+  local old f
   old="$(ls -1 "$SNAPSHOT_DIR"/pre-converge-*.sql.gz 2>/dev/null \
     | sort -r | tail -n +"$((SNAPSHOT_KEEP + 1))")" || return 0
   [ -n "$old" ] || return 0
-  printf '%s\n' "$old" | while IFS= read -r f; do
-    [ -n "$f" ] && rm -f "$f" && log "pruned old snapshot $(basename "$f")"
-  done
+  while IFS= read -r f; do
+    if [ "$f" != "$SNAPSHOT_FILE" ] && rm -f "$f"; then log "pruned old snapshot $(basename "$f")"; fi
+  done <<<"$old"
 }
 
+# --- The note: an update that has begun and not ended --------------------------
+#
+# A container can be killed at any moment of an update (a reboot, `docker stop`,
+# too little memory). What it was doing then lies in two places that survive it:
+#
+#   - $NOTE_FILE on the private volume: the backup to go back to and the version
+#     that wrote the data;
+#   - the same token in the database, and with it no word any more on which build
+#     converged this database.
+#
+# Both together mean "half updated". Every other state of the database says so by
+# itself: the backup put back has no token; a database restored by a person has
+# none; and an older release that ran in between has written its own version, so
+# what people did there since is not thrown away for an old backup.
+#
+# The token is written after the backup is complete and before the first change.
+# Restoring is one transaction, so the token disappears with the last table.
+write_note() {
+  printf '%s\n' "$2" > "$1.tmp" && to_disk "$1.tmp" && mv -f "$1.tmp" "$1" && to_disk "$(dirname "$1")"
+}
+to_disk() { sync "$1" 2>/dev/null || sync || true; }
+noted() { sed -n "s/^$1=//p" "$NOTE_FILE" 2>/dev/null | head -1; }
+
+begin_update() {
+  local token
+  token="$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'a-f0-9' | cut -c1-20)"
+  keep_as unfinished
+  write_note "$NOTE_FILE" "token=${token}
+backup=$(basename "$SNAPSHOT_FILE")
+version=$(recorded_version)" || { write_result no-snapshot; die "the note about this update could not be written; nothing was changed"; }
+  # State is cached as a whole; an older release must not find its fingerprint
+  # there and take the site for its own.
+  $DRUSH sql:query "BEGIN; DELETE FROM key_value WHERE collection = 'state' AND name IN (${NOTE_KEYS}); INSERT INTO key_value (collection, name, value) VALUES ('state', '${TOKEN_STATE_KEY}', convert_to('s:${#token}:\"${token}\";', 'UTF8')); DO \$\$ BEGIN IF to_regclass('cache_bootstrap') IS NOT NULL THEN DELETE FROM cache_bootstrap WHERE cid = 'state'; END IF; END \$\$; COMMIT;" >/dev/null || true
+  # Drush does not report a failed statement, so look.
+  local state
+  state="$(update_state)"
+  if [ "$state" != "unfinished" ]; then
+    # No answer: it may be marked. The note stays, and the next try begins with
+    # the backup; the site must not be served and worked on until then.
+    [ "$state" != "unknown" ] || no_answer
+    forget_update
+    write_result no-snapshot
+    die "the database could not be marked as being updated; nothing was migrated"
+  fi
+  # For the updater: from here on the data is not the old image's any more.
+  [ ! -d "$SHARED_DIR" ] || : > "${SHARED_DIR}/converge.updating" 2>/dev/null || true
+}
+
+# What the note and the database say together: `unfinished` (they agree, or the
+# data is not complete), `other` (complete data that is not what that update
+# left), or `unknown` (no answer).
+#
+# An older release's rollback empties the database and fills it again step by step.
+# Killed in between it leaves neither, and what it would have restored is the
+# half-updated state. Keys are made after all rows are in, so the key of `users`,
+# one of the last, says that the data is complete.
+update_state() {
+  local token found
+  token="$(noted token)"
+  found="$($DRUSH sql:query "SELECT 'note:' || coalesce(string_agg(name || ':' || convert_from(value, 'UTF8'), '|'), '') || ':end:' || EXISTS (SELECT 1 FROM pg_index WHERE indrelid = to_regclass('users') AND indisprimary) FROM key_value WHERE collection = 'state' AND name IN (${NOTE_KEYS});" 2>/dev/null | grep -oE 'note:.*:end:(true|false)')" || true
+  case "$found" in
+    '') if [ "$(key_value_table)" = "none" ]; then printf 'unfinished'; else printf 'unknown'; fi ;;
+    "note:${TOKEN_STATE_KEY}:s:${#token}:\"${token}\";:end:"*) printf 'unfinished' ;;
+    *:end:true) printf 'other' ;;
+    *) printf 'unfinished' ;;
+  esac
+}
+
+# The update has ended well: the version goes back to where it stood (main()
+# records this image's over it), then the token goes, then the note.
+end_update() {
+  local version
+  version="$(noted version)"
+  if [ -n "$version" ]; then $DRUSH state:set "$VERSION_STATE_KEY" "$version" >/dev/null; fi
+  $DRUSH state:delete "$TOKEN_STATE_KEY" >/dev/null
+  forget_update
+  rm -f "${SNAPSHOT_DIR:?}"/first-try-*.sql.gz
+}
+# The note goes first: without it the second name of the backup means nothing.
+forget_update() {
+  rm -f "$NOTE_FILE" "${SHARED_DIR}/converge.updating"
+  rm -f "${SNAPSHOT_DIR:?}"/unfinished-*.sql.gz
+}
+
+# Without a note, a database that is only half there: somebody else's restore (an
+# older release's rollback, Manager's, one by hand) goes table by table and was cut
+# off, or a first install was. All tables can be there and Drupal can start, with
+# pages and accounts missing. Which backup it was to be is not known here, and the
+# newest one of ours can be months old: a person decides.
+refuse_half_database() {
+  local table state
+  table="$(key_value_table)"
+  [ -n "$table" ] || no_answer
+  if [ "$table" = "none" ]; then
+    state="$(database_state)"
+    [ "$state" = "populated" ] || return 0
+  else
+    state="$(update_state)"
+    [ "$state" != "unknown" ] || no_answer
+    [ "$state" = "unfinished" ] || return 0
+  fi
+  log "----------------------------------------------------------------"
+  log "  THE DATABASE IS NOT COMPLETE. Nothing has been changed."
+  log ""
+  if have_backups; then
+    log "  A restore was cut off. If Atelier Manager was restoring a backup, start"
+    log "  that restore again. Otherwise:"
+    restore_by_hand
+  else
+    log "  A first install was cut off, and there is no backup of a site here. A new"
+    log "  install needs an empty database volume. If somebody was restoring a"
+    log "  backup, restore it again."
+  fi
+  log "----------------------------------------------------------------"
+  write_result backups-exist
+  die "refusing to work on a database that is only half there"
+}
+
+# At the start: an update that was cut off goes back to its backup first, so the
+# update begins again from data it knows.
+resume_cut_off_update() {
+  local state
+  if [ ! -f "$NOTE_FILE" ]; then
+    refuse_half_database
+    return 0
+  fi
+  SNAPSHOT_FILE="${SNAPSHOT_DIR}/$(noted backup)"
+  state="$(update_state)"
+  if [ "$state" = "unknown" ]; then
+    [ -n "$(key_value_table)" ] || no_answer
+    write_result restoring
+    give_up_restoring
+  fi
+  if [ "$state" = "other" ]; then
+    # Restored, or run by another release since.
+    forget_update
+    return 0
+  fi
+  log "the last update was cut off → putting its backup back first"
+  write_result restoring
+  restore_snapshot || give_up_restoring
+  # From here it is the backup of an ordinary try again.
+  local plain="${SNAPSHOT_FILE/unfinished-/pre-converge-}"
+  if [ "$plain" != "$SNAPSHOT_FILE" ]; then
+    ln -f "$SNAPSHOT_FILE" "$plain" 2>/dev/null || mv -f "$SNAPSHOT_FILE" "$plain"
+    SNAPSHOT_FILE="$plain"
+  fi
+  forget_update
+  RESUMED=1
+}
+
+# The backup could not be put back. The database is as the cut-off update left
+# it, whole but neither version's; the note stays, so the next start tries again.
+give_up_restoring() {
+  log "----------------------------------------------------------------"
+  log "  THE BACKUP FROM BEFORE THE UPDATE COULD NOT BE PUT BACK."
+  log ""
+  if [ -f "$SNAPSHOT_FILE" ]; then
+    log "  Your data is safe in it:"
+    log "      ${SNAPSHOT_FILE}"
+  else
+    log "  This file is missing: ${SNAPSHOT_FILE}"
+    log "  These backups are here:"
+    list_backups
+  fi
+  log ""
+  log "  The site shows its maintenance page until this works. The reason is in"
+  log "  the log above; most often the disk is full. Remove the reason, then"
+  log "  restart the container: it tries again by itself."
+  restore_by_hand
+  log "  Do not delete the volumes of this site: the backup is on one of them."
+  log "----------------------------------------------------------------"
+  die "the backup before the update could not be put back"
+}
+
+# Put the backup back in one transaction: afterwards the database holds exactly
+# the backup, or exactly what it held before. Everything of ours goes first, in the
+# same transaction, and the tables are counted before it ends. COMMIT is sent only
+# when all of the backup was read: when anything in this chain dies, psql sees the
+# end of its input inside the transaction, and PostgreSQL takes everything back.
 restore_snapshot() {
-  [ -f "$SNAPSHOT_FILE" ] || die "no snapshot to restore from — manual recovery required"
-  log "ROLLBACK: restoring database from snapshot"
-  $DRUSH sql:drop -y
-  zcat "$SNAPSHOT_FILE" | $DRUSH sql:cli
+  local tables
+  log "ROLLBACK: restoring database from snapshot ${SNAPSHOT_FILE}"
+  gzip -t "$SNAPSHOT_FILE" || return 1
+  tables="$(zcat "$SNAPSHOT_FILE" | awk '/^COPY .* FROM stdin;$/ {data=1} /^\\\.$/ {data=0} !data && /^CREATE (UNLOGGED )?TABLE / {n++} END {print n+0}')" || return 1
+  {
+    printf '\\set ON_ERROR_STOP on\nBEGIN;\n'
+    cat <<'SQL'
+DO $$ DECLARE r record; BEGIN
+  FOR r IN SELECT c.oid, c.oid::regclass AS name, CASE c.relkind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END AS kind
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S')
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
+  LOOP
+    -- One DROP can take another with it (a table and its sequence).
+    IF EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = r.oid) THEN
+      EXECUTE format('DROP %s %s CASCADE', r.kind, r.name);
+    END IF;
+  END LOOP;
+  FOR r IN SELECT p.oid, p.oid::regprocedure AS name FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
+  LOOP
+    IF EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = r.oid) THEN
+      EXECUTE format('DROP ROUTINE %s CASCADE', r.name);
+    END IF;
+  END LOOP;
+  FOR r IN SELECT t.oid, t.oid::regtype AS name FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace LEFT JOIN pg_class c ON c.oid = t.typrelid
+    WHERE n.nspname = 'public' AND (t.typtype IN ('e', 'd', 'r') OR c.relkind = 'c')
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_type'::regclass AND d.objid = t.oid AND d.deptype = 'e')
+  LOOP
+    IF EXISTS (SELECT 1 FROM pg_type t WHERE t.oid = r.oid) THEN
+      EXECUTE format('DROP TYPE %s CASCADE', r.name);
+    END IF;
+  END LOOP;
+END $$;
+SQL
+    # A newer pg_dump sets an option this server does not know.
+    zcat "$SNAPSHOT_FILE" | sed '1,60{/^SET transaction_timeout/d;}' || exit 1
+    cat <<SQL
+DO \$\$ BEGIN
+  IF (SELECT count(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+      AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d WHERE d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass AND d.objid = c.oid AND d.deptype = 'e')) <> ${tables} THEN
+    RAISE EXCEPTION 'the restored database does not have the ${tables} tables of the backup';
+  END IF;
+END \$\$;
+COMMIT;
+SQL
+  } | $DRUSH sql:cli >/dev/null || return 1
+  # The backup has no token: this is how it shows that it is back.
+  [ "$(update_state)" = "other" ] || return 1
   clear_caches_without_booting
 }
 
@@ -598,16 +1046,58 @@ restore_snapshot() {
 # image build its own on its first boot.
 clear_caches_without_booting() {
   log "emptying the caches for the restored site (no bootstrap)"
-  case "${DATABASE_URL:-pgsql://}" in
-    pgsql:*)
-      $DRUSH sql:query "DO \$\$ DECLARE t text; BEGIN FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND (tablename LIKE 'cache\\_%' OR tablename = 'cachetags') LOOP EXECUTE format('TRUNCATE %I', t); END LOOP; END \$\$;" \
-        || log "WARN: could not empty the cache bins"
-      ;;
-    *)
-      $DRUSH sql:query 'TRUNCATE cache_container; TRUNCATE cache_bootstrap; TRUNCATE cache_discovery; TRUNCATE cache_default; TRUNCATE cache_entity; TRUNCATE cache_render; TRUNCATE cache_data; TRUNCATE cache_menu; TRUNCATE cache_file_parsing;' >/dev/null 2>&1 || true
-      ;;
-  esac
+  $DRUSH sql:query "DO \$\$ DECLARE t text; BEGIN FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND (tablename LIKE 'cache\\_%' OR tablename = 'cachetags') LOOP EXECUTE format('TRUNCATE %I', t); END LOOP; END \$\$;" \
+    || log "WARN: could not empty the cache bins"
   $DRUSH sql:query "DELETE FROM key_value WHERE collection = 'state' AND name = 'system.module.files';" >/dev/null 2>&1 || true
+}
+
+# However converge ends: an update that has begun goes back to its backup, and an
+# install that has begun says so. On EXIT, not ERR: a failure inside a function
+# ends the script without an ERR trap ever running.
+#
+# `restoring` goes down first: a restore that dies leaves it, so nothing reads
+# the database as either version's (entrypoint.sh, updater.sh).
+UPDATING=0 INSTALLING=0 RESUMED=0 OWNER_MAINTENANCE=""
+on_exit() {
+  local status=$?
+  trap - EXIT
+  [ "$status" -ne 0 ] || return 0
+  if [ "$INSTALLING" = "1" ]; then
+    write_result install-failed
+    install_hint
+  elif [ "$UPDATING" = "1" ] && [ "$(update_state)" = "unknown" ]; then
+    # No answer: the note stays, and the next start puts the backup back.
+    log "upgrade failed — the database does not answer"
+    write_result no-database
+  elif [ "$UPDATING" = "1" ]; then
+    log "upgrade failed — the converged site is not healthy"
+    write_result restoring
+    restore_snapshot || give_up_restoring
+    # Before the lock goes with this process: a health check that slips in would
+    # fill the caches of the older version's data. entrypoint.sh decides likewise.
+    if [ ! -e "$(dirname "$LOCAL_RESULT")/same-version" ]; then
+      : > "${AINCIENT_MAINTENANCE_FLAG:-/run/atelier/maintenance}" 2>/dev/null || true
+    fi
+    write_result rolledback
+    log "  Your content is as it was before the update. The backup stays here:"
+    log "      ${SNAPSHOT_FILE/unfinished-/pre-converge-}"
+    forget_update
+    die "rolled back to pre-upgrade snapshot"
+  fi
+  exit "$status"
+}
+
+# Two at once (Manager runs converge in a running container) would restore under
+# each other's updates. The second waits, and then finds the work done. Docker's
+# health check takes part (healthcheck.sh): one that waited on a restore booted
+# this image's code on the restored data, and the caches it left broke the
+# previous version.
+one_at_a_time() {
+  mkdir -p "$PRIVATE_DIR" 2>/dev/null || true
+  { exec 9>>"$LOCK_FILE"; } 2>/dev/null || return 0
+  flock -n 9 2>/dev/null && return 0
+  log "another converge or a health check is running → waiting for it"
+  flock 9 || true
 }
 
 upgrade() {
@@ -618,16 +1108,15 @@ upgrade() {
   # is even chosen, because a site in that condition cannot reach this function.
   check_upgrade_floor
   note_same_version
-  take_snapshot
-
-  # From here, any failure rolls the database back to the snapshot AND records
-  # the rollback so the updater can re-pin the previous image. The health check
-  # (which now includes a front-door render, see healthcheck.sh) runs under this
-  # trap too, so an upgrade that leaves the site serving a 404 rolls back and
-  # reports failure instead of being declared healthy.
-  # `restoring` goes down first: a restore that dies leaves it, so nothing reads a
-  # half-restored database as either version's (entrypoint.sh, updater.sh).
-  trap 'log "upgrade failed — the converged site is not healthy"; write_result restoring; restore_snapshot; write_result rolledback; recovery_hint; die "rolled back to pre-upgrade snapshot"' ERR
+  # Read before drush updatedb sets it for itself: the owner's own wish.
+  OWNER_MAINTENANCE="$($DRUSH state:get system.maintenance_mode --format=string 2>/dev/null | tr -d '[:space:]')" || OWNER_MAINTENANCE=""
+  if [ "$RESUMED" = "1" ]; then
+    log "using the backup of the first try: ${SNAPSHOT_FILE}"
+  else
+    take_snapshot
+  fi
+  begin_update
+  UPDATING=1
 
   # Drop the caches that pin extension FILE PATHS before anything bootstraps.
   #
@@ -704,14 +1193,23 @@ upgrade() {
     log "config:import skipped (AINCIENT_IMPORT_CONFIG=0)"
   fi
 
+  prepare_shared_drafts
+
   $DRUSH cache:rebuild
 
-  # Health check runs UNDER the rollback trap: an unhealthy upgrade rolls back
-  # too, not just a failed migration.
+  # Health check runs under the rollback too: an unhealthy upgrade rolls back,
+  # not just a failed migration. An owner who switched maintenance mode on for the
+  # update gets it back right after: the check must see the site itself.
   log "running health check"
-  "$HEALTHCHECK_CMD"
+  if [ "$OWNER_MAINTENANCE" = "1" ]; then $DRUSH state:set system.maintenance_mode 0 --input-format=integer >/dev/null; fi
+  AINCIENT_IN_CONVERGE=1 "$HEALTHCHECK_CMD"
+  if [ "$OWNER_MAINTENANCE" = "1" ]; then
+    $DRUSH state:set system.maintenance_mode 1 --input-format=integer >/dev/null
+    log "maintenance mode is on, as it was before the update"
+  fi
 
-  trap - ERR
+  end_update
+  UPDATING=0
   log "upgrade complete (healthy)"
 }
 
@@ -742,7 +1240,9 @@ seed_credentials() {
 #
 # "The same build" is a content hash of the image's code, config, recipes and
 # these scripts, taken at build time (docker/Dockerfile → FINGERPRINT_FILE),
-# plus the one runtime switch the upgrade reads (AINCIENT_IMPORT_CONFIG). It is
+# plus the one runtime switch the upgrade reads (AINCIENT_IMPORT_CONFIG) and the
+# newest backup: a release that ran here in between made one before it changed
+# anything, whether it finished or not. It is
 # recorded in the DATABASE after a converge succeeds, never in a file, so:
 #   - a new image (any code or config change) has a new hash → full upgrade;
 #   - a database restored from a backup or rolled back to a pre-converge
@@ -751,16 +1251,18 @@ seed_credentials() {
 #   - a failed converge never records one.
 # No fingerprint file (an older or test image), a dev stack with mounted pack
 # sources (their code changes without the image), or AINCIENT_FAST_RESTART=0
+# (for this start: what it converged is recorded all the same)
 # → always the full upgrade.
 
 # Echo this start's fingerprint, or nothing when the fast path is unavailable.
 converge_fingerprint() {
-  [ "${AINCIENT_FAST_RESTART:-1}" = "1" ] || return 0
   [ -s "$FINGERPRINT_FILE" ] || return 0
   if [ -d "$PACKS_SRC" ] && [ -n "$(ls -A "$PACKS_SRC" 2>/dev/null)" ]; then
     return 0
   fi
-  { cat "$FINGERPRINT_FILE"; printf 'import-config=%s\n' "${AINCIENT_IMPORT_CONFIG:-1}"; } \
+  local newest
+  newest="$(ls -1 "$SNAPSHOT_DIR"/pre-converge-*.sql.gz 2>/dev/null | sort | tail -1)" || true
+  { cat "$FINGERPRINT_FILE"; printf 'import-config=%s\nbackup=%s\n' "${AINCIENT_IMPORT_CONFIG:-1}" "$(basename "${newest:-none}")"; } \
     | sha256sum | cut -c1-64
 }
 
@@ -768,7 +1270,7 @@ converge_fingerprint() {
 already_converged() {
   local want have
   want="$1"
-  [ -n "$want" ] || return 1
+  [ -n "$want" ] && [ "${AINCIENT_FAST_RESTART:-1}" = "1" ] || return 1
   have="$($DRUSH state:get "$FINGERPRINT_STATE_KEY" --format=string 2>/dev/null | tr -d '[:space:]')"
   [ "$have" = "$want" ]
 }
@@ -806,7 +1308,9 @@ refuse_unbootable() {
   log "  image for you. If you are switching images by hand, do not run a"
   log "  newer one again until the site starts on the old one."
   log ""
-  log "  The reason is in the container log above this message."
+  log "  The reason is in the container log above this message. If the version"
+  log "  before does not start either, these backups are here:"
+  list_backups
   log "----------------------------------------------------------------"
   write_result unbootable
   die "refusing to touch a populated database that cannot bootstrap"
@@ -896,16 +1400,23 @@ enable_packs() {
 # answer only on a healthy site (see the header).
 main() {
   local fingerprint restart=0
-  fingerprint="$(converge_fingerprint)"
+  one_at_a_time
+  trap on_exit EXIT
+  require_postgres
   wait_for_db
-  ensure_pgvector
+  resume_cut_off_update
+  # Only now: putting a backup back changes which one is the newest.
+  fingerprint="$(converge_fingerprint)"
+  had_site
   refresh_collation_versions
 
   local db_state
   db_state="$(database_state)"
   log "database is ${db_state}"
+  [ "$db_state" != "unknown" ] || no_answer
 
   if [ "$db_state" = "populated" ]; then
+    ensure_pgvector
     # BEFORE the branch decision, because this is the check that can NAME the
     # cause of an unbootable site, and it is bootstrap-free precisely so it can
     # run here. It used to live inside upgrade(), i.e. only ever reachable by
@@ -937,7 +1448,8 @@ main() {
     # page is ours, so the owner-content exemption (healthcheck.sh check 4,
     # DECISIONS 0562) does not apply.
     log "running health check"
-    AINCIENT_HEALTH_STRICT_FRONT=1 "$HEALTHCHECK_CMD" || { write_result install-failed; recovery_hint; die "post-install health check failed"; }
+    AINCIENT_IN_CONVERGE=1 AINCIENT_HEALTH_STRICT_FRONT=1 "$HEALTHCHECK_CMD" || die "post-install health check failed"
+    INSTALLING=0
   fi
   # Packs on every start: a drop-in that failed to enable last time is retried,
   # and pm:install on an enabled module is a no-op.
@@ -954,7 +1466,9 @@ main() {
   fi
   seed_credentials
   record_version
-  record_fingerprint "$fingerprint"
+  if [ "$SHARED_DRAFTS_OWED" = "0" ]; then
+    record_fingerprint "$(converge_fingerprint)"
+  fi
   write_result ok
   log "converge OK — site is on $($DRUSH status --field=drupal-version 2>/dev/null || echo '?')"
 }

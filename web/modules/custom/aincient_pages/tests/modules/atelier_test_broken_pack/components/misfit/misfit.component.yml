@@ -1,0 +1,8 @@
+name: Misfit
+replaces: 'atelier:hero'
+props:
+  type: object
+  properties:
+    heading:
+      type: integer
+      title: Heading

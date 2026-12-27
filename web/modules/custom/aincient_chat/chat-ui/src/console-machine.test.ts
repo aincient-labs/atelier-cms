@@ -37,6 +37,7 @@ function harness(input: Room = GENERAL) {
   let activeStudio: StudioKey | null = null;
   let closes = 0;
   let mediaCloses = 0;
+  const others: Array<string | null> = [];
 
   const deps: Partial<ConsoleActions> = {
     setActiveStudio: (s) => {
@@ -47,6 +48,9 @@ function harness(input: Room = GENERAL) {
     },
     commitThreadSwitch: (r, t) => {
       switches.push([r, t]);
+    },
+    closeOtherDoc: (thread) => {
+      others.push(thread ?? null);
     },
     closeDocToListing: () => {
       closes += 1;
@@ -65,6 +69,7 @@ function harness(input: Room = GENERAL) {
     loads,
     switches,
     audits,
+    others,
     get closes() {
       return closes;
     },
@@ -165,10 +170,10 @@ describe("INV‑2 — a thread pulls its own document (never a previous room's)"
     expect(docMatchesRoom(h.nav.document(), LIST)).toBe(true);
   });
 
-  it("a transient (500) load failure is swallowed — room stays entered", () => {
+  it("a load without an answer (500) is told — room stays entered", () => {
     const h = harness();
     navigate(h, NODE_A, { fail: 500 });
-    expect(h.nav.inNav("idle")).toBe(true);
+    expect(h.nav.inNav("failedDoc")).toBe(true);
     expect(docMatchesRoom(h.nav.document(), NODE_A)).toBe(true);
   });
 });
@@ -346,6 +351,69 @@ describe("adoptRoom (explicit out-of-band adoption — no side effects, no threa
   });
 });
 
+describe("adoptAtRest (a writer that finishes late)", () => {
+  it("adopts at once when nothing is under way", () => {
+    const h = harness();
+    navigate(h, GENERAL);
+    h.nav.adoptAtRest(() => DESIGN);
+    expect(h.nav.room()).toEqual(DESIGN);
+  });
+
+  it("waits for the page on its way in, and asks only then", () => {
+    const h = harness();
+    navigate(h, NODE_A);
+    h.nav.enterRoom(NODE_B);
+    h.nav.threadSettled();
+    let asked = 0;
+    h.nav.adoptAtRest(() => (asked++, null));
+    expect([asked, h.nav.inNav("loadingDoc")]).toEqual([0, true]);
+    h.nav.docLoaded();
+    expect([asked, h.nav.room()]).toEqual([1, NODE_B]);
+    navigate(h, GENERAL);
+    expect(asked).toBe(1);
+  });
+
+  it.each([
+    ["New chat", (h: ReturnType<typeof harness>) => h.nav.newThread(), null],
+    ["another conversation", (h: ReturnType<typeof harness>) => h.nav.switchThread("t2"), "t2"],
+    ["another conversation by its link", (h: ReturnType<typeof harness>) => h.nav.enterRoom(NODE_B, "t2"), "t2"],
+    ["Back to another conversation", (h: ReturnType<typeof harness>) => h.nav.popstate(NODE_B, "t2"), "t2"],
+  ] as const)("%s while the page loads goes on waiting for it, and reads it once", (_, go, thread) => {
+    const h = harness();
+    navigate(h, NODE_A);
+    h.nav.enterRoom(NODE_B, "t1");
+    h.nav.threadSettled();
+    const loads = h.loads.length;
+    h.nav.adoptAtRest(() => (h.nav.document().status === "loaded" ? null : NODE_A));
+    go(h);
+    expect(h.nav.inNav("loadingDoc")).toBe(true);
+    expect(h.switches[h.switches.length - 1]).toEqual([NODE_B, thread]);
+    expect(h.loads.length).toBe(loads);
+    h.nav.docLoaded();
+    expect([h.nav.room(), h.nav.document()]).toMatchObject([NODE_B, { status: "loaded", nid: 2 }]);
+  });
+
+  it("leaves the discard question open, and adopts after Cancel", () => {
+    const h = harness();
+    navigate(h, NODE_A);
+    h.nav.setDirty(true);
+    h.nav.enterRoom(GENERAL);
+    h.nav.adoptAtRest(() => NODE_B);
+    expect(h.nav.inNav("confirmDiscard")).toBe(true);
+    h.nav.cancel();
+    expect([h.nav.inNav("idle"), h.nav.room()]).toEqual([true, NODE_B]);
+  });
+
+  it("a page still open from before does not replace a dead end, a new one does", () => {
+    const h = harness();
+    navigate(h, NODE_A, { fail: 403 });
+    h.nav.adoptAtRest(() => NODE_B);
+    expect(h.nav.inNav("deadEnd")).toBe(true);
+    h.nav.adoptAtRest(() => ({ kind: "draft" }));
+    expect(h.nav.room()).toEqual({ kind: "draft" });
+  });
+});
+
 describe("INV‑3 — the machine is the single writer of the document", () => {
   it("document identity tracks the room at every rest across a mixed burst", () => {
     const h = harness();
@@ -394,9 +462,11 @@ describe("draft room — a node-less New page has its own identity (never the Li
     navigate(h, DRAFT);
     navigate(h, { kind: "draft", thread: "thr_e" });
     expect(h.closes).toBe(closesBefore);
+    // Whatever is open and not that conversation's page closes (console-nav).
+    expect(h.others).toEqual([DRAFT.kind === "draft" ? (DRAFT.thread ?? null) : null, "thr_e"]);
   });
 
-  it("leaving the draft room for the List closes the doc (INV‑5 lock freed)", () => {
+  it("leaving the draft room for the List closes the doc (INV‑5)", () => {
     const h = harness();
     navigate(h, DRAFT);
     const closesBefore = h.closes;
@@ -428,81 +498,14 @@ describe("draft room — a node-less New page has its own identity (never the Li
   });
 });
 
-describe("INV‑4 — composer mode is a pure fn of thread status + lock region", () => {
+describe("INV‑4 — composer mode is a pure fn of thread status", () => {
   const NONE = { sealed: false, archived: false, pendingWrapup: false, noAgent: false };
-  it("honours the priority sealed → archived → pendingWrapup → noAgent → lockElsewhere → live", () => {
-    expect(composerMode({ ...NONE, sealed: true }, "mine")).toBe("sealed");
-    expect(composerMode({ ...NONE, archived: true }, "mine")).toBe("archived");
-    expect(composerMode({ ...NONE, sealed: true, archived: true }, "idle")).toBe("sealed");
-    expect(composerMode({ ...NONE, pendingWrapup: true }, "elsewhere")).toBe("pendingWrapup");
-    expect(composerMode(NONE, "elsewhere")).toBe("lockElsewhere");
-    expect(composerMode(NONE, "mine")).toBe("live");
-    expect(composerMode(NONE, "idle")).toBe("live");
-  });
-
-  it("treats `lost` and `elsewhere` identically (both freeze the composer)", () => {
-    expect(composerMode(NONE, "lost")).toBe("lockElsewhere");
-    expect(composerMode(NONE, "elsewhere")).toBe("lockElsewhere");
-  });
-
-  it("a studio with no agent freezes the composer (read-only), below thread end-states", () => {
-    // No agent + live lock → read-only: the transcript stays, nothing can run.
-    expect(composerMode({ ...NONE, noAgent: true }, "idle")).toBe("noAgent");
-    expect(composerMode({ ...NONE, noAgent: true }, "mine")).toBe("noAgent");
-    // Thread end-states still outrank it (a sealed thread reads as sealed)…
-    expect(composerMode({ ...NONE, sealed: true, noAgent: true }, "idle")).toBe("sealed");
-    expect(composerMode({ ...NONE, archived: true, noAgent: true }, "idle")).toBe("archived");
-    // …and it outranks the lock (no agent means no turn, whoever holds the pen).
-    expect(composerMode({ ...NONE, noAgent: true }, "elsewhere")).toBe("noAgent");
-  });
-});
-
-describe("INV‑5 — lock `mine` ⇒ an open document in an editing context", () => {
-  /** Read the lock region as page-lock would drive it via console-nav. */
-  const acquire = (h: ReturnType<typeof harness>, token = "t1") => {
-    h.nav.actor.send({ type: "LOCK_ACQUIRED", token });
-  };
-
-  it("the lock reaches `mine` only over a loaded node room", () => {
-    const h = harness();
-    navigate(h, NODE_A);
-    acquire(h);
-    expect(h.nav.lockRegion()).toBe("mine");
-    expect(h.nav.document()).toMatchObject({ status: "loaded", nid: 1 });
-    expect(roomStudio(h.nav.room())).toBe("content"); // an editing studio
-  });
-
-  it("a silent takeover moves `mine` → `elsewhere` (M2, no 409 needed)", () => {
-    const h = harness();
-    navigate(h, NODE_A);
-    acquire(h);
-    expect(h.nav.lockRegion()).toBe("mine");
-    // Our lock poll reports another holder without our write hitting the fence.
-    h.nav.actor.send({ type: "LOCK_HELD_OTHER", holder: "sam" });
-    expect(h.nav.lockRegion()).toBe("elsewhere");
-  });
-
-  it("releasing the lock (leaving the doc) returns the region to idle", () => {
-    const h = harness();
-    navigate(h, NODE_A);
-    acquire(h);
-    h.nav.actor.send({ type: "LOCK_RELEASE" });
-    expect(h.nav.lockRegion()).toBe("idle");
-  });
-
-  it("each settled lock state is reachable in one event from anywhere (reflection)", () => {
-    const h = harness();
-    navigate(h, NODE_A);
-    // idle → mine (no explicit acquiring step, as the reflection drives it)
-    h.nav.actor.send({ type: "LOCK_ACQUIRED", token: "t1" });
-    expect(h.nav.lockRegion()).toBe("mine");
-    // mine → elsewhere → mine (regained) → idle
-    h.nav.actor.send({ type: "LOCK_HELD_OTHER", holder: "x" });
-    expect(h.nav.lockRegion()).toBe("elsewhere");
-    h.nav.actor.send({ type: "LOCK_ACQUIRED", token: "t2" });
-    expect(h.nav.lockRegion()).toBe("mine");
-    h.nav.actor.send({ type: "LOCK_RELEASE" });
-    expect(h.nav.lockRegion()).toBe("idle");
+  it("honours the priority sealed → archived → pendingWrapup → noAgent → live", () => {
+    expect(composerMode({ sealed: true, archived: true, pendingWrapup: true, noAgent: true })).toBe("sealed");
+    expect(composerMode({ ...NONE, archived: true, pendingWrapup: true, noAgent: true })).toBe("archived");
+    expect(composerMode({ ...NONE, pendingWrapup: true, noAgent: true })).toBe("pendingWrapup");
+    expect(composerMode({ ...NONE, noAgent: true })).toBe("noAgent");
+    expect(composerMode(NONE)).toBe("live");
   });
 });
 
@@ -557,23 +560,6 @@ describe("Content blocks + Checks audit rooms (folded into the path, D3)", () =>
   });
 });
 
-describe("editor-lock region (structural scaffold — INV‑5 exercised in Phase 4)", () => {
-  it("runs in parallel with nav and walks idle → acquiring → mine → lost", () => {
-    const h = harness();
-    navigate(h, NODE_A);
-    const snap = () => h.nav.snapshot();
-    expect(snap().matches({ lock: "idle" })).toBe(true);
-    h.nav.actor.send({ type: "LOCK_ACQUIRING" });
-    expect(snap().matches({ lock: "acquiring" })).toBe(true);
-    h.nav.actor.send({ type: "LOCK_ACQUIRED", token: "t1" });
-    expect(snap().matches({ lock: "mine" })).toBe(true);
-    h.nav.actor.send({ type: "LOCK_WRITE_409" });
-    expect(snap().matches({ lock: "lost" })).toBe(true);
-    // The lock region does not perturb the nav region.
-    expect(h.nav.inNav("idle")).toBe(true);
-  });
-});
-
 describe("media room — a Media studio item shares the doc-load path (node-parity)", () => {
   it("entering a media room derives the media studio and kicks off the async load", () => {
     const h = harness();
@@ -599,10 +585,10 @@ describe("media room — a Media studio item shares the doc-load path (node-pari
     expect(h.nav.document()).toMatchObject({ status: "deadEnd", reason: "denied", nid: 42 });
   });
 
-  it("a transient (500) media load failure is swallowed — room stays entered", () => {
+  it("a media load without an answer (500) is told — room stays entered", () => {
     const h = harness();
     navigate(h, MEDIA, { fail: 500 });
-    expect(h.nav.inNav("idle")).toBe(true);
+    expect(h.nav.inNav("failedDoc")).toBe(true);
     expect(sameRoom(h.nav.room(), MEDIA)).toBe(true);
   });
 
@@ -751,5 +737,48 @@ describe("close-on-leave is PER DOC FAMILY (page-state vs media-state)", () => {
     navigate(h, SHELF);
     expect(h.closes).toBe(closesBefore + 1);
     expect(h.mediaCloses).toBe(mediaClosesBefore + 1);
+  });
+});
+
+describe("a document whose load got no answer (0681)", () => {
+  const PAGE: Room = { kind: "node", doc: "page", nid: 7, langcode: null };
+  const failed = () => {
+    const h = harness();
+    navigate(h, PAGE, { fail: 503 });
+    expect(h.nav.document()).toMatchObject({ status: "failed", nid: 7 });
+    return { h, before: h.loads.length };
+  };
+
+  it("is loaded by Try again", () => {
+    const { h, before } = failed();
+    h.nav.loadAgain();
+    expect(h.nav.document()).toMatchObject({ status: "loading", nid: 7 });
+    h.nav.docLoaded();
+    expect([h.loads.length, h.nav.document().status]).toEqual([before + 1, "loaded"]);
+  });
+
+  it("and by a click on its row, which was dead", () => {
+    const { h, before } = failed();
+    h.nav.enterRoom(PAGE);
+    expect(h.loads.length).toBe(before + 1);
+  });
+
+  it("another conversation about it reads it again too", () => {
+    const { h, before } = failed();
+    h.nav.switchThread("thr_b");
+    h.nav.docLoaded();
+    expect([h.loads.length, h.nav.document().status]).toEqual([before + 1, "loaded"]);
+  });
+
+  it("a page that is there is not loaded twice, and one that is gone not again", () => {
+    const h = harness();
+    navigate(h, PAGE);
+    h.nav.enterRoom(PAGE);
+    h.nav.loadAgain();
+    expect(h.loads.length).toBe(1);
+    const gone = harness();
+    navigate(gone, PAGE, { fail: 404 });
+    gone.nav.loadAgain();
+    expect(gone.loads.length).toBe(1);
   });
 });

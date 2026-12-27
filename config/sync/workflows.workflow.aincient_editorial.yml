@@ -59,7 +59,7 @@ type_settings:
       to: published
       weight: 4
     reject:
-      label: Reject
+      label: 'Take back to draft'
       from:
         - needs_review
       to: draft

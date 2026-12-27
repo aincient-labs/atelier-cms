@@ -148,7 +148,7 @@ if (in_array('--pages', $argv, TRUE)) {
 
 // aincient_pages/fonts/pairings: the curated pairings' families (0513), so a
 // pairing the studio offers renders with no third-party request and ships in
-// exports. The weights BrandRepository::fontLinkHref() asks for (400–800, upright),
+// exports. The weights the design tokens use (400–800, upright),
 // as a variable font where the family has one,
 // one stylesheet per family so a page and an export only pull what the brand
 // uses. Fraunces + Schibsted are already the always-on default pair.

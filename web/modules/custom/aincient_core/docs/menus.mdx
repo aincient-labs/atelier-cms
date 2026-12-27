@@ -3,17 +3,10 @@ title: "Header & footer menus"
 description: "Manage your navigation yourself in the Navigation & Pages room — links that track your pages, nest as deep as you like, and publish site-wide"
 ---
 
-The assistant shapes your layout and identity, but it doesn't touch your navigation — you manage the header and footer links yourself in the inline menu editor in the **Navigation & Pages** room, or add a page straight from the page itself.
-
-{/* VIDEO PLACEHOLDER (hidden) — walkthrough pending; see docs/demo/video-index.md.
-    When filmed, restore the embed:
-    <Frame><iframe className="w-full aspect-video rounded-xl"
-      src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Atelier — header and footer menus"
-      frameborder="0" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-      allowfullscreen></iframe></Frame> */}
+You manage the header and footer links in the inline menu editor in the **Navigation & Pages** room, or add a page straight from the page itself. The assistant can propose menu changes too, and you apply them.
 
 <Note>
-  Menus are yours to edit. The assistant won't add, rename, or reorder navigation links — it shapes the page content and brand around them.
+  Menus are yours to edit. The assistant never changes a link by itself: it proposes changes on a card, and nothing moves until you apply them and **Publish**.
 </Note>
 
 ## Open the menu editor
@@ -32,20 +25,24 @@ In either menu you can:
 - **Show or hide** a link with the **Shown** toggle.
 - **Remove** a link entirely.
 
-## Point a link at a page or a URL
+## Point a link at a page or an address
 
-Each link targets one of two things. Flip the **URL ｜ Page** switch under its label to choose:
+Each link has one **Link to…** box. Start typing and it suggests what you mean:
 
 <CardGroup cols={2}>
-  <Card title="Page" icon="file">
-    Pick one of your published pages. The link then **tracks** that page — it always points at the page's current published URL, so renaming or re-aliasing the page keeps the menu correct on its own.
+  <Card title="A page" icon="file">
+    Type part of a page's title or address and choose it. The link then **tracks** that page: it always points at the page's current address, so renaming or re-aliasing the page keeps the menu correct on its own. Drafts are listed too, marked **Draft**; the link stays hidden until the page is published.
   </Card>
-  <Card title="URL" icon="link">
-    Type any address — a path like `/workshops`, or a full external link like `https://…`.
+  <Card title="Any address" icon="link">
+    Type a path like `/workshops`, a section like `#faq`, or a full external link like `https://…`.
   </Card>
 </CardGroup>
 
-For Fernway Botanical Studio, you might set a **Page** link to your Care Guides page and a **URL** link to your Instagram — side by side in the same header.
+For Fernway Botanical Studio, you might link one item to your Care Guides page and another to your Instagram, side by side in the same header. A chosen page shows as a single row; its **⋯** menu replaces or removes it.
+
+## Ask the assistant
+
+Describe the change in chat, for example *"Add Workshops to the header after Care Guides"* or *"Move the Instagram link to the footer"*. The assistant answers with a card listing each change. **Apply** puts them into the room's draft so you can check them in the preview and the editor; **Publish** makes them live.
 
 ## Nest menus as deep as you like
 
@@ -66,7 +63,7 @@ The draft lives in your browser tab until you publish or discard it, so publish 
 
 <Steps>
   <Step title="Edit the menu">
-    Add, reorder, and re-point links in the Header or Footer tab. Your changes stay in an unsaved draft.
+    Add, reorder, and re-point links in the **Header and footer** view. Your changes stay in a draft in your browser tab.
   </Step>
   <Step title="Publish">
     Click **Publish**. The header and footer update **site-wide** immediately.

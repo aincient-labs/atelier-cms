@@ -30,6 +30,11 @@ services:
       # positional after it — only tests pass FALSE.
       - true
       - '@aincient_core.inference.provider_failure_log'
+      - '@aincient_core.inference.deadline'
+
+  # Until when the running turn has to be over.
+  aincient_core.inference.deadline:
+    class: Aincient\Inference\Deadline
 
   # Where a raised provider failure is left for this request's surfaces to find.
   # FlowDrop hands a failed node's error to the console as a STRING, so the
@@ -347,7 +352,11 @@ services:
   # Guzzle, not this, so it is constructed here rather than reused — and kept
   # separate from '@http_client' (Guzzle) which our own REST calls use.
   aincient_core.inference.http_client:
+    class: Aincient\Inference\TimedHttpClient
+    arguments: ['@aincient_core.inference.plain_http_client', '@aincient_core.inference.deadline']
+  aincient_core.inference.plain_http_client:
     class: Symfony\Component\HttpClient\NativeHttpClient
+    public: false
 
   logger.channel.aincient_core:
     parent: logger.channel_base
@@ -355,6 +364,11 @@ services:
 
   aincient_core.admin_landing_route_subscriber:
     class: Drupal\aincient_core\Routing\AdminLandingRouteSubscriber
+    tags:
+      - { name: event_subscriber }
+  # Updates keep the owner's roles and what they added to ours (0677, 0684).
+  Drupal\aincient_core\Hook\OwnRoles:
+    arguments: ['@config.storage', '@state', '@extension.list.module', '@?user.permissions']
     tags:
       - { name: event_subscriber }
   # Every Atelier write route requires X-CSRF-Token from a cookie session (0511).
@@ -508,3 +522,99 @@ services:
   aincient_core.search_index:
     class: Drupal\aincient_core\Search\SearchIndex
     arguments: ['@database', '@state', '@aincient_core.docs_corpus']
+
+  # ── Shared drafts (docs/shared-drafts.md, 0623–0627) ──────────────────────
+  # What every install and upgrade does before pages are edited (0656).
+  aincient_core.shared_drafts_preparation:
+    class: Drupal\aincient_core\WorkingCopy\SharedDraftsPreparation
+    arguments: ['@state', '@module_handler']
+  # The kinds of document that can have drafts, tagged
+  # `aincient_core.working_copy_kind` by the module that owns them (pages:
+  # aincient_pages): content rules, lifecycle and access, each its own service.
+  aincient_core.working_copy_kinds:
+    class: Drupal\aincient_core\WorkingCopy\WorkingCopyKinds
+    arguments:
+      - !tagged_iterator aincient_core.working_copy_kind
+  # The drafts engine (docs/shared-drafts.md): channels → front door → ops
+  # pool → process(page) → answers.
+  aincient_core.drafts.store:
+    class: Drupal\aincient_core\WorkingCopy\Engine\DraftStore
+    arguments: ['@database', '@aincient_core.working_copy_kinds', '@datetime.time']
+  # Who the numbers in a draft are, for people to read; may a sender do this now.
+  aincient_core.drafts.people:
+    class: Drupal\aincient_core\WorkingCopy\Access\DraftPeople
+    arguments: ['@entity_type.manager', '@date.formatter', '@?user.data', '@file_url_generator']
+  aincient_core.drafts.gate:
+    class: Drupal\aincient_core\WorkingCopy\Access\DraftGate
+    arguments: ['@entity_type.manager', '@account_switcher', '@aincient_core.drafts.grants', '@aincient_core.drafts.pens']
+  aincient_core.drafts.channels:
+    class: Drupal\aincient_core\WorkingCopy\Engine\DraftChannels
+    arguments: ['@database', '@uuid', '@datetime.time', '@aincient_core.drafts.policy', '@flood']
+  aincient_core.drafts.policy:
+    class: Drupal\aincient_core\WorkingCopy\Engine\DraftPolicy
+    arguments: ['@config.factory']
+  # Who is writing now, whose pen is tied, who only watches (0658).
+  aincient_core.drafts.login:
+    class: Drupal\aincient_core\WorkingCopy\Access\DraftLogin
+    arguments: ['@authentication_collector', '@request_stack']
+  aincient_core.drafts.pens:
+    class: Drupal\aincient_core\WorkingCopy\Access\DraftPens
+    arguments: ['@aincient_core.drafts.store', '@datetime.time', '@aincient_core.drafts.login', '@aincient_core.drafts.people']
+  aincient_core.drafts.intake:
+    class: Drupal\aincient_core\WorkingCopy\Engine\DraftIntake
+    arguments: ['@database', '@aincient_core.drafts.channels', '@aincient_core.drafts.store', '@aincient_core.working_copy_kinds', '@aincient_core.drafts.policy', '@flood', '@datetime.time', '@aincient_core.drafts.gate', '@aincient_core.drafts.people']
+  aincient_core.drafts.processor:
+    class: Drupal\aincient_core\WorkingCopy\Engine\DraftProcessor
+    arguments: ['@aincient_core.drafts.store', '@aincient_core.drafts.channels', '@aincient_core.working_copy_kinds', '@datetime.time', '@logger.channel.aincient_core', '@aincient_core.drafts.gate', '@aincient_core.drafts.people']
+  # Start new (people with the permission) and the machine Record
+  # grant, read as an explicit role grant (never hasPermission()).
+  aincient_core.drafts.grants:
+    class: Drupal\aincient_core\WorkingCopy\Access\DraftGrants
+    arguments: ['@entity_type.manager']
+  # Cron's cleanup: retention, idle drafts, version + pool pruning, channels.
+  aincient_core.drafts.cleanup:
+    class: Drupal\aincient_core\WorkingCopy\Engine\DraftCleanup
+    arguments: ['@aincient_core.drafts.store', '@aincient_core.working_copy_kinds', '@aincient_core.drafts.policy', '@state', '@datetime.time', '@logger.channel.aincient_core']
+  # How they are doing, for the status report (0668).
+  aincient_core.drafts.health:
+    class: Drupal\aincient_core\WorkingCopy\Engine\DraftHealth
+    arguments: ['@aincient_core.drafts.store', '@state', '@datetime.time']
+  # Warnings and errors of the whole site, to the container's log (0668).
+  aincient_core.container_log:
+    class: Drupal\aincient_core\Logger\ContainerLog
+    tags:
+      - { name: logger }
+  # A document's first version, before any draft of it (0633): a page's
+  # translation.
+  aincient_core.drafts.creation:
+    class: Drupal\aincient_core\WorkingCopy\Engine\DraftCreation
+    arguments: ['@aincient_core.drafts.store', '@aincient_core.working_copy_kinds', '@aincient_core.drafts.gate']
+  # Who works on a page's draft, before a person joins it (0626).
+  aincient_core.drafts.progress:
+    class: Drupal\aincient_core\WorkingCopy\Access\DraftProgress
+    arguments: ['@aincient_core.drafts.store', '@aincient_core.drafts.grants', '@entity_type.manager', '@datetime.time', '@aincient_core.drafts.people']
+  aincient_core.drafts.answers:
+    class: Drupal\aincient_core\WorkingCopy\Engine\DraftAnswers
+    arguments: ['@aincient_core.drafts.store']
+  # The one door for a batch (0655): HTTP and agents on the server.
+  aincient_core.drafts.writer:
+    class: Drupal\aincient_core\WorkingCopy\Engine\DraftWriter
+    arguments: ['@aincient_core.drafts.intake', '@aincient_core.drafts.processor', '@aincient_core.drafts.answers', '@aincient_core.drafts.deferred', '@logger.channel.aincient_core']
+  aincient_core.drafts.agent:
+    class: Drupal\aincient_core\WorkingCopy\Engine\DraftAgent
+    arguments: ['@aincient_core.working_copy_kinds', '@aincient_core.drafts.store', '@aincient_core.drafts.channels', '@aincient_core.drafts.writer', '@aincient_core.drafts.people', '@aincient_core.drafts.gate']
+  # A push that found the page busy: processed on kernel terminate (0627).
+  aincient_core.drafts.deferred:
+    class: Drupal\aincient_core\WorkingCopy\Engine\DraftDeferred
+    arguments: ['@aincient_core.drafts.processor', '@logger.channel.aincient_core']
+    tags:
+      - { name: needs_destruction }
+  # Work that is done once, however often it is asked for (docs/requests.md).
+  aincient_core.once:
+    class: Drupal\aincient_core\Once\Once
+    arguments: ['@database', '@datetime.time']
+  aincient_core.once_subscriber:
+    class: Drupal\aincient_core\EventSubscriber\OnceSubscriber
+    arguments: ['@aincient_core.once', '@current_user']
+    tags:
+      - { name: event_subscriber }

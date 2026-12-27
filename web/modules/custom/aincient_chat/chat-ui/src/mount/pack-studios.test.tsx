@@ -19,15 +19,22 @@ import type { StudioMountContext } from "./contract";
 
 const appended = vi.hoisted(() => [] as string[]);
 
-vi.mock("../aui", () => ({
-  useConsoleThread: () => ({}),
-  sendTurn: (_thread: unknown, text: string) => {
+vi.mock("../turn-queue", () => ({
+  hasQueue: () => false,
+  sendTurn: (text: string) => {
     appended.push(text);
+    return "1";
   },
 }));
 
-import { kitIcon, loadPackStudio, mountProblem, packStudioRows, resetPackCsrfToken } from "./pack-studios";
+import { kitIcon, loadPackStudio, mountProblem, packStudioRows } from "./pack-studios";
+import { resetCsrf } from "../csrf";
+import { consoleNav } from "../console-nav";
+import { consolePhase } from "../console-phase";
 import { ChatBubbleIcon, ShieldCheckIcon } from "../kit/icons";
+import { dirtyWords, isPageDirty, leaveCustomStudio, setLeaveGuard } from "../page-dirty";
+import { activeStudioKey } from "../flow";
+import { GIVE_UP_MS, isPackLoading } from "./pack-phase";
 
 type Settings = Record<string, unknown>;
 
@@ -64,7 +71,7 @@ async function renderStudio(mod: unknown, onClose = () => {}) {
 
 beforeEach(() => {
   appended.length = 0;
-  resetPackCsrfToken();
+  resetCsrf();
   setShell({ basePath: "/atelier", apiBase: "/atelier", studios: { acme_leads: { default: "x", agents: [] } } });
 });
 
@@ -129,6 +136,120 @@ describe("mount and unmount", () => {
   });
 });
 
+describe("phase, ready and unsaved changes (0647)", () => {
+  const leaving = (on: boolean, to: string = "content") => {
+    vi.spyOn(consoleNav, "inNav").mockImplementation((state) => on && state === "switching");
+    vi.spyOn(consoleNav, "studio").mockImplementation(() => to as never);
+    act(() => tellNav());
+  };
+  let tellNav = () => {};
+  beforeEach(() => {
+    vi.spyOn(consoleNav, "subscribe").mockImplementation((cb) => ((tellNav = cb as () => void), () => undefined));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    setLeaveGuard((go) => go());
+  });
+
+  it("a studio that says nothing is ready once mount returns", async () => {
+    const { mod, calls } = fakeModule();
+    await renderStudio(mod);
+    expect([calls.ctx!.phase, calls.el!.dataset.phase, isPackLoading()]).toEqual(["ready", "ready", false]);
+  });
+
+  it("one that is loading says when it is ready, and the console's phase follows", async () => {
+    const { mod, calls } = fakeModule();
+    const seen: string[] = [];
+    const bad = vi.spyOn(console, "error").mockImplementation(() => {});
+    const view = await renderStudio({
+      ...mod,
+      mount(el: HTMLElement, ctx: StudioMountContext) {
+        ctx.onPhase(() => {
+          throw new Error("theirs");
+        });
+        ctx.onPhase((p) => seen.push(p));
+        return { ...mod.mount(el, ctx), loading: true };
+      },
+    });
+    expect([calls.ctx!.phase, calls.el!.dataset.phase, consolePhase()]).toEqual(["loading", "loading", "loading"]);
+    calls.ctx!.ready();
+    expect([calls.ctx!.phase, calls.el!.dataset.phase, consolePhase()]).toEqual(["ready", "ready", "ready"]);
+    // The room gets its conversation, or another one: nobody leaves.
+    leaving(true, activeStudioKey() ?? "");
+    leaving(false);
+    leaving(true);
+    leaving(false);
+    expect(seen).toEqual(["loading", "ready", "leaving", "ready"]);
+    expect(bad).toHaveBeenCalledTimes(4);
+    view.unmount();
+    expect(isPackLoading()).toBe(false);
+  });
+
+  it("is not waited for for ever, nor when it was ready at once", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { mod, calls } = fakeModule({ mount: (el: HTMLElement, ctx: StudioMountContext) => ({ ...fake.mod.mount(el, ctx), loading: true }) });
+    const fake = fakeModule();
+    await renderStudio(mod);
+    expect(calls.ctx).toBeNull();
+    expect(fake.calls.ctx!.phase).toBe("loading");
+    vi.advanceTimersByTime(GIVE_UP_MS);
+    expect(fake.calls.ctx!.phase).toBe("ready");
+    expect(warn).toHaveBeenCalledOnce();
+    cleanup();
+    await renderStudio({ apiVersion: 1, mount: (_: HTMLElement, ctx: StudioMountContext) => (ctx.ready(), { loading: true }) });
+    expect(isPackLoading()).toBe(false);
+  });
+
+  it("asks before it is left while it has unsaved changes, by whatever way", async () => {
+    const { mod, calls } = fakeModule();
+    const onClose = vi.fn();
+    const asked: (() => void)[] = [];
+    setLeaveGuard((go) => (isPageDirty() ? asked.push(go) : go()));
+    const view = await renderStudio(mod, onClose);
+    calls.ctx!.setDirty(true);
+    expect(dirtyWords()).toBe("The Leads studio has unsaved changes. Leaving it may lose them: save them first to keep them.");
+    calls.ctx!.close();
+    expect(onClose).not.toHaveBeenCalled();
+    asked[0]();
+    expect(onClose).toHaveBeenCalledOnce();
+    calls.ctx!.setDirty(false);
+    calls.ctx!.close();
+    expect(onClose).toHaveBeenCalledTimes(2);
+    calls.ctx!.setDirty(true);
+    view.unmount();
+    expect(isPageDirty()).toBe(false);
+  });
+
+  it("is not left for another studio by what happens in the chat", async () => {
+    const asked: (() => void)[] = [];
+    setLeaveGuard((go) => (isPageDirty() ? asked.push(go) : go()));
+    const { mod, calls } = fakeModule();
+    await renderStudio(mod);
+    const go = vi.fn();
+    leaveCustomStudio(go, true);
+    leaveCustomStudio(go);
+    expect(go).toHaveBeenCalledTimes(2);
+    calls.ctx!.setDirty(true);
+    leaveCustomStudio(go, true);
+    expect([go.mock.calls.length, asked.length]).toEqual([2, 0]);
+    leaveCustomStudio(go);
+    expect([go.mock.calls.length, asked.length]).toEqual([2, 1]);
+    asked[0]();
+    expect(go).toHaveBeenCalledTimes(3);
+  });
+
+  it("does nothing any more once it is gone", async () => {
+    const { mod, calls } = fakeModule();
+    const view = await renderStudio(mod);
+    view.unmount();
+    calls.ctx!.setDirty(true);
+    calls.ctx!.ready();
+    expect([isPageDirty(), isPackLoading()]).toEqual([false, false]);
+  });
+});
+
 describe("degrade, never crash", () => {
   it("a module without mount is a named placeholder", async () => {
     await renderStudio({ apiVersion: 1 });
@@ -143,14 +264,18 @@ describe("degrade, never crash", () => {
   });
 
   it("a mount that throws is a named placeholder, logged", async () => {
+    let late: StudioMountContext | undefined;
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     await renderStudio({
       apiVersion: 1,
-      mount() {
+      mount(_: HTMLElement, ctx: StudioMountContext) {
+        late = ctx;
         throw new Error("boom");
       },
     });
     expect(screen.getByRole("alert").textContent).toMatch(/stopped with an error/);
+    late!.setDirty(true);
+    expect(isPageDirty()).toBe(false);
     expect(error).toHaveBeenCalled();
     error.mockRestore();
   });

@@ -1,0 +1,18 @@
+{
+  "about": "Colour contrast, the same in PHP (ColorContrast) and in the browser (aincient_brand/ui/colour.ts): two colours and their ratio, null when one cannot be read.",
+  "examples": [
+    ["#000", "#ffffff", 21],
+    ["#767676", "#fff", 4.54],
+    ["rgb(255, 255, 255)", "rgba(0 0 0 / 50%)", 21],
+    ["rgb(100% 0% 0%)", "white", null],
+    ["oklch(97% 0 none)", "oklch(20.5% 0 none)", 16.42],
+    ["oklch(0.97 0 0)", "oklch(20.5% 0 0deg)", 16.42],
+    ["oklch(none none none)", "#fff", 21],
+    ["OKLCH(97% 0 NONE)", "#000", 19.25],
+    ["oklch(x 0 0)", "#fff", null],
+    ["rgb(10px 0 0)", "#fff", null],
+    ["#12345", "#fff", null],
+    ["", "#fff", null],
+    ["var(--color-red-500)", "#fff", null]
+  ]
+}

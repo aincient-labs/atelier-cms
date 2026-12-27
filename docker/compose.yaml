@@ -18,6 +18,13 @@
 
 name: atelier
 
+# Docker keeps container logs for ever unless told otherwise.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   db:
     # pgvector/pgvector:pg16-trixie = official postgres:16 (Debian trixie) + the pgvector extension
@@ -34,6 +41,7 @@ services:
       test: ["CMD-SHELL", "pg_isready -U aincient -d aincient"]
       interval: 10s
       retries: 10
+    logging: *logging
     restart: unless-stopped
 
   app:
@@ -72,6 +80,7 @@ services:
       - files:/opt/drupal/web/sites/default/files
       - private:/opt/drupal/private          # snapshots live here
       - upgrade-signal:/shared                # the flag the console writes
+    logging: *logging
     restart: unless-stopped
 
   edge:
@@ -87,6 +96,7 @@ services:
     volumes:
       - ./edge.conf:/etc/nginx/conf.d/default.conf:ro
       - private:/srv/private:ro               # frozen/current + snapshots
+    logging: *logging
     restart: unless-stopped
 
   updater:
@@ -119,6 +129,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock   # PRIVILEGED — see README
       - ..:/project:ro                              # compose files + Dockerfile
       - upgrade-signal:/shared                      # reads /shared/upgrade.request
+    logging: *logging
     restart: unless-stopped
 
 volumes:

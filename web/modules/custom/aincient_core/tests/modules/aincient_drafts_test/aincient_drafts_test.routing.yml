@@ -1,0 +1,6 @@
+aincient_drafts_test.save_nodes:
+  path: '/aincient-drafts-test/save'
+  defaults:
+    _controller: '\Drupal\aincient_drafts_test\Controller\SaveNodes::save'
+  requirements:
+    _access: 'TRUE'

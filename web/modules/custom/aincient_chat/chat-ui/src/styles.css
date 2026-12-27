@@ -17,6 +17,7 @@
 @import "./tokens.generated.css";
 /* The kit's primitives come before every feature rule (kit/kit.css says why). */
 @import "./kit/kit.css";
+@import "./who-is-writing.css";
 
 /* Scoped border-box reset — the host page doesn't guarantee one, and under
    content-box every "width: 100% + padding" combo overflows (the composer
@@ -138,17 +139,6 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .ain-threadlist { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 12px; gap: 10px; }
-.ain-newchat {
-  /* Same control metrics as .ain-topbtn (md height, 0517), just stretched
-     full-width — both "new chat" affordances read as one control. */
-  display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; cursor: pointer;
-  background: transparent; color: var(--ain-color-text);
-  border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md);
-  height: var(--ain-size-control-md); padding: 0 12px; font: inherit; font-size: var(--ain-font-size-md); line-height: 16px;
-  transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out);
-}
-.ain-newchat:hover { border-color: var(--ain-color-text); }
-.ain-newchat:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
 .ain-threadlist__scroll {
   overflow-y: auto; display: flex; flex-direction: column; gap: 2px;
   /* Room for the active card's 2px hard shadow at the edges; the right side
@@ -561,7 +551,7 @@
 .ain-suggestions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 8px; }
 .ain-suggestion {
   border: 1px solid var(--ain-color-border); background: transparent; color: var(--ain-color-text);
-  padding: 9px 14px; border-radius: var(--ain-radius-md); font-size: var(--ain-font-size-md); cursor: pointer;
+  padding: 9px 14px; border-radius: var(--ain-radius-md); font-size: var(--ain-font-size-md); cursor: pointer; font-family: inherit;
   transition: border-color var(--ain-motion-xs) var(--ain-motion-ease-out);
 }
 /* Hover = the hairline darkens to ink, the secondary-button grammar. */
@@ -659,6 +649,17 @@
    (ThreadPrimitive.ScrollToBottom returns no handler). Hide it then — but keep
    its box, so the composer doesn't jump 34px when it comes and goes. */
 .ain-scrollbtn:disabled { visibility: hidden; }
+
+/* messages that have not left yet, above the box */
+.ain-queue { list-style: none; margin: 0 0 10px; padding: 0; display: grid; max-height: 40vh; overflow-y: auto; border-block: var(--ain-rule-row); }
+.ain-queue__entry { display: grid; gap: 4px; padding: 10px 0; }
+.ain-queue__entry + .ain-queue__entry { border-top: var(--ain-rule-row); }
+.ain-queue__text { margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.ain-queue__why, .ain-queue__files { margin: 0; color: var(--ain-color-text-muted); font-size: var(--ain-font-size-sm); line-height: 1.4; }
+.ain-queue__elsewhere { margin: 0 0 10px; padding: 10px 0; border-block: var(--ain-rule-row); }
+.ain-queue__ways { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.ain-queue__edit { width: 100%; resize: vertical; font: inherit; line-height: 1.5; color: var(--ain-color-text); background: var(--ain-color-surface); border: 0; border-bottom: 1px solid var(--ain-color-text); border-radius: 0; padding: 6px 8px; }
+.ain-composer__stopping { color: var(--ain-color-text-muted); font-size: var(--ain-font-size-sm); }
 
 /* composer */
 .ain-composer-dock { padding: 12px 20px 18px; max-width: var(--ain-size-column-max); margin: 0 auto; width: 100%; }
@@ -940,6 +941,7 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
 /* The prompt is rendered markdown: regular weight so **emphasis** can speak,
    bubble-style paragraph rhythm. */
 .ain-hitl__prompt { font-size: var(--ain-font-size-md); line-height: 1.55; color: var(--ain-color-text); }
+.ain-hitl__back { margin: 0; font-size: var(--ain-font-size-sm); color: var(--ain-color-danger); }
 .ain-hitl__prompt :where(p, ul, ol) { margin: 0 0 .6em; }
 .ain-hitl__prompt :where(p, ul, ol):last-child { margin-bottom: 0; }
 .ain-hitl__prompt ul, .ain-hitl__prompt ol { padding-left: 1.3em; }
@@ -1360,13 +1362,13 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
 /* Fields */
 .ain-wiz__field { display: flex; flex-direction: column; gap: 6px; }
 .ain-wiz__label { font-family: var(--ain-font-body); font-size: var(--ain-font-size-md); font-weight: 400; color: var(--ain-color-text-muted); }
-.ain-wiz__input, .ain-wiz__select {
+.ain-wiz__input {
   width: 100%; padding: 10px 12px; font: inherit; font-size: var(--ain-font-size-md);
   color: var(--ain-color-text); background: var(--ain-color-surface-raised);
   border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md);
 }
 /* Focus = ink border + the 2px ink outline (nothing glows). */
-.ain-wiz__input:focus, .ain-wiz__select:focus {
+.ain-wiz__input:focus {
   border-color: var(--ain-color-text); outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px;
 }
 .ain-wiz__field-row { display: flex; gap: 8px; align-items: stretch; }
@@ -1592,6 +1594,9 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
   min-width: 0;
   background: var(--ain-color-surface); border-left: 1px solid var(--ain-color-border);
 }
+/* A studio's rail fades in where the last one was (brand.md §4: at most a
+   crossfade). The placeholder rail has its own fade. */
+.ain-workspace--split > .ain-studio__rail:not(.ain-studio-loading) { animation: ain-fade-in var(--ain-motion-s) var(--ain-motion-ease-out); }
 /* --- shared panel head: chat · preview · editor rail ---
    One height + one border (the `<PanelBar>` component) so the three column
    heads line up flush across their seams however the workspace is split. The
@@ -1662,6 +1667,13 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
 .ain-studio__statebadge-sub { font-weight: 400; color: var(--ain-color-text-muted); }
 .ain-studio__modnote { flex: 1 1 auto; min-width: 0; font-size: var(--ain-font-size-sm); color: var(--ain-color-text-muted); }
 
+/* Locked drafts (locked-drafts.tsx): what was never saved, then the page as it was. */
+.ain-lockeddrafts { width: min(960px, calc(100vw - 32px)); max-width: none; }
+.ain-lockeddrafts__reason { margin: 0; font-size: var(--ain-font-size-md); color: var(--ain-color-text); }
+.ain-lockeddrafts__changes { display: grid; gap: 10px; margin: 0; }
+.ain-lockeddrafts__changes dt { font-size: var(--ain-font-size-sm); color: var(--ain-color-text-muted); }
+.ain-lockeddrafts__changes dd { margin: 2px 0 0; font-size: var(--ain-font-size-md); line-height: 1.5; color: var(--ain-color-text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.ain-lockeddrafts__page { width: 100%; height: 50vh; min-height: 240px; flex: none; border: 0; border-top: var(--ain-rule-block); }
 /* Stale-write conflict / editor-lock banner (HTTP 409, "Take over") — needs
    attention but is not an error, so it takes the ochre WAITING bar (0501: red
    only means something is wrong). */
@@ -1962,9 +1974,26 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
    < rail sheet 1090. The top bar sits above the workspace, so the pinned
    Discard/Publish/Edit controls stay clickable over any scrim. */
 
+/* The step before a page goes live or to review (going-live.tsx, 0653). */
+.ain-goinglive { width: 520px; }
+.ain-goinglive__list { list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow-y: auto; border-block: 1px solid var(--ain-color-border); }
+.ain-goinglive__list > li { display: flex; flex-direction: column; gap: 2px; padding: 9px 2px; font-size: var(--ain-font-size-md); line-height: 1.5; }
+.ain-goinglive__list > li + li { border-top: 1px solid var(--ain-color-border); }
+.ain-goinglive__label { font-weight: 500; color: var(--ain-color-text); }
+.ain-goinglive__text { color: var(--ain-color-text); white-space: pre-line; overflow-wrap: anywhere; }
+.ain-goinglive__gone { color: var(--ain-color-text-muted); white-space: pre-line; overflow-wrap: anywhere; }
+.ain-goinglive__by, .ain-goinglive__again { margin: 0; font-size: var(--ain-font-size-sm); color: var(--ain-color-text-muted); }
+.ain-goinglive__again { color: var(--ain-color-text); }
+.ain-goinglive__advice { margin: 0; font-size: var(--ain-font-size-md); line-height: 1.5; color: var(--ain-color-text); }
+.ain-goinglive__advice strong { font-weight: 500; }
+.ain-goinglive__advice ul { margin: 2px 0 0; padding-left: 18px; }
+
 /* top-bar studio controls (Discard/Publish/leave portal here from the studio) */
 .ain-studio-actions { display: inline-flex; align-items: center; gap: 8px; }
 .ain-studio-actions:empty { display: none; }
+/* On the way to another studio, the old one's Publish and Discard are gone with
+   the click (0647): nobody presses them on what is no longer there. */
+.ain-shell[data-next-studio] .ain-studio-actions { visibility: hidden; }
 /* The page lifecycle bar (page-lifecycle-bar.tsx, DECISIONS 0454): state chip ·
    Save draft · one primary with a menu. A hairline after it sets the page's
    verbs apart from the window controls (close, language, account). */
@@ -1986,8 +2015,13 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
 /* Shown only when the rail is a sheet (sheet breakpoints turn these on). */
 .ain-topbar__edittoggle,        /* reveal the rail */
 .ain-studio__sheetclose,        /* dismiss the rail sheet (in the rail head) */
+.ain-convopeek,                 /* the answer in one line, while the conversation is dropped */
 .ain-composer__convotoggle      /* lift the conversation (in the composer) */
   { display: none; }
+
+/* a studio's messages while its rail is a closed sheet (StudioMessages) */
+.ain-studio-messages { flex: none; max-height: 40vh; overflow-y: auto; background: var(--ain-color-surface); }
+.ain-studio-messages:empty { display: none; }
 
 /* scrim behind a summoned sheet — anchored to the split workspace */
 .ain-studio__scrim {
@@ -2041,6 +2075,9 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
   }
   .ain-shell--studio .ain-workspace__chat .ain-thread { flex: none; }
   .ain-shell--studio .ain-composer__convotoggle { display: inline-grid; place-items: center; }
+  .ain-shell--studio:not([data-studio-convo="open"]) .ain-convopeek:not(:empty) { display: block; margin-bottom: 8px; }
+  .ain-convopeek .ain-btn { width: 100%; justify-content: flex-start; text-align: start; }
+  .ain-convopeek__words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ain-shell--studio .ain-composer-dock { border-top: 1px solid var(--ain-color-border); background: var(--ain-color-surface); }
 
   /* messages = cover sheet sitting just above the docked composer */
@@ -2312,17 +2349,6 @@ textarea.ain-field__input--mono { font-family: var(--ain-font-mono); line-height
 }
 .ain-mediapick__check svg { width: var(--ain-size-icon-sm); height: var(--ain-size-icon-sm); }
 
-/* Embed + global-block reference controls (Phase 4b/5). */
-.ain-embed__control { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.ain-embed__current {
-  flex: 1; min-width: 0; font-size: var(--ain-font-size-sm); color: var(--ain-color-text);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.ain-embed__none { color: var(--ain-color-text-muted); }
-.ain-embed__bundle {
-  margin-left: 6px; font-size: var(--ain-font-size-xs); color: var(--ain-color-text-muted);
-}
-
 /* ---------------------------------------------------------------- end-state
    The shared "this context is a dead-end — here's what to do next" pane
    (thread-end-state.tsx). Two mountings: --composer replaces the chat composer
@@ -2468,3 +2494,19 @@ textarea.ain-field__input--mono { font-family: var(--ain-font-mono); line-height
   .ain-thinking[data-stage] .ain-thinking__cells span:nth-child(n) { animation: none; opacity: .6; }
   .ain-preview__progress.is-active::after { animation: none; width: 100%; opacity: .6; }
 }
+
+/* --- Signed out (signed-out.tsx): over everything, at the foot, nothing hidden --- */
+.ain-signedout {
+  position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 1400;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
+  max-width: min(640px, calc(100vw - 32px)); padding: 12px 16px;
+  background: var(--ain-color-surface); color: var(--ain-color-text);
+  border: 1px solid var(--ain-color-danger); border-radius: var(--ain-radius-md);
+  font-size: var(--ain-font-size-md);
+}
+.ain-signedout[data-tone="wait"] { margin: 0; border-color: var(--ain-color-border); color: var(--ain-color-text-muted); }
+/* Nothing went wrong here: beside the list, not over the message box, and above
+   a sentence that says something did. */
+.ain-undo { left: 16px; transform: none; border-color: var(--ain-color-border); }
+[role="alert"]:not(:empty) ~ [role="status"] > .ain-undo { bottom: 84px; }
+.ain-signedout a { color: inherit; font-weight: 600; text-decoration: underline; }

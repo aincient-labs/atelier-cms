@@ -39,6 +39,8 @@ thirdPartySettings:
       image: ''
     prop_vocab:
       claim: 'the single bold claim sentence shown beside the product shot.'
+    fields:
+      claim: { label: 'Claim', control: multiline }
     image_props:
       image: { style: large }
     stylesheet: assets/atelier-test-pack.css

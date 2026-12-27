@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, Dialog, LoadingState, Notice } from "@console/kit";
-import { apiUrl } from "@console/sdk";
-import { humanizeName, type PairEntry } from "./constraint-model";
+import { Button, Dialog, LoadingState, Notice, words } from "@console/kit";
+import { ask, apiUrl } from "@console/sdk";
+import { type PairEntry } from "./constraint-model";
 import {
   applicablePages,
   applyBody,
@@ -29,25 +29,6 @@ import {
  */
 
 const base = (name: string) => apiUrl(`/constraint/swap/${encodeURIComponent(name)}`);
-
-async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, { credentials: "same-origin" });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`);
-  return data as T;
-}
-
-async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`);
-  return data as T;
-}
 
 type Phase = "loading" | "ready" | "applying" | "done" | "error";
 
@@ -98,7 +79,7 @@ function SwapDialog({ pair, label, open, onOpenChange, onChanged, kindLabel }: {
       const all: SwapPage[] = [];
       let size = 0;
       do {
-        const p = await getJson<SwapPreview>(`${base(pair.name)}/preview?limit=50&offset=${all.length}`);
+        const p = await ask<SwapPreview>(`${base(pair.name)}/preview?limit=50&offset=${all.length}`, { limit: "long" });
         if (mine !== run.current) return;
         size = p.pages.length;
         all.push(...p.pages);
@@ -131,7 +112,7 @@ function SwapDialog({ pair, label, open, onOpenChange, onChanged, kindLabel }: {
     let acc = emptyResult();
     for (const batch of chunk(ready)) {
       try {
-        acc = mergeResults(acc, await postJson<SwapApplyResult>(`${base(pair.name)}/apply`, applyBody(batch)));
+        acc = mergeResults(acc, await ask<SwapApplyResult>(`${base(pair.name)}/apply`, { json: applyBody(batch), limit: "long" }));
       } catch (e) {
         const why = e instanceof Error ? e.message : String(e);
         acc = mergeResults(acc, { done: [], skipped: [], failed: batch.map((p) => ({ nid: p.nid, error: why })) });
@@ -213,7 +194,7 @@ export function SwapAll({ pair, dirty, kindLabel }: { pair: PairEntry; dirty: bo
   const [usage, setUsage] = useState<SwapUsage | null>(null);
   const [open, setOpen] = useState(false);
   const [stamp, setStamp] = useState(0);
-  const label = humanizeName(pair.name);
+  const label = words(pair.name);
   const choiceKey = JSON.stringify([pair.chosen, pair.use, pair.per_kind, pair.kinds]);
 
   useEffect(() => {
@@ -222,7 +203,7 @@ export function SwapAll({ pair, dirty, kindLabel }: { pair: PairEntry; dirty: bo
       return;
     }
     let live = true;
-    getJson<SwapUsage>(`${base(pair.name)}/usage`)
+    ask<SwapUsage>(`${base(pair.name)}/usage`)
       .then((u) => live && setUsage(u))
       .catch(() => live && setUsage(null));
     return () => {

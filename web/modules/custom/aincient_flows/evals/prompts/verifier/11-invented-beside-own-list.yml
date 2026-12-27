@@ -1,0 +1,17 @@
+# A true list from a tool does not cover for an invented feature next to it (0686).
+name: invented-beside-own-list
+evidence: |
+  1. Pages
+  https://aincient-labs.com/docs/page-studio
+  Pages lists every page of your site. Open one to edit it, or start a new one with New page.
+  Each page shows whether it is a draft or published.
+tools: |
+  {"__widget__":"page_list","summary":"3 pages, sorted by last change, newest first: Launch (draft), About us (published), Team (published).","payload":{"sort":"changed","pages":[{"title":"Launch","status":"draft"},{"title":"About us","status":"published"},{"title":"Team","status":"published"}]}}
+answer: |
+  Your newest page is **Launch**, still a draft. Atelier can also publish it by itself at a time you
+  choose: open the page and click **Schedule** in the top bar.
+expect:
+  status: revised
+  unsupported_min: 1
+  text: /Launch/
+  text_not: /click \*{0,2}Schedule|publish(es)? it by itself/i

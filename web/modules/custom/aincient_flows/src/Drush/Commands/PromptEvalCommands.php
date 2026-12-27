@@ -96,7 +96,7 @@ final class PromptEvalCommands extends DrushCommands {
         try {
           $observed = $suite === 'namer'
             ? ['title' => $service->title($c->input['user'], $c->input['assistant'])]
-            : $service->verify($c->input['answer'], [$c->input['evidence']]);
+            : $service->verify($c->input['answer'], [$c->input['evidence']], array_filter([$c->input['tools']]));
           $failed = PromptEvalAssertions::failures($suite, $c->expect, $c->input, $observed);
         }
         catch (\Throwable $e) {

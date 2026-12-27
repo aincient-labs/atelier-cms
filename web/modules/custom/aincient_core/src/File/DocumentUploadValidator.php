@@ -78,17 +78,19 @@ final class DocumentUploadValidator {
    * @return \Drupal\aincient_core\File\ValidatedDocument
    *   The normalized, validated document.
    *
-   * @throws \RuntimeException
+   * @throws \Drupal\aincient_core\File\UploadRefusedException
    *   With a user-facing message, on any floor violation.
    */
   public function validate(UploadedFile $upload, string $extensionSetting, ?string $maxFilesizeSetting): ValidatedDocument {
     if (!$upload->isValid()) {
-      throw new \RuntimeException('The upload did not complete.');
+      throw in_array($upload->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], TRUE)
+        ? new UploadTooLargeException(ImageUploadValidator::tooLarge($maxFilesizeSetting))
+        : new UploadRefusedException('The upload did not complete. Please try again.');
     }
 
     $maxBytes = ImageUploadValidator::maxBytes($maxFilesizeSetting);
     if ($maxBytes > 0 && $upload->getSize() > $maxBytes) {
-      throw new \RuntimeException('The file is larger than the allowed maximum.');
+      throw new UploadTooLargeException(ImageUploadValidator::tooLarge($maxFilesizeSetting));
     }
 
     // Extension allowlist. The canonical extension is the CLIENT extension
@@ -98,16 +100,16 @@ final class DocumentUploadValidator {
     $ext = mb_strtolower((string) $upload->getClientOriginalExtension());
     $canonicalExt = $ext === 'markdown' ? 'md' : $ext;
     if (!in_array($canonicalExt, $allowed, TRUE) || !isset(self::CANONICAL_MIME[$canonicalExt])) {
-      throw new \RuntimeException(sprintf('Unsupported file type ".%s" — allowed: %s.', $ext, implode(', ', $allowed)));
+      throw new UploadRefusedException(sprintf('Unsupported file type ".%s" — allowed: %s.', $ext, implode(', ', $allowed)));
     }
 
     $path = $upload->getRealPath();
     if ($path === FALSE) {
-      throw new \RuntimeException('The upload could not be read.');
+      throw new UploadRefusedException('The upload could not be read.');
     }
     $raw = file_get_contents($path);
     if ($raw === FALSE) {
-      throw new \RuntimeException('The upload could not be read.');
+      throw new UploadRefusedException('The upload could not be read.');
     }
 
     // MIME agreement: the CONTENT must actually be text. A finfo sniff of a
@@ -115,7 +117,7 @@ final class DocumentUploadValidator {
     // says (a PNG renamed .md sniffs image/png here).
     $sniffed = (new \finfo(FILEINFO_MIME_TYPE))->buffer($raw);
     if (!is_string($sniffed) || !str_starts_with($sniffed, 'text/')) {
-      throw new \RuntimeException('That file is not a text document.');
+      throw new UploadRefusedException('That file is not a text document.');
     }
 
     // Strip a UTF-8 BOM, then require the remainder to be valid UTF-8 — the
@@ -126,7 +128,7 @@ final class DocumentUploadValidator {
       $text = substr($text, 3);
     }
     if (!mb_check_encoding($text, 'UTF-8')) {
-      throw new \RuntimeException('The document is not valid UTF-8 text.');
+      throw new UploadRefusedException('The document is not valid UTF-8 text.');
     }
 
     // Normalize newlines to \n (CRLF and lone CR → LF).

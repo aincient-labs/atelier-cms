@@ -93,6 +93,38 @@ final class TurnRecapRecorder {
   }
 
   /**
+   * Add a reply this code wrote (a stopped turn's) to what the model reads.
+   */
+  public function say(int $sessionId, string $text): void {
+    if ($sessionId === 0 || !\Drupal::hasService('flowdrop_memory.manager')) {
+      return;
+    }
+    $lock = \Drupal::lock();
+    $lockName = 'flowdrop_memory_buffer:' . self::SCOPE . ':' . $sessionId . ':' . self::KEY;
+    try {
+      if (!$lock->acquire($lockName, 5.0)) {
+        $lock->wait($lockName, 5);
+        if (!$lock->acquire($lockName, 5.0)) {
+          return;
+        }
+      }
+      try {
+        $memory = \Drupal::service('flowdrop_memory.manager');
+        $messages = $memory->get(self::SCOPE, (string) $sessionId, self::KEY, [], self::BACKEND);
+        $messages = is_array($messages) ? $messages : [];
+        $messages[] = ['role' => 'assistant', 'content' => $text];
+        $memory->set(self::SCOPE, (string) $sessionId, self::KEY, $messages, NULL, self::BACKEND);
+      }
+      finally {
+        $lock->release($lockName);
+      }
+    }
+    catch (\Throwable $e) {
+      $this->logger->warning('Could not note a stopped turn for session @id: @m', ['@id' => $sessionId, '@m' => $e->getMessage()]);
+    }
+  }
+
+  /**
    * Replace the text of the session's last assistant turn in the model's buffer.
    *
    * Used when the docs verifier rewrote a reply (DECISIONS 0525): the user saw

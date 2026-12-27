@@ -12,14 +12,18 @@ import {
 import {
   mockAdapter,
   makeHttpAdapter,
-  fetchThreads,
-  archiveThread,
-  deleteThread,
   isMock,
 } from "./adapter";
+import { followed } from "./turns";
+import { archiveThread, deleteThread, noteThreadDeleted } from "./threads-api";
+import { NotDone } from "./ask";
+import { tell } from "./console-notice";
+import { TakenBack, undoable } from "./undo";
+import { loadThreads } from "./thread-list-load";
 import { rememberThreadWorkflow } from "./flow";
 import { rememberThreadActivity } from "./thread-meta";
 import { rememberThreadWorkingNode } from "./thread-working-node";
+import { rememberComposedKind } from "./page-state";
 import { rememberThreadSeal } from "./thread-seal";
 import { rememberThreadEditorialState } from "./thread-editorial-state";
 import { loadLatestPage } from "./thread-pages";
@@ -27,7 +31,7 @@ import { loadLatestPage } from "./thread-pages";
 /**
  * Voice-to-text for the composer, via the browser's native Web Speech API —
  * no model, no API key, nothing routed through our chat backend. The mic
- * button in App.tsx drives this through `composer.startDictation()`; results
+ * button in conversation.tsx drives this through `composer.startDictation()`; results
  * stream into the composer text and the user reviews + sends manually.
  *
  * Built once (browser support is fixed for the session) and left undefined
@@ -41,7 +45,7 @@ const dictation = DictationAdapter.isSupported()
  * Server-owned thread history for the console.
  *
  * The sidebar lists ALL of the user's threads (metadata only, one cheap query
- * via `fetchThreads`). A thread's messages load on demand — only when it's
+ * via `loadThreads`). A thread's messages load on demand — only when it's
  * opened — through the per-thread history adapter's `load()`. Sending a turn
  * goes through our SSE adapter, bound to whichever thread is active.
  *
@@ -65,13 +69,14 @@ const threadListAdapter: ThreadListSource = Object.assign(new LocalThreadListAda
   // The sidebar list — lightweight metadata for every thread.
   list: async () => {
     if (mock) return { threads: [] };
-    const threads = await fetchThreads();
+    const threads = await loadThreads();
     // Server truth for each thread's pinned flow (caption + picker state)
     // and last activity (sidebar grouping + relative times).
     for (const t of threads) {
       if (t.workflow) rememberThreadWorkflow(t.remoteId, t.workflow);
       if (t.lastActivity) rememberThreadActivity(t.remoteId, t.lastActivity);
       if (t.workingNode) rememberThreadWorkingNode(t.remoteId, t.workingNode);
+      if (t.composes) rememberComposedKind(t.remoteId, t.composes);
       rememberThreadEditorialState(t.remoteId, t.editorialState);
       if (typeof t.locked === "boolean") {
         rememberThreadSeal(t.remoteId, t.locked, t.published ?? undefined);
@@ -103,8 +108,31 @@ const threadListAdapter: ThreadListSource = Object.assign(new LocalThreadListAda
   unarchive: async (threadId: string) => {
     if (!mock) await archiveThread(threadId, false);
   },
+  // The list has dropped the row by now, and takes it back when this throws.
   delete: async (threadId: string) => {
-    if (!mock) await deleteThread(threadId);
+    if (mock) return undoable("Conversation deleted.");
+    const number = crypto.randomUUID();
+    // The row is back, and the server may think otherwise: for ten minutes more.
+    const goOnKeeping = () => void noteThreadDeleted(threadId, number, false, 300).catch(() => undefined);
+    await noteThreadDeleted(threadId, number, true).catch((e: unknown) => {
+      goOnKeeping();
+      throw e;
+    });
+    try {
+      await undoable("Conversation deleted.");
+    } catch (takenBack) {
+      try {
+        await noteThreadDeleted(threadId, number, false);
+      } catch (e) {
+        // Held for so long that the server was done with it: it stays gone.
+        if (e instanceof NotDone && e.said.kind === "refused" && e.said.status === 410) return tell("Undo came too late: the conversation is deleted.");
+        goOnKeeping();
+        throw new TakenBack(`Undo did not reach the server yet. Leave this page open: it goes on trying. ${e instanceof Error ? e.message : ""}`.trim());
+      }
+      throw takenBack;
+    }
+    // From here on it is the server's: it finishes what does not arrive.
+    await deleteThread(threadId, number).catch(() => undefined);
   },
 });
 
@@ -123,7 +151,8 @@ function usePerThreadRuntime() {
   };
 
   const sendAdapter = useMemo(
-    () => (mock ? mockAdapter : makeHttpAdapter(resolveThreadId)),
+    // Without a word of its own, the canned one is done and a real one was cut off.
+    () => followed(mock ? mockAdapter : makeHttpAdapter(resolveThreadId), resolveThreadId, mock ? "done" : "cut"),
     [item],
   );
 

@@ -58,7 +58,7 @@ final class PageComponents {
 
   /**
    * The form a stored id READS as: short when the short name means exactly
-   * it (or nothing on the site has that name), the full id otherwise. An `unresolved:` name reads as its name (it
+   * it, the full id otherwise. An `unresolved:` name reads as its name (it
    * renders again once its pack is back, as since 0.30.0).
    */
   public function canonical(string $id): string {
@@ -70,11 +70,9 @@ final class PageComponents {
     if (str_starts_with($id, ComponentId::UNRESOLVED . ':')) {
       return $name;
     }
-    // Short when the short name means exactly it — or when nothing on the
-    // site is called that (a pack since uninstalled): it reads as before
-    // 0539, and the save drops it as it always did.
-    $offered = $this->offered($name);
-    return $offered === $id || $offered === NULL ? $name : $id;
+    // One of a pack since uninstalled keeps its full id, so a save does not
+    // forget which pack it came from (0645).
+    return $this->offered($name) === $id ? $name : $id;
   }
 
   /**
@@ -97,7 +95,8 @@ final class PageComponents {
    * Sections holding a component other than the one the kind now offers
    * under the same short name — the older one of a pair. Editing such a page
    * waits for the owner's switch (0539). A component the kind does not offer
-   * at all is not listed (it is a kept slot, 0455).
+   * at all is not listed (it is a kept slot, 0455), nor one that is not
+   * installed: it is kept, and holds up nothing (0645).
    *
    * @param array<int, array> $sections
    *   Schema sections (`id`, `component`).
@@ -118,11 +117,18 @@ final class PageComponents {
       }
       $to = $this->offered($name);
       $from = $this->resolve($ref);
-      if ($to !== NULL && $from !== $to) {
+      if ($to !== NULL && $from !== $to && !$this->missing($from)) {
         $out[] = ['id' => (string) ($section['id'] ?? ''), 'from' => $from, 'to' => $to, 'name' => $name];
       }
     }
     return $out;
+  }
+
+  /**
+   * Whether no component on the site has this full id.
+   */
+  private function missing(string $id): bool {
+    return !$this->discovered->isPlaceable($this->forDiscovered($id));
   }
 
   /**
@@ -138,7 +144,7 @@ final class PageComponents {
     $byName = [];
     foreach ($sections as $section) {
       $id = $this->resolve((string) ($section['component'] ?? ''));
-      if ($id === '' || str_starts_with($id, ComponentId::UNRESOLVED . ':')) {
+      if ($id === '' || $this->missing($id)) {
         continue;
       }
       $byName[ComponentId::short($id)][$id] = TRUE;

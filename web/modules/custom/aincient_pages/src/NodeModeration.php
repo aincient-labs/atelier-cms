@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\aincient_pages;
 
 use Drupal\aincient_pages\Exception\RevisionConflictException;
+use Drupal\aincient_pages\WorkingCopy\PageDraftLifecycle;
 use Drupal\content_moderation\ContentModerationState;
 use Drupal\content_moderation\ModerationInformationInterface;
 use Drupal\content_moderation\StateTransitionValidationInterface;
@@ -16,6 +17,7 @@ use Drupal\Core\Entity\RevisionableStorageInterface;
 use Drupal\Core\Entity\TranslatableRevisionableStorageInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Session\AccountProxyInterface;
+use Drupal\revision_graph\RevisionGraph\Lineage;
 
 /**
  * The editorial-workflow seam over Drupal core `content_moderation`.
@@ -40,6 +42,7 @@ final class NodeModeration {
     private readonly EntityTypeManagerInterface $entityTypeManager,
     private readonly AccountProxyInterface $currentUser,
     private readonly Connection $database,
+    private readonly ?Lineage $lineage = NULL,
   ) {}
 
   /**
@@ -59,9 +62,31 @@ final class NodeModeration {
    * so publishing one language never publishes another language's pending
    * draft. FALSE (monolingual site, or a bundle without content translation)
    * keeps the whole-entity model: one head = the latest revision.
+   *
+   * Pages with shared drafts on always do: the save guard judges by language
+   * whatever the site's languages are today, and a page keeps the versions of
+   * a language that was removed.
    */
   public function isolatesTranslations(ContentEntityInterface $entity): bool {
-    return $entity->isTranslatable();
+    return $entity->isTranslatable()
+      || ($entity->getEntityTypeId() === 'node' && $entity->bundle() === PageDraftLifecycle::BUNDLE && $this->byLineage());
+  }
+
+  /**
+   * Whether pages are read by the language recorded on each version, as the
+   * save guard reads them. Every question about "the newest version" goes
+   * through here, so that no two parts mean another one (0639).
+   */
+  private function byLineage(): bool {
+    return $this->lineage !== NULL;
+  }
+
+  /**
+   * Whether a page has a version of its own in a language, not deleted since;
+   * NULL when only core's flags can tell.
+   */
+  public function hasOwnVersion(string $id, string $langcode): ?bool {
+    return $this->byLineage() ? $this->lineage->head((int) $id, $langcode) !== NULL : NULL;
   }
 
   /**
@@ -87,7 +112,11 @@ final class NodeModeration {
       && $storage instanceof TranslatableRevisionableStorageInterface
       && $this->isolatesTranslations($default)) {
       $langcode ??= $default->getUntranslated()->language()->getId();
-      $vid = $storage->getLatestTranslationAffectedRevisionId((int) $id, $langcode);
+      // The save guard judges by lineage (0633). A studio that read another
+      // head would build saves the guard always refuses.
+      $vid = $entityTypeId === 'node' && $this->byLineage()
+        ? $this->lineage->head((int) $id, $langcode)
+        : $storage->getLatestTranslationAffectedRevisionId((int) $id, $langcode);
       return (int) ($vid ?? $default->getRevisionId());
     }
     $vid = $storage->getLatestRevisionId((int) $id);
@@ -138,7 +167,10 @@ final class NodeModeration {
       }
     }
     $latest = [];
-    if ($isolated !== []) {
+    if ($isolated !== [] && $this->byLineage()) {
+      $latest += $this->lineage->sourceHeads($isolated);
+    }
+    elseif ($isolated !== []) {
       // getLatestTranslationAffectedRevisionId() for the source language.
       $query = $this->database->select('node_field_revision', 'r');
       $query->innerJoin('node_field_data', 'd', 'd.nid = r.nid AND d.langcode = r.langcode AND d.default_langcode = 1');
@@ -252,7 +284,42 @@ final class NodeModeration {
       $head->setNewRevision(TRUE);
       return $head;
     }
-    return $storage->createRevision($head, $this->becomesDefault($head, $targetState ?? $this->state($head)));
+    $revision = $storage->createRevision($head, $this->becomesDefault($head, $targetState ?? $this->state($head)));
+    if (!$head->isTranslatable() && !$head->isDefaultRevision()) {
+      $this->mergeDefault($revision, $storage->load($head->id()));
+    }
+    return $revision;
+  }
+
+  /**
+   * Core's createRevision() merge, which core skips when the site has one
+   * language left or translation is off: every translation but the written one
+   * comes from the default revision, and so do the shared fields unless the
+   * written one is the source and owns them.
+   */
+  private function mergeDefault(ContentEntityInterface $revision, ?ContentEntityInterface $default): void {
+    if ($default === NULL) {
+      return;
+    }
+    $written = $revision->language()->getId();
+    $skip = array_flip($this->mergeSkippedFields($revision));
+    $languages = array_diff(array_keys($default->getTranslationLanguages()), [$written]);
+    foreach ($languages as $langcode) {
+      $to = $revision->hasTranslation($langcode) ? $revision->getTranslation($langcode) : $revision->addTranslation($langcode);
+      foreach (array_diff_key($default->getTranslation($langcode)->getTranslatableFields(), $skip) as $name => $items) {
+        $to->set($name, $items->getValue());
+      }
+      $to->setRevisionTranslationAffected(NULL);
+    }
+    if ($languages !== [] && !($revision->isDefaultTranslation() && $revision->isDefaultTranslationAffectedOnly())) {
+      foreach (array_diff_key($default->getFields(), $default->getTranslatableFields(), $skip) as $name => $items) {
+        $revision->set($name, $items->getValue());
+      }
+    }
+    foreach (array_diff(array_keys($revision->getTranslationLanguages()), array_keys($default->getTranslationLanguages()), [$written]) as $langcode) {
+      $revision->removeTranslation($langcode);
+    }
+    $revision->setOriginal(clone $revision);
   }
 
   /**
@@ -344,6 +411,45 @@ final class NodeModeration {
    */
   public function hasPendingDraft(ContentEntityInterface $node): bool {
     return $this->moderationInformation->hasPendingRevision($node);
+  }
+
+  /**
+   * Whether one translation has a draft of its own that is not live.
+   *
+   * Asks its newest version, not whether that is newer than the default
+   * revision: another language published since makes an unlive draft the older
+   * of the two.
+   */
+  public function hasPendingTranslation(string $id, string $langcode): bool {
+    $head = $this->loadLatestRevision($id, 'aincient_page', $langcode);
+    return $head instanceof ContentEntityInterface && $head->hasTranslation($langcode)
+      && !$head->isDefaultRevision() && !$head->wasDefaultRevision();
+  }
+
+  /**
+   * The languages a page has only as a draft: not in its live version.
+   *
+   * @return list<string>
+   */
+  public function draftOnlyTranslations(string $id): array {
+    $query = $this->database->select('node_field_revision', 'r')->distinct();
+    $query->leftJoin('node_field_data', 'd', '[d].[nid] = [r].[nid] AND [d].[langcode] = [r].[langcode]');
+    $langcodes = $query->fields('r', ['langcode'])
+      ->condition('r.nid', (int) $id)
+      ->condition('r.default_langcode', 0)
+      ->isNull('d.nid')
+      ->orderBy('r.langcode')
+      ->execute()
+      ->fetchCol();
+    if ($langcodes === []) {
+      return [];
+    }
+    // A deleted translation leaves versions behind as well, and so does a
+    // language removed from the site.
+    $languages = $this->entityTypeManager->getStorage('configurable_language')->loadMultiple($langcodes);
+    return array_values(array_filter($langcodes, fn (string $langcode) => isset($languages[$langcode])
+      && ($this->lineage === NULL || $this->lineage->head((int) $id, $langcode) !== NULL)
+      && $this->hasPendingTranslation($id, $langcode)));
   }
 
   /**
@@ -444,6 +550,13 @@ final class NodeModeration {
       return NULL;
     }
     return $workflow->getTypePlugin()->getTransition($transitionId)->to()->id();
+  }
+
+  /**
+   * Whether the current user may create a page.
+   */
+  public function mayCreatePage(): bool {
+    return $this->entityTypeManager->getAccessControlHandler('node')->createAccess('aincient_page');
   }
 
   /**

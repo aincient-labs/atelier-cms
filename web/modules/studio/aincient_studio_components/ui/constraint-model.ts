@@ -478,16 +478,11 @@ export function matchesFilterWith(entry: ComponentEntry, on: boolean, filter: Co
   }
 }
 
-/** Whether an entry passes a filter (site scope). */
-export function matchesFilter(entry: ComponentEntry, draft: ConstraintDraft, filter: ComponentFilter): boolean {
-  return matchesFilterWith(entry, isOn(draft, entry.name), filter);
-}
-
 /** Case-insensitive search over the name (raw and humanized) and the use line. */
 export function matchesQuery(entry: ComponentEntry, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return [entry.name, humanizeName(entry.name), entry.use ?? ""].some((s) => s.toLowerCase().includes(q));
+  return [entry.name, entry.name.replace(/[-_]+/g, " "), entry.use ?? ""].some((s) => s.toLowerCase().includes(q));
 }
 
 export function filterEntries(
@@ -514,12 +509,6 @@ export function statusLine(entries: ComponentEntry[], draft: ConstraintDraft, di
   const on = entries.filter((e) => isOn(draft, e.name)).length;
   const base = `${on} of ${entries.length} available`;
   return dirty > 0 ? `${base} · ${dirty} unsaved` : base;
-}
-
-/** "social_proof" → "Social proof", "cta" → "Cta". */
-export function humanizeName(name: string): string {
-  const s = name.replace(/[_-]+/g, " ").trim();
-  return s ? s.charAt(0).toUpperCase() + s.slice(1) : name;
 }
 
 // ── Preview requests ────────────────────────────────────────────────────────
@@ -728,11 +717,6 @@ export function pairKindIds(pair: PairEntry, scopes: ScopeInfo[] | undefined): s
   return Object.entries(pair.kinds ?? {})
     .filter(([kind, id]) => id && !recipes.has(kind))
     .map(([kind]) => kind);
-}
-
-/** The owner-facing label of a pair member by full id. */
-export function pairOptionLabel(pair: PairEntry, id: string): string {
-  return pair.options.find((o) => o.id === id)?.label ?? id;
 }
 
 // ── Pack overrides + blocked components (P3, P4b) ───────────────────────────

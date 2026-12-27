@@ -83,7 +83,7 @@ final class PreviewChrome extends CapabilityBase implements ExecutableCapability
    * {@inheritdoc}
    */
   public function execute(): void {
-    if (!$this->currentUser->hasPermission('administer aincient pages')) {
+    if (!self::mayUseStudio($this->currentUser, 'globals')) {
       $this->result = 'Error: you do not have permission to change the site chrome.';
       return;
     }

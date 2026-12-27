@@ -1,34 +1,26 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
-import { PanelBar, ReferenceField, Tabs, StudioActionsPortal, DraftActions, XIcon, useStudioUI, IconButton, Notice, StudioStatus, LoadingState, useRailInert, useWideLayout, invalidatePageIndex } from "@console/kit";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { PanelBar, ReferenceField, Tabs, StudioActionsPortal, DraftActions, XIcon, useStudioUI, IconButton, Notice, StudioStatus, StudioMessages, FailedState, LoadingState, useRailInert, useWideLayout, invalidatePageIndex, words } from "@console/kit";
 import {
   HandsOnMarker,
-  apiUrl,
-  cloneChromeDraft,
   fieldAnchorId,
   focusStudioField,
-  getChromeDraft,
-  offerWrapup,
-  reloadChromePreview,
   takeRequestedFieldAnchor,
-  seedChromeDraft,
-  setChromeDraft,
+  sameChrome,
+  takeSavedStructure,
   subscribeChromeDraft,
-  subscribeChromeReset,
-  titleCase,
-  useConsoleChat,
   type ChromeDraft,
-  type ChromeManifest,
   type ChromeMenuLink,
   type RegistrySetting,
-  type SiteStructure,
   type StructureDraftItem,
   type StructureMove,
+  getSavedStructure,
+  FrozenNote,
 } from "@console/sdk";
 import { MenuEditor } from "./menu-editor";
+import { useChromeStudio } from "./chrome-studio";
 import { RedirectsLink } from "./room-links";
-import { StructureMovesDialog, StructureView, previewStructure, type AddedPage, type PageRole } from "./structure-view";
-import { appendPage, sameStructure, seedStructure } from "./structure-tree";
+import { StructureMovesDialog, StructureView, previewStructure, type PageRole } from "./structure-view";
+import { sameStructure } from "./structure-tree";
 
 /**
  * The Navigation & Pages studio (machine id `globals`; DECISIONS 0372).
@@ -52,8 +44,6 @@ import { appendPage, sameStructure, seedStructure } from "./structure-tree";
  * other two surfaces own are never touched.
  */
 
-const MANIFEST_URL = apiUrl("/chrome/manifest");
-const SAVE_URL = apiUrl("/chrome/save");
 
 /** The header/footer arrangement keys THIS surface owns (the logo knobs
  *  `logo_position` / `logo_size` moved to Identity). */
@@ -76,8 +66,8 @@ function countDirty(base: ChromeDraft, draft: ChromeDraft): number {
       if ((draft.chrome[section]?.[key]) !== (base.chrome[section]?.[key])) n++;
     }
   }
-  if (JSON.stringify(draft.menus.main) !== JSON.stringify(base.menus.main)) n++;
-  if (JSON.stringify(draft.menus.footer) !== JSON.stringify(base.menus.footer)) n++;
+  if (!sameChrome(draft.menus.main, base.menus.main)) n++;
+  if (!sameChrome(draft.menus.footer, base.menus.footer)) n++;
   for (const key of ROUTING_KEYS) {
     if ((draft.identity.site?.[key] ?? "") !== (base.identity.site?.[key] ?? "")) n++;
   }
@@ -122,7 +112,7 @@ function LayoutControl({
       >
         {(def.enum ?? []).map((opt) => (
           <option key={opt} value={opt}>
-            {titleCase(opt)}
+            {words(opt)}
           </option>
         ))}
       </select>
@@ -134,10 +124,7 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
   // Off-screen sheet (≤1099px, closed) → out of the tab order (audit N1).
   const railInert = useRailInert();
   const { closeSheets } = useStudioUI();
-  const runtime = useConsoleChat();
-  const [manifest, setManifest] = useState<ChromeManifest | null>(null);
-  const [baseline, setBaseline] = useState<ChromeDraft | null>(null);
-  const [draft, setDraft] = useState<ChromeDraft | null>(null);
+  const { manifest, missing, draft, baseline, publishing, error, setError, notice, meanwhile, change, discard, step, send } = useChromeStudio();
   // The field this mount was asked to land on — a cold `?field=` link or an
   // in-place hop's requestStudioField() (Content's "Review in Navigation") —
   // taken once, so a later remount doesn't re-land on an old request.
@@ -154,49 +141,9 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
   useWideLayout(wide);
   // The manifest's decorated structure (titles, addresses) for display; the
   // draft holds only the tree Publish sends.
-  const [siteStructure, setSiteStructure] = useState<SiteStructure | null>(null);
+  const siteStructure = useSyncExternalStore(subscribeChromeDraft, getSavedStructure);
   // The addresses a structure publish would move, while the confirmation is open.
-  const [confirmMoves, setConfirmMoves] = useState<StructureMove[] | null>(null);
-  const [publishing, setPublishing] = useState(false);
-  const [notice, setNotice] = useState<ReactNode>(null);
-  const [error, setError] = useState<string | null>(null);
-  const lastPushed = useRef<ChromeDraft | null>(null);
-
-  const pushChrome = useCallback((next: ChromeDraft) => {
-    lastPushed.current = next;
-    setChromeDraft(next);
-  }, []);
-
-  useEffect(() => {
-    let live = true;
-    fetch(MANIFEST_URL, { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((data: ChromeManifest) => {
-        if (!live) return;
-        const seed = seedChromeDraft(data);
-        setManifest(data);
-        setSiteStructure(data.structure ?? null);
-        setBaseline(seed);
-        const existing = getChromeDraft();
-        if (existing && existing.structure === undefined && seed.structure) {
-          // A draft staged before the structure existed: adopt the saved tree.
-          const adopted = { ...existing, structure: cloneChromeDraft(seed.structure) };
-          setDraft(adopted);
-          pushChrome(adopted);
-        } else if (existing) {
-          setDraft(existing);
-          lastPushed.current = existing;
-        } else {
-          const working = cloneChromeDraft(seed);
-          setDraft(working);
-          pushChrome(working);
-        }
-      })
-      .catch((e) => live && setError(String(e)));
-    return () => {
-      live = false;
-    };
-  }, [pushChrome]);
+  const [confirmMoves, setConfirmMoves] = useState<{ moves: StructureMove[]; of: ChromeDraft } | null>(null);
 
   // Land the operator ON a requested field (Phase 3 deep-link `?field=menus.main`).
   const landed = useRef(false);
@@ -215,126 +162,53 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
   );
   const structureDirty = !!baseline && !!draft && !sameStructure(baseline.structure, draft.structure);
 
-  const update = useCallback(
-    (next: ChromeDraft) => {
-      setNotice(null);
-      setDraft(next);
-      pushChrome(next);
-    },
-    [pushChrome],
-  );
+  const setLayout = (section: "header" | "footer", key: string, value: string | boolean) =>
+    change((next) => void (next.chrome[section] = { ...next.chrome[section], [key]: value }));
 
-  const setLayout = (section: "header" | "footer", key: string, value: string | boolean) => {
-    if (!draft) return;
-    const next = cloneChromeDraft(draft);
-    next.chrome[section] = { ...next.chrome[section], [key]: value };
-    update(next);
-  };
+  const setMenu = (menu: "main" | "footer", links: ChromeMenuLink[]) => change((next) => void (next.menus[menu] = links));
 
-  const setMenu = (menu: "main" | "footer", links: ChromeMenuLink[]) => {
-    if (!draft) return;
-    const next = cloneChromeDraft(draft);
-    next.menus[menu] = links;
-    update(next);
-  };
+  const setStructureTree = (tree: StructureDraftItem[]) => change((next) => void (next.structure = { tree }));
 
-  const setStructureTree = (tree: StructureDraftItem[]) => {
-    if (!draft) return;
-    const next = cloneChromeDraft(draft);
-    next.structure = { tree };
-    update(next);
-  };
+  const addToHeader = (link: ChromeMenuLink) => change((next) => void (next.menus.main = [...next.menus.main, link]));
 
-  const addToHeader = (link: ChromeMenuLink) => {
-    if (!draft) return;
-    const next = cloneChromeDraft(draft);
-    next.menus.main = [...next.menus.main, link];
-    update(next);
-  };
+  // "Add page here" and the one-time Update addresses saved the structure on the
+  // server: it is what the draft's changes sit on now.
+  const structureSaved = takeSavedStructure;
 
-  // "Add page here" already saved the page on the server, under its parent: put
-  // it in the baseline AND the draft, so it is neither a change nor lost.
-  const pageAdded = (added: AddedPage) => {
-    setSiteStructure(added.structure);
-    const place = (d: ChromeDraft): ChromeDraft =>
-      d.structure ? { ...d, structure: { tree: appendPage(d.structure.tree, added.parent, added.page) } } : d;
-    setBaseline((b) => (b ? place(b) : b));
-    if (draft) update(place(cloneChromeDraft(draft)));
-  };
-
-  // The one-time Update addresses rewrote the saved structure: reseed its slice.
-  const structureReplaced = (fresh: SiteStructure) => {
-    setSiteStructure(fresh);
-    const seeded = seedStructure(fresh);
-    setBaseline((b) => (b ? { ...b, structure: seeded } : b));
-    if (draft) update({ ...cloneChromeDraft(draft), structure: cloneChromeDraft(seeded) });
-  };
-
-  const setRouting = (key: (typeof ROUTING_KEYS)[number], value: string) => {
-    if (!draft) return;
-    const next = cloneChromeDraft(draft);
-    next.identity.site = { ...next.identity.site, [key]: value };
-    update(next);
-  };
+  const setRouting = (key: (typeof ROUTING_KEYS)[number], value: string) =>
+    change((next) => void (next.identity.site = { ...next.identity.site, [key]: value }));
 
   // A row's Special page (room:D-02): the page takes `role`, and gives up any
   // other role it held; null takes every role off it.
-  const setPageRole = (page: number, role: PageRole | null) => {
-    if (!draft) return;
-    const token = `entity:node:${page}`;
-    const next = cloneChromeDraft(draft);
-    const site = { ...next.identity.site };
-    for (const key of ROUTING_KEYS) {
-      if (key === role) site[key] = token;
-      else if (site[key] === token) site[key] = "";
-    }
-    next.identity.site = site;
-    update(next);
-  };
+  const setPageRole = (page: number, role: PageRole | null) =>
+    change((next) => {
+      const token = `entity:node:${page}`;
+      const site = { ...next.identity.site };
+      for (const key of ROUTING_KEYS) {
+        if (key === role) site[key] = token;
+        else if (site[key] === token) site[key] = "";
+      }
+      next.identity.site = site;
+    });
 
-  const save = useCallback(async () => {
-    if (!draft) return;
-    setPublishing(true);
-    setError(null);
-    setNotice(null);
-    try {
-      // Only this surface's slice — arrangement knobs (never the logo knobs),
-      // the two menus, and the routing slots (never `mail`). The chrome save
-      // merges by provided key, so the identity/logo/settings fields are safe.
+  const save = () =>
+    step("Couldn’t publish", async () => {
+      if (!draft || !baseline) return;
+      // Only this surface's slice, and of it only what changed: arrangement knobs
+      // (never the logo knobs), the menus, the routing slots (never `mail`), the
+      // structure as the whole tree in order.
       const pick = (section: "header" | "footer") =>
         Object.fromEntries(
-          NAV_LAYOUT_KEYS[section]
-            .filter((k) => k in (draft.chrome[section] ?? {}))
-            .map((k) => [k, draft.chrome[section][k]]),
+          NAV_LAYOUT_KEYS[section].filter((k) => draft.chrome[section]?.[k] !== baseline.chrome[section]?.[k]).map((k) => [k, draft.chrome[section][k]]),
         );
-      const site = Object.fromEntries(
-        ROUTING_KEYS.map((k) => [k, draft.identity.site[k]]),
-      );
-      const body = {
+      const menus = (["main", "footer"] as const).filter((menu) => !sameChrome(draft.menus[menu], baseline.menus[menu]));
+      const slice = {
         chrome: { header: pick("header"), footer: pick("footer") },
-        identity: { site },
-        menus: draft.menus,
-        // The structure only when it changed: the WHOLE tree, in order.
-        ...(structureDirty && draft.structure ? { structure: { tree: draft.structure.tree } } : {}),
+        identity: { site: Object.fromEntries(ROUTING_KEYS.filter((k) => draft.identity.site[k] !== baseline.identity.site[k]).map((k) => [k, draft.identity.site[k]])) },
+        ...(menus.length > 0 ? { menus: Object.fromEntries(menus.map((menu) => [menu, draft.menus[menu]])) } : {}),
+        ...(structureDirty && draft.structure ? { structure: draft.structure } : {}),
       };
-      const res = await fetch(SAVE_URL, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`);
-      // The structure may have moved, added or renamed pages: page pickers re-read.
-      invalidatePageIndex();
-      const seed = seedChromeDraft(data);
-      const working = cloneChromeDraft(seed);
-      if (data && "structure" in data) setSiteStructure(data.structure ?? null);
-      setBaseline(seed);
-      setDraft(working);
-      pushChrome(working);
-      const moved = Array.isArray(data?.moved) ? data.moved.length : 0;
-      setNotice(
+      await send(slice, draft, (moved) =>
         moved > 0 ? (
           <>
             Published to the live site. {moved === 1 ? "One address moved" : `${moved} addresses moved`}; the old{" "}
@@ -344,67 +218,41 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
           "Published to the live site."
         ),
       );
-      reloadChromePreview();
-      offerWrapup(runtime.activeThread().remoteId);
-    } catch (e) {
-      setError(`Couldn’t publish: ${e instanceof Error ? e.message : e}`);
-    } finally {
-      setPublishing(false);
-    }
-  }, [draft, pushChrome, runtime, structureDirty]);
+      // The structure may have moved, added or renamed pages: page pickers re-read.
+      invalidatePageIndex();
+    });
 
   // Publish (D-03): when the structure changed, first ask what it would move.
   // A refused segment stops here; moved addresses need a confirmation.
-  const publish = useCallback(async () => {
+  const publish = async () => {
     if (!draft) return;
     if (structureDirty && draft.structure) {
-      setPublishing(true);
-      setError(null);
-      setNotice(null);
-      try {
-        const check = await previewStructure(draft.structure.tree);
-        if (check.error) {
-          setError(check.error);
-          setPublishing(false);
-          return;
-        }
-        if ((check.moves ?? []).length > 0) {
-          setConfirmMoves(check.moves);
-          setPublishing(false);
-          return;
-        }
-      } catch (e) {
-        setError(`Couldn’t check the address changes: ${e instanceof Error ? e.message : e}`);
-        setPublishing(false);
-        return;
-      }
+      const { tree } = draft.structure;
+      let clear = false;
+      await step("Couldn’t check the address changes", async () => {
+        const check = await previewStructure(tree);
+        if (check.error) setError(check.error);
+        else if ((check.moves ?? []).length > 0) setConfirmMoves({ moves: check.moves, of: draft });
+        else clear = true;
+      });
+      if (!clear) return;
     }
     await save();
-  }, [draft, save, structureDirty]);
+  };
 
-  const discard = useCallback(() => {
-    if (!baseline) return;
-    const seed = cloneChromeDraft(baseline);
-    setDraft(seed);
-    pushChrome(seed);
-    setNotice(null);
-    setError(null);
-  }, [baseline, pushChrome]);
-
-  useEffect(() => {
-    const unsubDraft = subscribeChromeDraft((incoming) => {
-      if (incoming && incoming !== lastPushed.current) {
-        lastPushed.current = incoming;
-        setDraft(incoming);
-        setNotice(null);
+  // Only this surface's slice: what is unsaved in Settings and of the brand stays.
+  const discardNavigation = () =>
+    discard((next, saved) => {
+      for (const section of ["header", "footer"] as const) {
+        for (const key of NAV_LAYOUT_KEYS[section]) {
+          if (key in saved.chrome[section]) next.chrome[section][key] = saved.chrome[section][key];
+          else delete next.chrome[section][key];
+        }
       }
+      for (const key of ROUTING_KEYS) next.identity.site[key] = saved.identity.site[key];
+      next.menus = saved.menus;
+      next.structure = saved.structure;
     });
-    const unsubReset = subscribeChromeReset(() => discard());
-    return () => {
-      unsubDraft();
-      unsubReset();
-    };
-  }, [discard]);
 
   // The arrangement defs THIS surface renders, in registry order, minus the logo
   // knobs that moved to Identity.
@@ -417,7 +265,8 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
         <DraftActions
           dirty={dirty}
           publishing={publishing}
-          onDiscard={discard}
+          canPublish={!!manifest}
+          onDiscard={discardNavigation}
           onPublish={() => void publish()}
           discardTitle="Discard draft — revert the preview to the saved chrome"
           publishTitle="Publish the draft to the live site"
@@ -445,12 +294,16 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
         }
       />
 
-      <StudioStatus dirty={dirty > 0 && <>{dirty} unsaved change{dirty === 1 ? "" : "s"} · preview only</>} saved={notice}>
-        Matches the saved chrome
+      <StudioStatus dirty={dirty > 0 && <>{dirty} unsaved change{dirty === 1 ? "" : "s"} · preview only</>} saved={notice && <>{notice}<FrozenNote /></>}>
+        {manifest && "Matches the saved chrome"}
       </StudioStatus>
 
-      {error && <Notice tone="error" panel>{error}</Notice>}
-      {!manifest && !error && <LoadingState variant="fields" label="Loading navigation" />}
+      <StudioMessages>
+        {error && <Notice tone="error" panel>{error}</Notice>}
+        {meanwhile && <Notice tone="warning">{meanwhile}</Notice>}
+      </StudioMessages>
+      {missing && <FailedState {...missing}>The navigation could not be loaded.</FailedState>}
+      {!manifest && !missing && <LoadingState variant="fields" label="Loading navigation" />}
 
       {manifest && draft && (
         <>
@@ -476,8 +329,8 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
                       onChange={setStructureTree}
                       onAddToHeader={addToHeader}
                       onRole={setPageRole}
-                      onPageAdded={pageAdded}
-                      onStructureReplaced={structureReplaced}
+                      onPageAdded={(added) => structureSaved(added.structure)}
+                      onStructureReplaced={structureSaved}
                     />
                   </div>
                 ),
@@ -593,11 +446,12 @@ export function GlobalsStudio({ onClose }: { onClose: () => void }) {
             ]}
           />
           <StructureMovesDialog
-            moves={confirmMoves}
+            moves={confirmMoves?.moves ?? null}
             onCancel={() => setConfirmMoves(null)}
             onConfirm={() => {
               setConfirmMoves(null);
-              void save();
+              // Changed under the question: other addresses may move now.
+              void (confirmMoves?.of === draft ? save() : publish());
             }}
           />
         </>

@@ -133,9 +133,7 @@ final class ContentStudioModuleTest extends KernelTestBase {
   }
 
   /**
-   * What stays core: the editor lock is SHARED with Checks (`+` permission, so
-   * the subscriber stamps no studio and switching Content off leaves the
-   * Checks handover whole); the reference picker and the media endpoints
+   * What stays core: the reference picker and the media endpoints
    * carry Content's permission but are core's — every rail's <ReferenceField>
    * and the Presence cards reach them — so they are stamped `content` by the
    * subscriber yet live in `aincient_pages`.
@@ -143,13 +141,6 @@ final class ContentStudioModuleTest extends KernelTestBase {
   public function testSharedRoutesStayCore(): void {
     $this->container->get('router.builder')->rebuild();
     $provider = $this->container->get('router.route_provider');
-
-    foreach (['acquire', 'release', 'status'] as $action) {
-      $route = $provider->getRouteByName("aincient_pages.page_lock_$action");
-      $this->assertSame("/atelier/page/lock/$action", $route->getPath(), $action);
-      $this->assertSame('use aincient studio content+use aincient studio checks', $route->getRequirement('_permission'), $action);
-      $this->assertNull($route->getRequirement('_aincient_studio_enabled'), "The lock is shared, $action is nobody's.");
-    }
 
     foreach (['aincient_pages.reference_search', 'aincient_pages.reference_resolve', 'aincient_pages.media_upload', 'aincient_pages.media_url'] as $name) {
       $route = $provider->getRouteByName($name);

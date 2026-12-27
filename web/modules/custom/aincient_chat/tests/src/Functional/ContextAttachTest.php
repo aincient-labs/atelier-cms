@@ -122,6 +122,19 @@ class ContextAttachTest extends BrowserTestBase {
   }
 
   /**
+   * A text file over its own limit is answered with that limit.
+   */
+  public function testTooLargeNamesTheSize(): void {
+    $this->drupalLogin($this->drupalCreateUser(['use aincient operator console']));
+    $path = \Drupal::service('file_system')->getTempDirectory() . '/' . uniqid('ctx-', TRUE) . '.md';
+    file_put_contents($path, str_repeat("text\n", 250000));
+    [$status, $body] = $this->postFile($path, 'notes.md', 'text/markdown');
+    unlink($path);
+    $this->assertSame(422, $status);
+    $this->assertSame('The file is too large. The largest that can be uploaded here is 1 MB.', $body['error']);
+  }
+
+  /**
    * Happy path: an operator's PNG is ingested, and the ledger row is owned.
    */
   public function testOperatorAttachesImage(): void {
@@ -182,8 +195,8 @@ class ContextAttachTest extends BrowserTestBase {
 
     $this->assertSame(422, $status);
     $this->assertArrayHasKey('error', $body);
-    // The client sees a clean message, never the validator internals.
-    $this->assertSame('The image could not be processed.', $body['error']);
+    // What is wrong with the file.
+    $this->assertSame('That file is not a valid image.', $body['error']);
     $this->assertSame($before, $this->ledgerCount(), 'A rejected upload writes no ledger row.');
   }
 
@@ -239,7 +252,7 @@ class ContextAttachTest extends BrowserTestBase {
     unlink($path);
 
     $this->assertSame(422, $status);
-    $this->assertSame('The document could not be processed.', $body['error']);
+    $this->assertSame('That file is not a text document.', $body['error']);
     $this->assertSame($before, $this->ledgerCount(), 'A rejected document writes no ledger row.');
   }
 

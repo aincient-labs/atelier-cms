@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button, ImageIcon, makeSafeAssistantToolUI } from "@console/kit";
-import { consoleNav, loadMediaIntoStudio, setEditSource, setMediaDiscarded, stageAltProposal, stageNameProposal } from "@console/sdk";
+import { guardedLeave, openMedia, setEditSource, setMediaDiscarded, stageAltProposal, stageNameProposal } from "@console/sdk";
 
 /**
  * Media AI result card — the Media studio's one AI widget, in three modes.
@@ -48,12 +48,19 @@ export type MediaResultPayload = {
   alt_text?: string;
   /** The proposed name, present in "propose_name" mode. */
   proposed_name?: string;
+  /** Whether this person may discard it; missing in older conversations. */
+  may_change?: boolean;
   /** Set by the adapter on a card replayed from storage (not the live stream). */
   __historical?: boolean;
 };
 
 /** Tool calls already routed into the studio this page-session (de-dupe). */
 const applied = new Set<string>();
+
+/** Open the picture in the media room, whose address then names it. */
+async function openResult(id: string, { mode, source }: MediaResultPayload, unasked = false): Promise<void> {
+  if ((await openMedia(id, { unasked })) && mode === "edit" && source) setEditSource(id, source);
+}
 
 function MediaResultCard({ payload, toolCallId }: { payload: MediaResultPayload; toolCallId: string }) {
   const src = payload.preview || payload.thumb;
@@ -102,15 +109,8 @@ function MediaResultCard({ payload, toolCallId }: { payload: MediaResultPayload;
     // generate / edit → open the new (already-saved) asset into the editor rail so
     // its name/alt are populated and Save-ready; for an edit, remember its source so
     // the rail can offer "Replace original". Failures fall back to the manual button.
-    const pid = payload.id;
-    const source = payload.source;
-    const isEditMode = payload.mode === "edit";
-    void loadMediaIntoStudio(pid)
-      .then(() => {
-        consoleNav.adoptRoom({ kind: "media", id: Number(pid) });
-        if (isEditMode && source) setEditSource(pid, source);
-      })
-      .catch(() => {});
+    // Not when the person went elsewhere meanwhile: the button opens it then.
+    void openResult(payload.id, payload, true).catch(() => undefined);
   }, [payload, toolCallId]);
 
   if (!src || !id) return null;
@@ -167,27 +167,21 @@ function MediaResultCard({ payload, toolCallId }: { payload: MediaResultPayload;
           type="button"
           variant="primary"
           disabled={opening}
-          onClick={async () => {
+          onClick={() => guardedLeave(async () => {
             setOpening(true);
             setError(null);
             try {
-              await loadMediaIntoStudio(id);
-              // Adopt the minted media as the room (no side effects — the load
-              // already switched studio + set the doc), so the URL becomes
-              // /media/image/<id> and a refresh re-opens it. This turns an id-less
-              // "new image" room into a real media room — the media analogue of a
-              // draft adopting its node on first Save.
-              consoleNav.adoptRoom({ kind: "media", id: Number(id) });
+              await openResult(id, payload);
             } catch (e) {
               setError(e instanceof Error ? e.message : "Couldn’t open the image.");
             } finally {
               setOpening(false);
             }
-          }}
+          })}
         >
           {opening ? "Opening…" : isSuggestion ? "View in Library" : "Open in Library"}
         </Button>
-        {!isSuggestion && (
+        {!isSuggestion && payload.may_change !== false && (
           <Button type="button" variant="secondary" disabled={discarding} onClick={() => void toggleDiscard(!discarded)}>
             {discarding ? (discarded ? "Restoring…" : "Discarding…") : discarded ? "Undo discard" : "Discard"}
           </Button>

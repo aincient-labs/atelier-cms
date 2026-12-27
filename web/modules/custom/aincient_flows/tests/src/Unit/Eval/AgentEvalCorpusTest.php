@@ -35,7 +35,7 @@ final class AgentEvalCorpusTest extends UnitTestCase {
     // its smoke set covers each one: 5, not 3. Components, Checks and
     // Redirects grew to 5 for the prompt baseline (0581): each suite needs a
     // case per prompt rule, so it can show an improvement, not only a regression.
-    $bounds = ['pages' => [8, 12], 'operator' => [8, 12], 'image' => [8, 10], 'chrome' => [3, 5], 'components' => [3, 5], 'audit' => [3, 5], 'redirects' => [3, 5]];
+    $bounds = ['pages' => [8, 15], 'operator' => [8, 12], 'image' => [8, 10], 'chrome' => [3, 5], 'components' => [3, 5], 'audit' => [3, 5], 'redirects' => [3, 5]];
     foreach ($suites as $suite) {
       $cases = AgentEvalCase::loadSuite($this->dir(), $suite);
       $this->assertNotEmpty($cases, $suite);

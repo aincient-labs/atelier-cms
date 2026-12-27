@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_brand\Controller;
 
+use Drupal\aincient_brand\BrandGoingLive;
+use Drupal\aincient_brand\WorkingCopy\BrandDraftLifecycle;
+use Drupal\aincient_core\WorkingCopy\WorkingCopyRefusal;
+use Drupal\aincient_core\WorkingCopy\WorkingCopyTarget;
 use Drupal\aincient_pages\BrandFontVendor;
 use Drupal\aincient_pages\BrandRepository;
+use Drupal\aincient_pages\Controller\ChromeController;
 use Aincient\PageModel\ColorContrast;
 use Aincient\PageModel\DesignTokens;
 use Aincient\PageModel\FontPairings;
 use Aincient\PageModel\PresetCatalog;
 use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
+use Drupal\Core\Session\AccountInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -27,6 +33,9 @@ final class BrandController implements ContainerInjectionInterface {
     private readonly ColorContrast $contrast,
     private readonly PresetCatalog $presets,
     private readonly BrandFontVendor $fontVendor,
+    private readonly BrandGoingLive $goingLive,
+    private readonly BrandDraftLifecycle $lifecycle,
+    private readonly AccountInterface $currentUser,
   ) {}
 
   public static function create(ContainerInterface $container): self {
@@ -37,6 +46,9 @@ final class BrandController implements ContainerInjectionInterface {
       $container->get('aincient_pages.color_contrast'),
       $container->get('aincient_pages.preset_catalog'),
       $container->get('aincient_pages.brand_font_vendor'),
+      $container->get('aincient_brand.going_live'),
+      $container->get('aincient_brand.draft_lifecycle'),
+      $container->get('current_user'),
     );
   }
 
@@ -86,7 +98,10 @@ final class BrandController implements ContainerInjectionInterface {
         'current' => (string) ($stored[$name] ?? $def['default'] ?? ''),
       ];
     }
+    $saved = $this->lifecycle->loadBase(new WorkingCopyTarget(BrandDraftLifecycle::KIND, BrandDraftLifecycle::NAME));
     return new JsonResponse([
+      // The saved brand as the shared draft holds it, and which one it is.
+      'saved' => ['document' => $saved->document, 'page' => $saved->fingerprint],
       'tokens' => $out,
       // Tier 0: the immutable Tailwind base palette the studio renders swatches
       // from (Tier 1 colour tokens pick from these).
@@ -98,9 +113,9 @@ final class BrandController implements ContainerInjectionInterface {
       // studio offers as one-click typography presets (custom stacks stay
       // editable below them).
       'font_pairings' => $this->fontPairings->summaries(),
-      // Same-origin stylesheets for every curated family (family => URL): the
-      // console CSP blocks Google Fonts, so the gallery and preview load these.
-      'font_hrefs' => (object) $this->fontVendor->bundledHrefs(),
+      // Stylesheets on this site, family => URL: every curated family plus the
+      // brand's own downloaded ones. The gallery and preview load these.
+      'font_hrefs' => (object) $this->fontVendor->hrefs([...FontPairings::bundledFamilies(), ...$this->brand->wantedFamilies()]),
       // High-level PRESET groups (font pairing, roundness, depth, density, body
       // size, heading weight) the rail leads with — each option expands to a
       // coherent token map the studio applies through the same override store.
@@ -109,6 +124,11 @@ final class BrandController implements ContainerInjectionInterface {
       // The currently-saved web fonts — the baseline the studio diffs staged
       // font changes against to know whether fonts are dirty.
       'fonts' => $this->brand->fontFamilies(),
+      // Why a font of the saved brand is not on this site, one sentence each.
+      'fonts_missing' => array_values(array_map(
+        static fn(array $font): string => $font['reason'] ?: sprintf('“%s” has not been downloaded yet.', $font['name']),
+        array_filter($this->brand->fontStatus(), static fn(array $font): bool => in_array($font['state'], ['failed', 'missing'], TRUE)),
+      )),
       // WCAG contrast for every surface/on pair at the saved values — the studio
       // shows a per-pair ratio badge so a weak pairing is visible.
       'contrast' => $this->contrast->pairReport($stored),
@@ -154,73 +174,23 @@ final class BrandController implements ContainerInjectionInterface {
   }
 
   /**
-   * Publish the brand studio's working token diff — the console's one global
-   * write.
-   *
-   * The studio (and the quick picker that seeds it) edit a preview-only draft;
-   * nothing reaches the live site until the user clicks Publish, which POSTs
-   * `{ "tokens": { <name>: <value>, … }, "fonts"?: [<family>, …] }` here. Every
-   * token is validated against the registry and only valid ones are written;
-   * persistence goes through the single BrandRepository::update path the no-AI
-   * form also uses, so the change reskins every page live and the config-save
-   * subscriber records an attributed, reversible revision (no writer is
-   * special-cased). This Publish is the ONLY way the brand AGENT's work reaches
-   * the live site — the agent itself only ever previews (see PreviewBrand);
-   * there is no server-side "set brand" tool.
+   * What a Publish would change on the site, who changed it, and colours that
+   * do not go together ({@see BrandGoingLive}). The Publish itself is the
+   * draft's Record.
    */
-  public function save(Request $request): JsonResponse {
-    $data = json_decode((string) $request->getContent(), TRUE);
-    if (!is_array($data) || !isset($data['tokens']) || !is_array($data['tokens'])) {
-      return new JsonResponse(['error' => 'Expected { "tokens": { name: value, … } }.'], 400);
-    }
+  public function goingLive(): JsonResponse {
+    $found = $this->goingLive->of($this->currentUser);
+    return $found instanceof WorkingCopyRefusal
+      ? new JsonResponse(['error' => $found->reason, 'code' => $found->code, 'facts' => $found->facts], 409)
+      : new JsonResponse($found);
+  }
 
-    $valid = [];
-    $rejected = [];
-    foreach ($data['tokens'] as $name => $value) {
-      if (!is_string($name) || !is_string($value) || trim($value) === '') {
-        $rejected[] = (string) $name;
-        continue;
-      }
-      if ($this->tokens->validate($name, trim($value))) {
-        $valid[$name] = trim($value);
-      }
-      else {
-        $rejected[] = $name;
-      }
-    }
-
-    // Web fonts are optional and ride along when a preset seeded the draft.
-    $fonts = NULL;
-    if (isset($data['fonts']) && is_array($data['fonts'])) {
-      $fonts = array_values(array_filter(array_map(
-        static fn ($f) => is_string($f) ? trim($f) : '',
-        $data['fonts'],
-      )));
-    }
-
-    if ($valid === [] && $fonts === NULL) {
-      return new JsonResponse([
-        'error' => 'No valid token changes to publish.',
-        'rejected' => $rejected,
-      ], 422);
-    }
-
-    $applied = $this->brand->update($valid, $fonts);
-
-    // Advisory contrast check on the published result (saved tokens after the
-    // write). We do NOT block — pairing is enforced by name + the studio's
-    // warning; this returns any AA failures so the UI can flag them.
-    $saved = $this->brand->tokens();
-
-    return new JsonResponse([
-      'applied' => $applied,
-      'rejected' => $rejected,
-      'tokens' => $saved,
-      'contrast_warnings' => $this->contrast->failures($saved),
-      // Advisory: accent text (primary) that fails AA on a neutral surface the
-      // brand has darkened. Like contrast_warnings, surfaced not blocked.
-      'accent_warnings' => $this->contrast->legibilityFailures($saved),
-    ]);
+  /**
+   * A tab from before the site's update publishes here, past the shared draft:
+   * it would put back what others have published since it was opened.
+   */
+  public function save(): JsonResponse {
+    return ChromeController::reload();
   }
 
 }

@@ -41,7 +41,7 @@ final class BlockStore {
   /**
    * The media bundle a global block is stored as.
    */
-  private const BUNDLE = 'block';
+  public const BUNDLE = 'block';
 
   /**
    * The page kind a block validates under (DECISIONS 0455) — a built-in
@@ -153,8 +153,10 @@ final class BlockStore {
     if ($media === NULL) {
       return NULL;
     }
+    // A block that moved on is a conflict, whatever its new state allows.
+    $this->moderation->assertHead($id, $baseVid, self::ENTITY_TYPE, $langcode);
     $target = $this->moderation->targetState($media, $transitionId);
-    if ($target === NULL) {
+    if ($target === NULL || !$this->moderation->canTransition($media, $transitionId)) {
       return NULL;
     }
     return $this->editRevision($id, NULL, $target, $langcode, $baseVid, sprintf('Editorial transition: %s.', $transitionId));

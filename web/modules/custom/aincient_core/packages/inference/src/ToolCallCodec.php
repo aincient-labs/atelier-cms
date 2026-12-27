@@ -154,7 +154,8 @@ final class ToolCallCodec {
   }
 
   /**
-   * The raw `functionCall` parts across every candidate, or [] if none.
+   * The raw `functionCall` parts across every candidate, or [] if none; each with
+   * the part's `thoughtSignature`, which stands beside it on the wire.
    *
    * @param array<string, mixed> $raw
    *   The wire body.
@@ -176,7 +177,7 @@ final class ToolCallCodec {
       foreach ($parts as $part) {
         $fn = is_array($part) ? ($part['functionCall'] ?? NULL) : NULL;
         if (is_array($fn) && isset($fn['name'])) {
-          $calls[] = $fn;
+          $calls[] = $fn + array_intersect_key($part, ['thoughtSignature' => TRUE]);
         }
       }
     }
@@ -269,7 +270,7 @@ final class ToolCallCodec {
         'name' => (string) $fn['name'],
         'args' => is_array($fn['args'] ?? NULL) ? $fn['args'] : [],
         'tool_call_id' => $this->id($fn['id'] ?? NULL, $raw, $i),
-      ];
+      ] + (is_string($fn['thoughtSignature'] ?? NULL) ? ['signature' => $fn['thoughtSignature']] : []);
     }
     return $out;
   }

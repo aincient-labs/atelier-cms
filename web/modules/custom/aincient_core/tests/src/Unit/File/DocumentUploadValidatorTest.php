@@ -82,7 +82,7 @@ class DocumentUploadValidatorTest extends UnitTestCase {
     $upload = new UploadedFile($path, 'big.md', 'text/markdown', NULL, TRUE);
 
     $this->expectException(\RuntimeException::class);
-    $this->expectExceptionMessageMatches('/larger than the allowed maximum/');
+    $this->expectExceptionMessageMatches('/too large\. The largest that can be uploaded here is 1 MB/');
     (new DocumentUploadValidator())->validate($upload, 'md txt', '1 KB');
   }
 

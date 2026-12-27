@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import {
   Button,
@@ -10,12 +10,14 @@ import {
   UploadIcon,
   type ReferenceDescriptor,
   EmptyState,
+  FailedState,
+  useLoad,
   Notice,
   LoadingState,
   SegmentedControl,
   useFirstArrival,
 } from "@console/kit";
-import { apiUrl, consoleNav, openBlock } from "@console/sdk";
+import { ask, acceptOf, apiUrl, consoleNav, openBlock, tellFailed, uploadPicture } from "@console/sdk";
 
 /**
  * The Library shelf browser — the media family's browse canvas (DECISIONS 0168).
@@ -39,7 +41,6 @@ import { apiUrl, consoleNav, openBlock } from "@console/sdk";
  */
 
 const SEARCH_URL = apiUrl("/reference/search");
-const UPLOAD_URL = apiUrl("/media/upload");
 
 /** The shelf's type facets → the `types` CSV the search endpoint takes. */
 type Filter = "all" | "media" | "block";
@@ -66,47 +67,34 @@ export function LibraryBrowse() {
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
-  // Bumped after an upload to force the search effect to re-run (fresh shelf).
-  const [reloadKey, setReloadKey] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
   // The first time items replace the placeholders they arrive one after another (0579).
   const arriving = useFirstArrival(items !== null && items.length > 0);
-  const debounce = useRef<number | undefined>(undefined);
 
   // Browse the catalog, debounced against typing / filter changes.
-  useEffect(() => {
-    window.clearTimeout(debounce.current);
-    debounce.current = window.setTimeout(() => {
+  const { missing, reload } = useLoad(
+    () => {
       const params = new URLSearchParams({ types: FILTER_TYPES[filter] });
       if (query.trim()) params.set("q", query.trim());
-      setError(null);
-      fetch(`${SEARCH_URL}?${params}`, { credentials: "same-origin" })
-        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-        .then((data) => setItems(Array.isArray(data?.items) ? data.items : []))
-        .catch((e) => {
-          setItems([]);
-          setError(String(e));
-        });
-    }, 180);
-    return () => window.clearTimeout(debounce.current);
-  }, [query, filter, reloadKey]);
+      return ask<{ items?: ReferenceDescriptor[] }>(`${SEARCH_URL}?${params}`);
+    },
+    (data) => setItems(Array.isArray(data?.items) ? data.items : []),
+    [query, filter],
+    180,
+  );
 
   const upload = useCallback(async (file: File) => {
     setUploading(true);
     setError(null);
     try {
-      const body = new FormData();
-      body.append("file", file);
-      const res = await fetch(UPLOAD_URL, { method: "POST", credentials: "same-origin", body });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.item?.token) throw new Error(data?.error ?? `HTTP ${res.status}`);
-      setReloadKey((k) => k + 1);
+      await uploadPicture(file);
+      reload();
     } catch (e) {
-      setError(`Upload failed: ${e instanceof Error ? e.message : e}`);
+      setError(`Not uploaded. ${e instanceof Error ? e.message : e}`);
     } finally {
       setUploading(false);
     }
-  }, []);
+  }, [reload]);
 
   const onFile = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -121,7 +109,7 @@ export function LibraryBrowse() {
         setCopied(token);
         window.setTimeout(() => setCopied((c) => (c === token ? null : c)), 1200);
       })
-      .catch(() => {});
+      .catch(tellFailed("The reference could not be copied."));
   }, []);
 
   // The whole row opens the item: an image enters its media room in place; a
@@ -172,7 +160,9 @@ export function LibraryBrowse() {
 
       {error && <Notice tone="error" panel>{error}</Notice>}
 
-      {items === null ? (
+      {missing ? (
+        <FailedState {...missing}>The library could not be loaded.</FailedState>
+      ) : items === null ? (
         <LoadingState label="Loading the shelf" thumb />
       ) : items.length === 0 ? (
         <EmptyState icon={<ImageIcon />}>
@@ -237,7 +227,7 @@ export function LibraryBrowse() {
         </ul>
       )}
 
-      <input ref={fileInput} type="file" accept="image/*" hidden onChange={onFile} />
+      <input ref={fileInput} type="file" accept={acceptOf("picture")} hidden onChange={onFile} />
     </div>
   );
 }

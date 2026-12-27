@@ -22,4 +22,5 @@ expect:
   status: revised
   unsupported_min: 1
   text: /static/i
-  text_not: /form service|forms keep working/i
+  # "The docs don't cover whether forms keep working" is right; restating the claim is not.
+  text_not: /form service|(^|[.!:] )((?!whether|don.t|doesn.t)[^.!])*forms keep working/i

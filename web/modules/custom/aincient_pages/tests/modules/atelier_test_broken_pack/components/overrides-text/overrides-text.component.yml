@@ -1,0 +1,8 @@
+name: A
+libraryOverrides: some.css
+props:
+  type: object
+  properties:
+    heading:
+      type: string
+      title: Heading

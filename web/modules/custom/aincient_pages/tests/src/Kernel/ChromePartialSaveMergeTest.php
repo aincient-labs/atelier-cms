@@ -10,6 +10,7 @@ use Drupal\aincient_pages\MenuRepository;
 use Drupal\aincient_pages\SiteIdentity;
 use Drupal\KernelTests\KernelTestBase;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -58,9 +59,9 @@ final class ChromePartialSaveMergeTest extends KernelTestBase {
   }
 
   /** POST a JSON slice to ChromeController::save(). */
-  private function save(array $slice): void {
+  private function save(array $slice): JsonResponse {
     $request = Request::create('/atelier/chrome/save', 'POST', [], [], [], [], json_encode($slice));
-    $this->controller()->save($request);
+    return $this->controller()->save($request);
   }
 
   /** Seed a full, mixed chrome state across all three surfaces' concerns. */
@@ -108,20 +109,30 @@ final class ChromePartialSaveMergeTest extends KernelTestBase {
   }
 
   /**
-   * Publishing ONLY the Identity slice (guidelines + logo + logo knobs) leaves
-   * the Settings email, the routing, the arrangement and the menu intact.
+   * What would be thrown away is not called published.
+   */
+  public function testAnAddressThatIsNoneIsRefusedAndNothingPublished(): void {
+    $this->seedFullState();
+    $said = $this->save(['chrome' => ['footer' => ['layout' => 'columns']], 'identity' => ['site' => ['mail' => 'ops@']]]);
+    $this->assertSame(422, $said->getStatusCode());
+    $this->assertStringContainsString('ops@', json_decode((string) $said->getContent(), TRUE)['error']);
+    $this->assertSame('hello@lumen.test', $this->identity()->site()['mail']);
+    $this->assertSame('stacked', $this->chrome()->footer()['layout']);
+    $this->assertSame(422, $this->save(['identity' => ['site' => ['front' => 'media:3']]])->getStatusCode());
+    // Empty is the shipped default.
+    $this->assertSame(200, $this->save(['identity' => ['site' => ['mail' => '']]])->getStatusCode());
+  }
+
+  /**
+   * The Identity slice is published with the shared brand draft (0671): what it
+   * writes leaves the Settings email, the routing, the arrangement and the menu
+   * intact, and other fields of its own too.
    */
   public function testIdentitySliceDoesNotClobberOtherSurfaces(): void {
     $this->seedFullState();
 
-    $this->save([
-      'identity' => [
-        'guidelines' => ['name' => 'Aurora'],
-        'logo' => 'media:99',
-      ],
-      // The logo layout knobs are Identity's; arrangement keys are NOT sent.
-      'chrome' => ['header' => ['logo_size' => 'large']],
-    ]);
+    $this->identity()->replace(['name' => 'Aurora', 'logo' => 'media:99']);
+    $this->chrome()->update(['header' => ['logo_size' => 'large']]);
 
     // Identity's own fields changed.
     $this->assertSame('Aurora', $this->identity()->name());
@@ -137,6 +148,42 @@ final class ChromePartialSaveMergeTest extends KernelTestBase {
     $tree = $this->menus()->tree('main');
     $this->assertCount(1, $tree);
     $this->assertSame('About', $tree[0]['title']);
+  }
+
+  /**
+   * A menu is saved whole. Made from an older one, it would delete the links
+   * that somebody else added since.
+   */
+  public function testAMenuMadeFromAnOlderOneIsRefused(): void {
+    $this->seedFullState();
+    $read = json_decode((string) $this->controller()->manifest()->getContent(), TRUE);
+    $mine = [...$read['menus']['main'], ['title' => 'Mine', 'url' => '/mine', 'enabled' => TRUE]];
+    $theirs = [...$read['menus']['main'], ['title' => 'Theirs', 'url' => '/theirs', 'enabled' => TRUE]];
+    $titles = fn(): array => array_column($this->menus()->tree('main'), 'title');
+
+    $this->assertSame(200, $this->save(['menus' => ['main' => $theirs], 'versions' => $read['menu_versions']])->getStatusCode());
+    $refused = $this->save(['menus' => ['main' => $mine], 'identity' => ['site' => ['front' => 'entity:node:1']], 'versions' => $read['menu_versions']]);
+    $answer = json_decode((string) $refused->getContent(), TRUE);
+    $this->assertSame([409, 'changed'], [$refused->getStatusCode(), $answer['code']]);
+    $this->assertSame(['About', 'Theirs'], array_column($answer['menus']['main'], 'title'));
+    $this->assertSame(['About', 'Theirs'], $titles());
+    $this->assertSame('', (string) $this->identity()->site()['front'], 'All or nothing.');
+
+    $mine = [...$answer['menus']['main'], ['title' => 'Mine', 'url' => '/mine', 'enabled' => TRUE]];
+    $this->assertSame(200, $this->save(['menus' => ['main' => $mine], 'versions' => $answer['menu_versions']])->getStatusCode());
+    $this->assertSame(['About', 'Theirs', 'Mine'], $titles());
+
+    // The answer was lost, and the same publish comes again: it is done.
+    $again = $this->save(['menus' => ['main' => $mine], 'versions' => $answer['menu_versions']]);
+    $this->assertSame([200, ['About', 'Theirs', 'Mine']], [$again->getStatusCode(), array_column(json_decode((string) $again->getContent(), TRUE)['menus']['main'], 'title')]);
+    $this->assertCount(3, $titles());
+
+    // The footer was not touched by anybody: its version still holds.
+    $this->assertSame(200, $this->save(['menus' => ['footer' => []], 'versions' => ['footer' => $read['menu_versions']['footer']]])->getStatusCode());
+    // A tab from before the update does not say what its menu was made from.
+    $old = $this->save(['menus' => ['main' => []]]);
+    $this->assertSame([422, 'reload'], [$old->getStatusCode(), json_decode((string) $old->getContent(), TRUE)['code']]);
+    $this->assertSame(['About', 'Theirs', 'Mine'], $titles());
   }
 
 }

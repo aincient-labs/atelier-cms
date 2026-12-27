@@ -128,6 +128,10 @@ Atelier no longer needs. Docker's disk is read from inside the running site, so 
 If your computer's disk fills up while a backup is being saved, Atelier says so, instead of
 giving a vague error.
 
+An update makes a backup inside the site before it changes anything. If there is no room for it, the
+update stops there and your site's data is unchanged. A current Manager then goes back to the version you had.
+Make room and update again.
+
 ## Out of memory
 
 When Docker stops part of your site because it ran out of memory, Atelier says so. It also says
@@ -166,6 +170,29 @@ If a multi-step update stopped partway, **Home** shows **Continue update** and
 `atelier app check-update` says the update didn't finish. Choose **Continue update**: it carries on
 to the version the update was heading for. Your before-update backup and old versions are kept
 until it has worked.
+
+If your computer or server restarts in the middle of an update, start the site again. It puts back
+the backup from before the update, in one piece, and then runs the update again by itself. Until that is
+done, visitors see that the site is being updated. The log (`atelier app logs`) names the backup file.
+
+## A component of a pack is missing
+
+If one component file of a [pack](/component-packs) can't be read, Atelier leaves out that component
+and the rest of the site works. Sections that use it are not shown to visitors, but they stay on their
+pages. The status report at `/admin/reports/status` names the component and the reason. Correct the
+file or install a corrected pack, clear the caches, and the sections show again.
+
+## A page or the brand doesn't take edits
+
+For the person who runs the site:
+
+- **The log:** `atelier app logs` shows the warnings and errors of the whole site. A line says what
+  failed and where in the code, never what was written on the page.
+- **The status report** at `/admin/reports/status` has a row **Edits in shared drafts**. It warns when
+  edits wait for more than 10 minutes, and names the pages where an edit was lost to an internal
+  error in the last 7 days.
+
+After an update, a tab that was open before it asks to be loaded again. Copy what you typed first.
 
 ## If it still isn't fixed
 

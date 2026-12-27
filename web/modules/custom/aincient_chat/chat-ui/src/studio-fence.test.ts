@@ -82,7 +82,9 @@ describe("the studio fence rule", () => {
   it("allows vitest and @testing-library only in a test file", () => {
     expect(refused(test, "vitest")).toEqual([]);
     expect(refused(test, "@testing-library/react")).toEqual([]);
+    expect(refused(test, "node:fs")).toEqual([]);
     expect(refused(ui, "vitest")).toHaveLength(1);
+    expect(refused(ui, "node:fs")).toHaveLength(1);
     expect(refused(ui, "@testing-library/react")).toHaveLength(1);
   });
 

@@ -8,6 +8,7 @@ import { STUDIO_REGISTRY, studioAvailable } from "./studio-registry";
 import type { StudioKey } from "./studios";
 import { sectionRoom } from "./rooms-core";
 import { consoleNav } from "./console-nav";
+import { guardedLeave } from "./page-dirty";
 import { opensNewTab, roomToPath } from "./console-url";
 import { ArrowRightIcon, PlayIcon } from "./kit/icons";
 import { youtubeId } from "./youtube";
@@ -104,8 +105,10 @@ function TourCard({ room, prefill }: { room: TourRoom; prefill?: string }) {
     e.preventDefault();
     // Staged BEFORE the hop: `enterRoom` switches to a fresh thread, and it is
     // that thread's composer we're filling. Never sent — the user presses.
-    if (prefill) stageComposerPrefill(key, prefill);
-    consoleNav.enterRoom(target);
+    guardedLeave(() => {
+      if (prefill) stageComposerPrefill(key, prefill);
+      consoleNav.enterRoom(target);
+    });
   };
 
   return (

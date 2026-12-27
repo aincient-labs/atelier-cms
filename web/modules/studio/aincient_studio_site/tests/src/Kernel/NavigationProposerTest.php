@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\aincient_studio_site\Kernel;
 
-use Drupal\aincient_chat\Controller\ChatController;
+use Drupal\aincient_chat\Chat\ChatContext;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\node\Entity\Node;
 use Drupal\node\Entity\NodeType;
@@ -109,6 +109,27 @@ final class NavigationProposerTest extends KernelTestBase {
     $this->assertSame($before, $links(), 'Proposing writes nothing.');
   }
 
+  /**
+   * What Navigation asks for by hand is what its assistant asks for (0685).
+   */
+  public function testTheToolsAnswerToTheStudiosPermission(): void {
+    $this->createUser();
+    $refused = function (string $id): bool {
+      $tool = $this->container->get('plugin.manager.aincient.capabilities')->createInstance("aincient_studio_site:$id");
+      if ($id === 'propose_navigation') {
+        $tool->setContextValue('changes_json', '[]');
+      }
+      $tool->execute();
+      return str_contains($tool->getReadableOutput(), 'you do not have permission');
+    };
+    foreach (['use aincient studio globals' => FALSE, 'use aincient studio redirects' => TRUE] as $permission => $expected) {
+      $this->setCurrentUser($this->createUser([$permission]));
+      foreach (['preview_chrome', 'propose_navigation'] as $id) {
+        $this->assertSame($expected, $refused($id), "$id with '$permission'");
+      }
+    }
+  }
+
   public function testTheToolAnswersOnlyToTheRoomsPermission(): void {
     $tool = fn() => $this->container->get('plugin.manager.aincient.capabilities')->createInstance('aincient_studio_site:propose_navigation');
     // uid 1 has every permission: spend it first.
@@ -133,9 +154,9 @@ final class NavigationProposerTest extends KernelTestBase {
    * LIVE CHROME STATE names each link's target and the special pages.
    */
   public function testTheAgentSeesLinkTargetsAndSpecialPages(): void {
-    $controller = (new \ReflectionClass(ChatController::class))->newInstanceWithoutConstructor();
-    $render = new \ReflectionMethod($controller, 'chromeContext');
-    $state = (string) $render->invoke($controller, [
+    $context = (new \ReflectionClass(ChatContext::class))->newInstanceWithoutConstructor();
+    $render = new \ReflectionMethod($context, 'chromeContext');
+    $state = (string) $render->invoke($context, [
       'identity' => ['site' => ['front' => 'entity:node:' . $this->about, 'page_404' => '', 'page_403' => '']],
       'menus' => [
         'main' => [

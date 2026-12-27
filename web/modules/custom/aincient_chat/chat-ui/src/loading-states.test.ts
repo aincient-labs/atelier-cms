@@ -46,7 +46,7 @@ const EXEMPT = /(^|\/)kit\/(empty-state|loading-state)\.tsx$|\.test\.tsx?$|(^|\/
 
 /** Known, reasoned exceptions: `file:text` → why it is not a pane. */
 const ALLOWED: Record<string, string> = {
-  "App.tsx:Loading…":
+  "conversation.tsx:Loading…":
     "the Load-earlier-messages BUTTON names its own wait; a button keeps its label, only panes take LoadingState",
 };
 

@@ -6,11 +6,12 @@
 #   tools/lane/run.sh <job> [arg]
 #
 # Jobs (tools/lane/plan.sh lists them):
-#   phpunit <db>:<i>/<n>   shard i of n of the PHPUnit classes on db = pgsql | sqlite. Same class list,
-#                          config and strictness as the test farm's cms-pgsql / cms projects: one
-#                          phpunit process per class file, a fresh database per Kernel/Functional
-#                          class (PostgreSQL 16 via `docker run postgres:16`), one retry on failure
-#                          (counted as flaky), 900 s per class. Classes run nproc at a time.
+#   phpunit <i>/<n>        shard i of n of the PHPUnit classes on PostgreSQL, the only database
+#                          Atelier runs on (0646). Same class list, config and strictness as the test
+#                          farm's cms-pgsql project: one phpunit process per class file, a fresh
+#                          database per Kernel/Functional class (PostgreSQL 16 via `docker run
+#                          postgres:16`), one retry on failure (counted as flaky), 900 s per class.
+#                          Classes run nproc at a time.
 #   checks                 engine-tier assertion + patches.lock.json relock check (cms CI).
 #   bats                   converge bats suite (docker/tests/run.sh).
 #   chatui                 chat-ui vitest + typecheck.
@@ -27,13 +28,16 @@
 #                          update ships in the floor release. No earlier release = skipped.
 #   contract               the console API contract suite (scripts/contract-suite.sh, Schemathesis)
 #                          against a fresh appliance built from the candidate; no model calls.
+#   browser                the console in a real browser (tests/e2e, Playwright project `studios`; 0679)
+#                          against a fresh appliance built from the candidate; no model calls.
 #
 # Writes tools/lane/out/result-<job>[-<arg>].json ({job, arg, status, rc, duration_s, ...counts}),
 # also when the job fails, and exits with the job's status. verdict.sh sums the results.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-LANE="$ROOT/tools/lane"
+LANE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The tree to test. LANE_ROOT: cms CI runs this file from release/atelier-overlay/.
+ROOT="${LANE_ROOT:-$(cd "$LANE/../.." && pwd)}"
 OUT="$LANE/out"
 SELF="$LANE/run.sh"
 WORK="${LANE_WORK:-${RUNNER_TEMP:-/tmp}/lane}"
@@ -125,30 +129,22 @@ pg_start() {
 
 # One class, one phpunit process, one fresh database; a failure is retried once (the farm's
 # retries = 1). Always exits 0: the verdict line in $WORK/classes/<slug>.tsv is the result.
-run_class() {   # $1 = db, $2 = test file
-  local db="$1" t="$2" id log attempt rc=1 secs=0 t0 dbname dbtest=0 tests=0 asserts=0 verdict line
+run_class() {   # $1 = test file
+  local t="$1" id log attempt rc=1 secs=0 t0 dbname dbtest=0 tests=0 asserts=0 verdict line
   id="$(slug "$t")"; log="$WORK/logs/$id"
   case "$t" in */Kernel/*|*/Functional/*) dbtest=1 ;; esac
   for attempt in 1 2; do
     dbname="lane_$(printf '%s#%s' "$t" "$attempt" | md5sum | cut -c1-16)"
     local -a env=(SIMPLETEST_BASE_URL=http://127.0.0.1:8888 BROWSERTEST_OUTPUT_DIRECTORY=/tmp
       MAGICK_THREAD_LIMIT=1 OMP_NUM_THREADS=1)
-    if [ "$db" = pgsql ]; then
-      # cms-pgsql strictness = `ddev phpunit-parallel` (--suppress-deprecations).
-      env+=(SIMPLETEST_DB="pgsql://db:db@127.0.0.1:5432/$dbname" SYMFONY_DEPRECATIONS_HELPER=disabled)
-      [ "$dbtest" -eq 1 ] && docker exec lane-pg createdb -U db "$dbname"
-    else
-      env+=(SIMPLETEST_DB="sqlite://localhost/$WORK/sqlite/$dbname.sqlite")
-    fi
+    # Strictness = `ddev phpunit-parallel` (--suppress-deprecations).
+    env+=(SIMPLETEST_DB="pgsql://db:db@127.0.0.1:5432/$dbname" SYMFONY_DEPRECATIONS_HELPER=disabled)
+    [ "$dbtest" -eq 1 ] && docker exec lane-pg createdb -U db "$dbname"
     t0=$(date +%s); rc=0
     env "${env[@]}" timeout 900 php -d memory_limit=-1 vendor/bin/phpunit -c web/core/phpunit.xml.dist \
       --do-not-cache-result "$t" >"$log.$attempt.log" 2>&1 || rc=$?
     secs=$(( $(date +%s) - t0 ))
-    if [ "$db" = pgsql ]; then
-      [ "$dbtest" -eq 1 ] && { docker exec lane-pg dropdb -U db --force "$dbname" || true; }
-    else
-      rm -f "$WORK/sqlite/$dbname".sqlite*
-    fi
+    [ "$dbtest" -eq 1 ] && { docker exec lane-pg dropdb -U db --force "$dbname" || true; }
     [ "$rc" -eq 0 ] && break
   done
   line="$(grep -E '^(OK \(|Tests: )' "$log.$attempt.log" | tail -1 || true)"
@@ -164,11 +160,10 @@ run_class() {   # $1 = db, $2 = test file
 }
 
 job_phpunit() {
-  local db="${1%%:*}" spec="${1#*:}" i n workers listed
+  local db=pgsql spec="$1" i n workers listed
   i="${spec%/*}"; n="${spec#*/}"
-  case "$db" in pgsql|sqlite) ;; *) echo "phpunit: unknown db '$db' (pgsql|sqlite)"; return 2 ;; esac
   [[ "$i" =~ ^[0-9]+$ && "$n" =~ ^[0-9]+$ && "$i" -ge 1 && "$i" -le "$n" ]] || { echo "phpunit: bad shard '$spec'"; return 2; }
-  rm -rf "$WORK"; mkdir -p "$WORK/logs" "$WORK/classes" "$WORK/sqlite"
+  rm -rf "$WORK"; mkdir -p "$WORK/logs" "$WORK/classes"
 
   imagemagick_start
   composer_install
@@ -184,7 +179,7 @@ job_phpunit() {
   say "$db shard $i/$n: ${#mine[@]} of $listed classes"
   [ "${#mine[@]}" -gt 0 ] || { echo "::error::shard $i/$n got no classes"; return 1; }
 
-  [ "$db" = pgsql ] && pg_start
+  pg_start
   # Functional (BrowserTestBase) tests need the docroot served; one server, enough workers for the
   # pool (a request can call back into the same server, so never one worker).
   workers="$(nproc)"
@@ -194,7 +189,7 @@ job_phpunit() {
   sleep 1
 
   say "running ${#mine[@]} classes, $workers at a time"
-  printf '%s\0' "${mine[@]}" | xargs -0 -n 1 -P "$workers" bash "$SELF" __class "$db"
+  printf '%s\0' "${mine[@]}" | xargs -0 -n 1 -P "$workers" bash "$SELF" __class
   kill "$srv" 2>/dev/null || true
 
   # --- sum up ---
@@ -414,6 +409,9 @@ job_floor() {
 # (JUnit + sanitized cassettes) lands in out/contract/ and rides along in the gate artifact.
 CONTRACT_IMAGE="aincient/cms:contract"
 CONTRACT_PROJECT="atelier_contract"
+# Reads `compose` of the job that calls it. The log is read whole: `logs | grep -q` under pipefail can
+# miss a line that is there.
+converged() { local log; log="$("${compose[@]}" logs app 2>&1)" && [[ "$log" == *"converge OK"* ]]; }
 contract_down() { docker compose -p "$CONTRACT_PROJECT" -f docker/compose.yaml down -v >/dev/null 2>&1 || true; }
 job_contract() {
   local tok uli rc=0 i
@@ -429,10 +427,10 @@ job_contract() {
   trap contract_down EXIT
   "${compose[@]}" up -d db app
   for i in $(seq 1 100); do
-    "${compose[@]}" logs app 2>&1 | grep -q "converge OK" && break
+    converged && break
     sleep 3
   done
-  if ! "${compose[@]}" logs app 2>&1 | grep -q "converge OK"; then
+  if ! converged; then
     "${compose[@]}" logs app | tail -100
     echo "::error::contract: converge did not finish"; return 1
   fi
@@ -446,6 +444,55 @@ job_contract() {
   extra --argjson rc "$rc" --argjson junits "$(find "$OUT/contract" -name '*.junit.xml' 2>/dev/null | wc -l | tr -d ' ')" \
     '. + {contract: {rc: $rc, reports: $junits}}'
   return "$rc"
+}
+
+# The console in a real browser (0679): the deterministic Playwright project against a fresh
+# appliance built from the candidate, through `edge` as a person reaches it. No provider key: the
+# `live` project (real model turns) is not part of the gate. A failed run's screenshots and report
+# land in out/browser/.
+BROWSER_IMAGE="aincient/cms:browser"
+BROWSER_PROJECT="atelier_browser"
+browser_down() { docker compose -p "$BROWSER_PROJECT" -f docker/compose.yaml down -v >/dev/null 2>&1 || true; }
+job_browser() {
+  local tok rc=0 i counts
+  local compose=(docker compose -p "$BROWSER_PROJECT" -f "$ROOT/docker/compose.yaml")
+  tok="${GITHUB_TOKEN:-}"
+  local secret=()
+  [ -z "$tok" ] || secret=(--secret "id=composer_github_token,env=GITHUB_TOKEN")
+  say "browser: build the candidate image"
+  DOCKER_BUILDKIT=1 docker build ${secret[@]+"${secret[@]}"} -f docker/Dockerfile -t "$BROWSER_IMAGE" . >/dev/null
+  HASH_SALT="browser-$(openssl rand -hex 16)"; export HASH_SALT
+  export AINCIENT_IMAGE="$BROWSER_IMAGE" HTTP_PORT="${LANE_BROWSER_PORT:-8099}" ADMIN_PASS=atelier
+  trap browser_down EXIT
+  "${compose[@]}" up -d db app edge
+  for i in $(seq 1 100); do
+    converged && break
+    sleep 3
+  done
+  if ! converged; then
+    "${compose[@]}" logs app | tail -100
+    echo "::error::browser: converge did not finish"; return 1
+  fi
+  "${compose[@]}" cp tests/e2e/support app:/tmp/e2e
+  "${compose[@]}" exec -T -u root app chmod -R a+rX /tmp/e2e
+
+  mkdir -p "$WORK"; pick_node
+  cd tests/e2e
+  npm ci --no-audit --no-fund
+  npx playwright install --with-deps chromium
+  say "browser: Playwright project studios"
+  CI=1 ATELIER_E2E_BASE_URL="http://localhost:$HTTP_PORT" ATELIER_E2E_SCRIPTS=/tmp/e2e \
+    ATELIER_E2E_DRUSH="${compose[*]} exec -T app /opt/drupal/vendor/bin/drush --root=/opt/drupal/web" \
+    PLAYWRIGHT_JSON_OUTPUT_NAME="$WORK/browser.json" \
+    npx playwright test --project=studios --reporter=list,json,html || rc=$?
+  counts="$(jq -c '.stats | {passed: .expected, failed: .unexpected, flaky: .flaky, skipped: .skipped}' "$WORK/browser.json" 2>/dev/null || true)"
+  extra --argjson c "${counts:-null}" '. + {browser: $c}'
+  if [ "$rc" -ne 0 ]; then
+    mkdir -p "$OUT/browser"
+    cp -R playwright-report test-results "$OUT/browser/" 2>/dev/null || true
+  fi
+  # A run that tested nothing is not a pass.
+  [ "$rc" -eq 0 ] && [ "$(jq '.passed // 0' <<<"${counts:-null}")" -gt 0 ]
 }
 
 # --- dispatch -----------------------------------------------------------------------------------

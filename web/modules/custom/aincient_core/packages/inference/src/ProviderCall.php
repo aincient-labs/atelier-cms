@@ -15,6 +15,7 @@ use Symfony\AI\Platform\Exception\MaxOutputTokensException;
 use Symfony\AI\Platform\Exception\ModelNotFoundException;
 use Symfony\AI\Platform\Exception\RateLimitExceededException;
 use Symfony\AI\Platform\Exception\ServerException;
+use Symfony\Contracts\HttpClient\Exception\TimeoutExceptionInterface;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 
 /**
@@ -36,7 +37,7 @@ use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
  * {@see ServerException}, {@see AuthenticationException}, …) — every bridge we
  * ship does so except Ollama, which is a local server. So the retry decision is
  * a type check, not error-body parsing: rate limits, 5xx and transport faults
- * are retried; everything else is the caller's problem and fails on the first
+ * are retried, a timeout is not; everything else is the caller's problem and fails on the first
  * answer. A 429 that carries `Retry-After` is honoured up to
  * {@see self::MAX_WAIT_SECONDS}; anything else backs off exponentially with
  * jitter, because a fleet of appliances retrying a shared proxy in lockstep is
@@ -114,11 +115,14 @@ final class ProviderCall {
    *   message string, so the `kind` has to travel beside it
    *   ({@see ProviderFailureLog}). NULL in the unit tests that only assert the
    *   throw itself.
+   * @param \Aincient\Inference\Deadline|null $deadline
+   *   Until when the turn has to be over: nothing is tried again after it.
    */
   public function __construct(
     private readonly LoggerInterface $logger,
     private readonly bool $sleepBetweenAttempts = TRUE,
     private readonly ?ProviderFailureLog $failures = NULL,
+    private readonly ?Deadline $deadline = NULL,
   ) {}
 
   /**
@@ -149,14 +153,18 @@ final class ProviderCall {
 
     while (TRUE) {
       $attempt++;
+      $began = microtime(TRUE);
+      $had = $this->deadline?->left();
       try {
         $result = $call();
       }
       catch (\Throwable $e) {
         $lastAttempt = $attempt >= self::MAX_ATTEMPTS;
 
-        if (!$lastAttempt && $this->isTransient($e)) {
-          $wait = $this->waitSeconds($e, $attempt);
+        $timeout = $this->isTimeout($e, microtime(TRUE) - $began, $had);
+        $wait = $this->waitSeconds($e, $attempt);
+        // Who hung once hangs again, at the full price: a timeout is final.
+        if (!$lastAttempt && $this->isTransient($e) && !$timeout && $wait < ($this->deadline?->left() ?? INF)) {
           $this->logger->warning('Provider @provider/@model failed transiently (attempt @n of @max), retrying in @wait s: @message', [
             '@provider' => $providerId,
             '@model' => $modelId,
@@ -180,7 +188,11 @@ final class ProviderCall {
         ] + $logContext);
 
         throw $this->raise(
-          $this->describe($e, $providerId, $modelId, $what, $attempt),
+          $timeout
+            ? ($had !== NULL && $had < TimedHttpClient::SILENCE
+              ? 'This answer took too long, so it was ended. Ask again, or ask for less at once.'
+              : sprintf('%s did not answer in time. Nothing is wrong with your site. Ask again, or ask for less at once.', ucfirst($providerId)))
+            : $this->describe($e, $providerId, $modelId, $what, $attempt),
           $e,
           $this->kind($e),
           $providerId,
@@ -311,7 +323,7 @@ final class ProviderCall {
    *
    * Type checks, not string matching: the bridges have already read the status
    * code and the error body for us. A transport fault (connection refused, DNS,
-   * a read timeout) counts — an Ollama endpoint that is simply wrong will burn
+   * a dropped line) counts — an Ollama endpoint that is simply wrong will burn
    * two short retries before saying so, which is a fair trade for surviving the
    * blip that a local server restarting produces.
    */
@@ -319,6 +331,15 @@ final class ProviderCall {
     return $e instanceof RateLimitExceededException
       || $e instanceof ServerException
       || $e instanceof TransportExceptionInterface;
+  }
+
+  /**
+   * Whether no answer came within the limit of the call or of the turn.
+   */
+  private function isTimeout(\Throwable $e, float $took, ?float $had): bool {
+    // PHP's own client reports a silent server like a refused connection.
+    return $e instanceof TimeoutExceptionInterface
+      || ($e instanceof TransportExceptionInterface && $took >= min(TimedHttpClient::SILENCE, $had ?? INF) - 0.1);
   }
 
   /**

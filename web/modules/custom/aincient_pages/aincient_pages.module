@@ -12,6 +12,7 @@ use Aincient\PageModel\ReservedAliases;
 use Drupal\aincient_pages\SiteIdentity;
 use Drupal\aincient_pages\Redirects;
 use Drupal\aincient_pages\SiteStructure;
+use Drupal\Core\Config\Config;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\Render\BubbleableMetadata;
@@ -83,8 +84,9 @@ function aincient_pages_entity_operation(EntityInterface $entity): array {
  * Deny is decisive (forbidden() wins over any module's allow), but it is scoped
  * to the studio-authored bundles and to the `update` op only, and it is checked
  * against the SPECIFIC revision passed in (the studio edits the latest/pending
- * revision — its state may differ from the published default). Users who bypass
- * node access (administrators) are unaffected, as with all node access hooks.
+ * revision — its state may differ from the published default). Core never asks
+ * this hook for users who bypass node access (administrators);
+ * PageAccessControlHandler asks for them, so nobody edits a page in review.
  */
 function aincient_pages_node_access(EntityInterface $node, string $op, AccountInterface $account): AccessResult {
   return $node->bundle() === 'aincient_page'
@@ -115,7 +117,7 @@ function aincient_pages_media_access(EntityInterface $media, string $op, Account
  * (reject / restore → Draft), a separate permission, not `update`. Draft and
  * Published stay editable (Published edits fork a new forward draft). Deny is
  * decisive and scoped to `update`, checked against the SPECIFIC revision passed
- * in; entity-access bypass (administrators) is unaffected, as with all such hooks.
+ * in, for administrators too (0654; pages through PageAccessControlHandler).
  */
 function _aincient_pages_editorial_access(EntityInterface $entity, string $op): AccessResult {
   if ($op !== 'update' || !$entity->hasField('moderation_state')) {
@@ -201,19 +203,18 @@ function aincient_pages_page_attachments_alter(array &$attachments): void {
  */
 function aincient_pages_node_delete(EntityInterface $node): void {
   _aincient_pages_structure_after_delete($node);
-  $config = \Drupal::configFactory()->getEditable(SiteIdentity::CONFIG);
-  $site = $config->get('site') ?: [];
   $token = 'entity:node:' . $node->id();
-  $changed = FALSE;
-  foreach (['front', 'page_403', 'page_404'] as $key) {
-    if (($site[$key] ?? '') === $token) {
-      $site[$key] = '';
-      $changed = TRUE;
+  if (!in_array($token, (array) \Drupal::config(SiteIdentity::CONFIG)->get('site'), TRUE)) {
+    return;
+  }
+  \Drupal::service('aincient_pages.locked_config')->change(SiteIdentity::CONFIG, static function (Config $config) use ($token): void {
+    foreach (['front', 'page_403', 'page_404'] as $key) {
+      if ($config->get("site.$key") === $token) {
+        $config->set("site.$key", '');
+      }
     }
-  }
-  if ($changed) {
-    $config->set('site', $site)->save();
-  }
+    $config->save();
+  });
 }
 
 /**
@@ -536,12 +537,15 @@ function _aincient_pages_structure_link_changed(EntityInterface $link): void {
 /**
  * Implements hook_cron().
  *
- * The missing-addresses log keeps 90 days and a capped row count (0556, m3-2).
+ * The missing-addresses log keeps 90 days and a capped row count (0556, m3-2);
+ * brand fonts that could not be downloaded are tried again (0663).
  */
 function aincient_pages_cron(): void {
   if (\Drupal::database()->schema()->tableExists(Redirects::TABLE)) {
     \Drupal::service('aincient_pages.redirects')->purge();
   }
+  // Brand fonts that did not arrive (DECISIONS 0663), at most once an hour.
+  \Drupal::service('aincient_pages.brand')->fetchFonts(NULL, \Drupal\aincient_pages\BrandRepository::FONT_WAIT);
 }
 
 /**

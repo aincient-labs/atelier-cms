@@ -14,6 +14,7 @@ use Drupal\KernelTests\KernelTestBase;
 use Drupal\language\Entity\ConfigurableLanguage;
 use Drupal\node\Entity\NodeType;
 use Drupal\Tests\user\Traits\UserCreationTrait;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
@@ -22,12 +23,14 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
  * atelier_test_pair_pack makes `testimonials` a pair. Pages are written while
  * every kind offers the pack's (the default); the owner then picks the
  * built-in, so those pages hold the other member — kept slots — until
- * swap-all moves them: one new revision per page, through PageStore.
+ * swap-all moves them, through PageStore: one new revision per language that
+ * changes. {@see ComponentSwapSharedDraftsTest} runs all of this again with
+ * shared drafts on.
  *
  * @group aincient
  */
 #[RunTestsInSeparateProcesses]
-final class ComponentSwapTest extends KernelTestBase {
+class ComponentSwapTest extends KernelTestBase {
 
   use EditorialWorkflowTestTrait;
   use UserCreationTrait;
@@ -59,7 +62,7 @@ final class ComponentSwapTest extends KernelTestBase {
     $this->installEntitySchema('configurable_language');
     $this->installEntitySchema('content_moderation_state');
     $this->installSchema('node', ['node_access']);
-    $this->installSchema('aincient_pages', ['aincient_edit_lock']);
+    $this->installSchema('aincient_core', ['aincient_draft_document', 'aincient_draft', 'aincient_draft_version', 'aincient_channel', 'aincient_op', 'aincient_draft_actor']);
     $this->installConfig(['system', 'language', 'content_translation']);
     ConfigurableLanguage::createFromLangcode('de')->save();
 
@@ -243,29 +246,6 @@ final class ComponentSwapTest extends KernelTestBase {
   }
 
   /**
-   * S3.4 — another editor's lock: skipped and named, never stolen.
-   */
-  public function testLockHeldByAnotherIsSkipped(): void {
-    $id = $this->page('A');
-    $owner = $this->container->get('current_user')->getAccount();
-    $editor = $this->createUser(self::PERMISSIONS, 'Grace');
-    $this->setCurrentUser($editor);
-    $lock = $this->container->get('aincient_pages.edit_lock')->acquire((int) $id, 'en', 'content');
-    $this->setCurrentUser($owner);
-
-    $this->pick(self::BUILTIN);
-    $page = $this->swap()->preview('testimonials')['pages'][0];
-    $this->assertFalse($page['can_apply']);
-    $this->assertSame('locked', $page['blockers'][0]['code']);
-    $this->assertSame('Being edited by Grace.', $page['blockers'][0]['message']);
-
-    $result = $this->swap()->apply('testimonials', [$id => $page['vid']]);
-    $this->assertSame([['nid' => (int) $id, 'reason' => 'locked', 'message' => 'Being edited by Grace.']], $result['skipped']);
-    $this->assertTrue($this->container->get('aincient_pages.edit_lock')->verify((int) $id, 'en', $lock['token']), 'The lock is still the editor\'s.');
-    $this->assertSame(['atelier:hero', self::PACK], $this->storedIds($id));
-  }
-
-  /**
    * S3.5 — a pending draft: the draft is swapped, the published revision is
    * untouched, and the page says so.
    */
@@ -300,8 +280,8 @@ final class ComponentSwapTest extends KernelTestBase {
   }
 
   /**
-   * S3.6 — a translated page: each language's content converted in the same
-   * new revision; dropped props named per language.
+   * S3.6 — a translated page: each language's content converted in a revision
+   * of its own (0633); dropped props named per language.
    */
   public function testTranslatedPageConvertsEachLanguage(): void {
     $id = $this->page('Proof');
@@ -321,8 +301,11 @@ final class ComponentSwapTest extends KernelTestBase {
     $result = $this->swap()->apply('testimonials', [$id => $page['vid']]);
     $this->assertSame(['de'], $result['done'][0]['translations']);
     $this->assertSame([], $result['done'][0]['left']);
-    $this->assertSame($before + 1, $this->revisionCount($id), 'Both languages in one revision.');
+    $this->assertSame($before + 2, $this->revisionCount($id), 'One revision per language.');
     $this->reset();
+    $moderation = $this->container->get('aincient_pages.moderation');
+    $this->assertSame($result['done'][0]['vid'], (int) $moderation->latestVid($id), 'The answer names the source\'s new revision.');
+    $this->assertGreaterThan((int) $moderation->latestVid($id), (int) $moderation->latestVid($id, 'node', 'de'));
 
     foreach (['en' => 'Kind words', 'de' => 'Freundliche Worte'] as $langcode => $heading) {
       $section = $this->store()->load($id, $langcode)['sections'][1];
@@ -334,6 +317,111 @@ final class ComponentSwapTest extends KernelTestBase {
     $this->assertStringNotContainsString('Es funktioniert', (string) $node->getTranslation('de')->get('field_page_content')->value);
     $this->assertSame('published', $node->getTranslation('de')->get('moderation_state')->value);
     $this->assertSame('Beweis', $node->getTranslation('de')->label());
+  }
+
+  /**
+   * A German draft stays a draft with its own text, also when English was
+   * published after it was saved: German is left as it is, and said so.
+   */
+  #[DataProvider('layouts')]
+  public function testADraftOlderThanTheLivePageIsLeft(bool $owned): void {
+    $id = $this->page('Proof');
+    $de = $this->store()->load($id);
+    $de['title'] = 'Beweis';
+    $this->store()->publish($id, $de, 'de');
+    if ($owned) {
+      $this->assertTrue($this->store()->diverge($id, 'de'));
+      $this->store()->publish($id, NULL, 'de');
+    }
+    $this->reset();
+    $de = $this->store()->loadLatest($id, 'de')['schema'];
+    $de['sections'][1]['props']['quote'] = 'Nur im Entwurf.';
+    $this->store()->saveDraft($de, $id, 'de');
+    $en = $this->store()->loadLatest($id)['schema'];
+    $en['title'] = 'Proof 2';
+    $this->store()->publish($id, $en);
+    $this->reset();
+    $moderation = $this->container->get('aincient_pages.moderation');
+    $draft = $moderation->latestVid($id, 'node', 'de');
+
+    $this->pick(self::BUILTIN);
+    $page = $this->swap()->preview('testimonials')['pages'][0];
+    $this->assertStringContainsString('de', implode(' ', array_map(json_encode(...), $page['notes'])));
+    $result = $this->swap()->apply('testimonials', [$id => $page['vid']]);
+    $this->assertSame([[], ['de']], [$result['done'][0]['translations'], $result['done'][0]['left']]);
+    $this->reset();
+    $this->assertSame($draft, $moderation->latestVid($id, 'node', 'de'));
+    $this->assertSame('Nur im Entwurf.', $this->store()->loadLatest($id, 'de')['schema']['sections'][1]['props']['quote'] ?? NULL);
+  }
+
+  /**
+   * A translation that was never live is named too; a deleted one is not.
+   */
+  public function testATranslationThatIsOnlyADraftIsNamed(): void {
+    $id = $this->page('Proof');
+    $de = $this->store()->load($id);
+    $de['title'] = 'Beweis';
+    $this->store()->saveDraft($de, $id, 'de');
+    $this->reset();
+    $draft = $this->container->get('aincient_pages.moderation')->latestVid($id, 'node', 'de');
+    $this->pick(self::BUILTIN);
+    $page = $this->swap()->preview('testimonials')['pages'][0];
+    $this->assertStringContainsString('de', implode(' ', array_map(json_encode(...), $page['notes'])));
+    $this->assertSame(['de'], $this->swap()->apply('testimonials', [$id => $page['vid']])['done'][0]['left']);
+    $this->reset();
+    $this->assertSame($draft, $this->container->get('aincient_pages.moderation')->latestVid($id, 'node', 'de'));
+
+    // Not once the site no longer has that language.
+    ConfigurableLanguage::createFromLangcode('it')->save();
+    $language = ConfigurableLanguage::load('de');
+    // As a config import does: a person is refused while the draft waits (0638).
+    $language->setSyncing(TRUE);
+    $language->delete();
+    $this->reset();
+    $this->assertSame([], $this->container->get('aincient_pages.moderation')->draftOnlyTranslations($id));
+  }
+
+  public function testADeletedTranslationIsNotNamed(): void {
+    $id = $this->page('Proof');
+    $de = $this->store()->load($id);
+    $de['title'] = 'Beweis';
+    $this->store()->publish($id, $de, 'de');
+    $this->reset();
+    $node = $this->container->get('entity_type.manager')->getStorage('node')->load($id);
+    $node->removeTranslation('de');
+    $node->setNewRevision();
+    $node->save();
+    $this->reset();
+    $this->pick(self::BUILTIN);
+    $page = $this->swap()->preview('testimonials')['pages'][0];
+    $this->assertSame([['en'], []], [$page['langcodes'], $page['notes']]);
+    $this->assertSame([], $this->swap()->apply('testimonials', [$id => $page['vid']])['done'][0]['left']);
+  }
+
+  public static function layouts(): array {
+    return ['shared layout' => [FALSE], 'own layout' => [TRUE]];
+  }
+
+  /**
+   * All languages or none: when one cannot be saved, the page stays as it was.
+   */
+  public function testAFailedLanguageUndoesThePage(): void {
+    $id = $this->page('Proof');
+    $de = $this->store()->load($id);
+    $de['sections'][1]['props']['quote'] = 'Es funktioniert.';
+    $this->store()->publish($id, $de, 'de');
+    $this->pick(self::BUILTIN);
+    $vids = $this->fingerprints();
+    $before = $this->revisionCount($id);
+    $this->container->get('state')->set('aincient_pages_swap_fail_test.langcode', 'de');
+    $result = $this->swap()->apply('testimonials', $vids);
+    $this->container->get('state')->delete('aincient_pages_swap_fail_test.langcode');
+    $this->assertSame([], $result['done']);
+    $this->assertCount(1, $result['failed']);
+    $this->assertSame($before, $this->revisionCount($id));
+    // Without a reset: nothing undone may be left in a cache either.
+    $this->assertSame([$id => $vids[$id]], $this->fingerprints());
+    $this->assertCount(1, $this->swap()->apply('testimonials', $vids)['done'], 'The same preview still applies.');
   }
 
   /**
@@ -474,7 +562,7 @@ final class ComponentSwapTest extends KernelTestBase {
   }
 
   /**
-   * S3.11 — `unresolved:` sections are never touched, and never counted.
+   * S3.11 — `unresolved:` sections are kept, and never counted.
    */
   public function testUnresolvedSectionsUntouched(): void {
     $id = $this->store()->store(['type' => 'landing', 'title' => 'Gone pack', 'sections' => [
@@ -499,19 +587,14 @@ final class ComponentSwapTest extends KernelTestBase {
     $this->assertSame(['pages' => 1, 'to_switch' => 1], $usage['members'][self::PACK]);
     $this->assertSame(['pages' => 0, 'to_switch' => 0], $usage['members'][self::BUILTIN], 'unresolved:testimonials is no member.');
 
-    // Any save through PageStore drops a section whose component is not
-    // installed (validate() keeps discovered components only), so swap-all
-    // does not save such a page: reported, untouched.
+    // Saving the page keeps it (0645), so it does not stop the switch.
     $page = $this->swap()->preview('testimonials')['pages'][0];
     $this->assertSame((int) $id, $page['nid']);
-    $this->assertSame('unresolved', $page['blockers'][0]['code']);
-    $this->assertStringContainsString('"spotlight"', $page['blockers'][0]['message']);
-    $before = $this->revisionCount($id);
+    $this->assertSame([], $page['blockers']);
     $result = $this->swap()->apply('testimonials', [$id => $page['vid']]);
-    $this->assertSame('unresolved', $result['skipped'][0]['reason']);
-    $this->assertSame($before, $this->revisionCount($id));
+    $this->assertSame([], $result['skipped']);
     $this->reset();
-    $this->assertSame([self::PACK, 'unresolved:spotlight'], $this->storedIds($id));
+    $this->assertSame([self::BUILTIN, 'unresolved:spotlight'], $this->storedIds($id));
     $this->assertSame(['unresolved:testimonials'], $this->storedIds($only));
   }
 
@@ -541,6 +624,7 @@ final class ComponentSwapTest extends KernelTestBase {
     $de['title'] = $title . ' (de)';
     $this->store()->publish($id, $de, 'de');
     $this->assertTrue($this->store()->diverge($id, 'de'));
+    $this->store()->publish($id, NULL, 'de');
     $this->assertSame(PageStore::MODE_ASYMMETRIC, $this->store()->layoutMode($id, 'de'));
     $this->reset();
     return $id;
@@ -570,41 +654,24 @@ final class ComponentSwapTest extends KernelTestBase {
   }
 
   /**
-   * S3.11 — an `unresolved:` section in a translation that owns its layout
-   * blocks the page too: that translation is re-saved by the swap, and the
-   * save would drop the section. switchPage itself refuses as well.
+   * S3.11 — an `unresolved:` section in a translation that owns its layout is
+   * kept by the switch too (0645).
    */
-  public function testUnresolvedInOwnedTranslationBlocks(): void {
+  public function testUnresolvedInOwnedTranslationIsKept(): void {
     $id = $this->divergedPage('Proof', [
       ['id' => 'quote01', 'component' => 'testimonials', 'props' => ['heading' => 'Kind words', 'quote' => 'Q']],
       ['id' => 'spot01', 'component' => 'cta', 'props' => ['heading' => 'Spotlight']],
     ]);
     $this->rewriteStructure($id, 'de', 'atelier:cta', 'unresolved:spotlight');
     $this->assertSame([self::PACK, 'unresolved:spotlight'], $this->storedTranslationIds($id, 'de'));
-    $this->assertSame([self::PACK, 'atelier:cta'], $this->storedIds($id), 'The source holds nothing unresolved.');
 
     $this->pick(self::BUILTIN);
     $page = $this->swap()->preview('testimonials')['pages'][0];
-    $this->assertFalse($page['can_apply']);
-    $this->assertSame(['unresolved'], array_column($page['blockers'], 'code'));
-    $this->assertStringContainsString('"spotlight"', $page['blockers'][0]['message']);
-
-    $before = $this->revisionCount($id);
+    $this->assertSame([], $page['blockers']);
     $result = $this->swap()->apply('testimonials', [$id => $page['vid']]);
-    $this->assertSame('unresolved', $result['skipped'][0]['reason'] ?? NULL);
-    $this->assertSame($before, $this->revisionCount($id));
-
-    // Belt and braces: no caller of switchPage can lose the section.
-    try {
-      $this->store()->switchPage($id, (int) $page['vid'], 'testimonials', 'direct');
-      $this->fail('switchPage saved a translation holding an unresolved section.');
-    }
-    catch (\InvalidArgumentException $e) {
-      $this->assertStringContainsString('spotlight', $e->getMessage());
-    }
-    $this->assertSame($before, $this->revisionCount($id));
+    $this->assertSame([], $result['skipped']);
     $this->reset();
-    $this->assertSame([self::PACK, 'unresolved:spotlight'], $this->storedTranslationIds($id, 'de'));
+    $this->assertSame([self::BUILTIN, 'unresolved:spotlight'], $this->storedTranslationIds($id, 'de'));
   }
 
   /**
@@ -688,29 +755,6 @@ final class ComponentSwapTest extends KernelTestBase {
       $expected[$nid] = $moderation->latestVid((string) $nid);
     }
     $this->assertSame($expected, $moderation->latestNodeVids($nids));
-  }
-
-  /**
-   * S3.4 — a lock taken between the preview check and the save: re-checked
-   * right before the save, the page is skipped, the lock never touched.
-   */
-  public function testLockTakenMidSwapIsSkipped(): void {
-    $id = $this->page('A');
-    $editor = $this->createUser(self::PERMISSIONS, 'Grace');
-    $this->pick(self::BUILTIN);
-    $page = $this->swap()->preview('testimonials')['pages'][0];
-    $this->assertTrue($page['can_apply']);
-
-    \Drupal::state()->set('aincient_pages_swap_fail_test.lock', ['nid' => (int) $id, 'uid' => (int) $editor->id()]);
-    $before = $this->revisionCount($id);
-    $result = $this->swap()->apply('testimonials', [$id => $page['vid']]);
-    $this->assertSame([], $result['done']);
-    $this->assertSame([['nid' => (int) $id, 'reason' => 'locked', 'message' => 'Being edited by Grace.']], $result['skipped']);
-    $this->assertSame($before, $this->revisionCount($id));
-    $holder = $this->container->get('aincient_pages.edit_lock')->status((int) $id, 'en');
-    $this->assertSame('Grace', $holder['name'] ?? NULL, 'The lock is still the editor\'s.');
-    $this->reset();
-    $this->assertSame(['atelier:hero', self::PACK], $this->storedIds($id));
   }
 
 }

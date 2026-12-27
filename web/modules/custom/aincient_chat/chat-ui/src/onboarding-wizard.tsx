@@ -1,3 +1,4 @@
+import { ask } from "./ask";
 import { useEffect, useMemo, useRef, useState, type ComponentType, type SVGProps } from "react";
 import {
   settings,
@@ -52,7 +53,7 @@ import { Button, IconButton } from "./kit/button";
  * separate "welcome" step in front, whose only work was an optional name field;
  * asking who you are before the product has done anything for you makes the
  * first thing Atelier ever shows a form, so the step is gone and the name is now
- * asked AFTER the first page exists (see NameInvite in App.tsx). And the wizard
+ * asked AFTER the first page exists (see NameInvite in conversation.tsx). And the wizard
  * used to stage a sample ask into the composer on the way out; a pre-filled
  * composer turns a choice into a chore — you must read someone else's sentence
  * and clear it — and it is strictly slower than the console's chips, which send
@@ -668,23 +669,11 @@ export function OnboardingWizard() {
     setStatus("connecting");
     setError(null);
     try {
-      const res = await fetch(connectUrl, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const data = await ask<OnboardingConnectResult>(connectUrl, { json: {
           provider: id,
           credential: credential.trim(),
           ...(auth === "api_key_endpoint" ? { endpoint: endpoint.trim() } : {}),
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as OnboardingConnectResult & {
-        ok?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || `Request failed (HTTP ${res.status})`);
-      }
+        } });
       setConnected((prev) => ({
         ...prev,
         [id]: {
@@ -715,17 +704,13 @@ export function OnboardingWizard() {
     setRefreshing(true);
     setRefreshNote(null);
     try {
-      const res = await fetch(refreshUrl, { method: "POST", credentials: "same-origin" });
-      const data = (await res.json().catch(() => ({}))) as {
+      const data = await ask<{
         ok?: boolean;
         error?: string;
         meta?: OnboardingRecommendationsMeta;
         profiles?: OnboardingProfile[];
         presets?: OnboardingPresets;
-      };
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || `Couldn’t check for updates (HTTP ${res.status}).`);
-      }
+      }>(refreshUrl, { method: "POST" });
       if (data.profiles?.length) setProfiles(data.profiles);
       if (data.meta) setMeta(data.meta);
       if (data.presets) {
@@ -751,16 +736,7 @@ export function OnboardingWizard() {
     setDisconnectingId(id);
     setError(null);
     try {
-      const res = await fetch(disconnectUrl, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: id }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || `Request failed (HTTP ${res.status})`);
-      }
+      await ask(disconnectUrl, { json: { provider: id } });
       window.location.reload();
     } catch (e) {
       setDisconnectingId(null);
@@ -786,21 +762,14 @@ export function OnboardingWizard() {
       for (const [role, value] of Object.entries(roleModels)) {
         if (value) chosen[role] = value;
       }
-      const res = await fetch(finalizeUrl, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
+      await ask(finalizeUrl, {
         // The tier travels with the bindings. Sending only the resolved models
         // would throw away the intent behind them: the site could no longer say
         // which tier is active, and a later recommendations update would have
         // nothing to honour. `null` (Custom) is sent as '' — an explicit "these
         // are mine", which no refresh will overwrite.
-        body: JSON.stringify({ roles: chosen, profile: profile ?? "" }),
+        json: { roles: chosen, profile: profile ?? "" },
       });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || `Request failed (HTTP ${res.status})`);
-      }
       // The wizard's last act is not a "Finish" screen — it lands on the
       // console's own welcome, which already asks the only question that
       // matters ("What would you like to create?") and offers three asks that

@@ -33,6 +33,7 @@
 #   HOP_NO_TEARDOWN=1 ./published-hops-e2e.sh   # leave the last stack up to inspect
 #
 set -uo pipefail
+. "$(dirname "$0")/found.sh"
 
 DOCKER_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PROJ=atelier_hops
@@ -118,7 +119,7 @@ assert_fourteen_installed() {
   local enabled n=0 m
   enabled="$(drush pm:list --status=enabled --field=name)"
   for m in $FOURTEEN; do
-    printf '%s\n' "$enabled" | grep -qx "$m" || { n=$((n+1)); echo "      not installed: $m"; }
+    printf '%s\n' "$enabled" | found -x "$m" || { n=$((n+1)); echo "      not installed: $m"; }
   done
   [ "$n" -eq 0 ] && ok "premise: all fourteen modules installed" \
                  || bad "premise BROKEN: $n of 14 not installed — later assertions are meaningless"
@@ -161,7 +162,7 @@ scenario_refusal() {
                                    || bad "table count changed: $before → $(table_count)"
   # The refusal must NAME the modules — an unexplained refusal sends the user to
   # support instead of to the waypoint.
-  if "${COMPOSE[@]}" logs app 2>&1 | grep -q 'installed modules absent from this image'; then
+  if "${COMPOSE[@]}" logs app 2>&1 | found 'installed modules absent from this image'; then
     ok "refusal names the missing modules"
   else
     bad "refusal did not name the missing modules"
@@ -184,7 +185,7 @@ scenario_recovery() {
   local enabled still=0 m
   enabled="$(drush pm:list --status=enabled --field=name)"
   for m in $FOURTEEN; do
-    printf '%s\n' "$enabled" | grep -qx "$m" && { still=$((still+1)); echo "      still installed: $m"; }
+    printf '%s\n' "$enabled" | found -x "$m" && { still=$((still+1)); echo "      still installed: $m"; }
   done
   [ "$still" -eq 0 ] && ok "config:import uninstalled all fourteen" \
                      || bad "$still of 14 still installed after v0.2.0"
@@ -195,7 +196,7 @@ scenario_recovery() {
 
   local pending
   pending="$(drush updatedb:status --format=string 2>&1 | tr -d '[:space:]')"
-  { [ -z "$pending" ] || printf '%s' "$pending" | grep -qi 'nopending\|noupdate'; } \
+  { [ -z "$pending" ] || printf '%s' "$pending" | found -i 'nopending\|noupdate'; } \
     && ok "updatedb clean on v0.2.0" || bad "pending updates remain on v0.2.0: $pending"
 
   r="$(boot "$IMG_CURRENT" "v0.5.1 (current release)")"

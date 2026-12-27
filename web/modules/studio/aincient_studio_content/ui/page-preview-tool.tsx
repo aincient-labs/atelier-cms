@@ -1,24 +1,40 @@
-import { useEffect, useState, type MouseEvent } from "react";
-import { makeSafeAssistantToolUI } from "@console/kit";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { Button, makeSafeAssistantToolUI } from "@console/kit";
 import {
+  PAGE_LEFT,
   getPageDraft,
   getPageNode,
-  setPageDraft,
   EMPTY_PAGE,
   type PageSchema,
   activeStudioKey,
   ensureStudio,
+  leaveCustomStudio,
   consoleNav,
   deriveRoomFromStores,
   markSomethingMade,
   apiUrl,
+  applyAgentOps,
+  agentWrote,
+  draftWords,
+  useSharedDraft,
+  getSharedDraft,
+  watchOpenDoc,
+  composingDoc,
+  threadWorkingNode,
+  stageAgentEdit,
+  type DraftOp,
   fieldChanges,
+  loadNames,
   setSelectedSection,
   opensNewTab,
   REVEAL_FIELD_EVENT,
   FIELD_ANCHOR_PARAM,
   type FieldChange,
+  editsLanded,
+  expectEdits,
+  ask,
 } from "@console/sdk";
+import { useConsoleChat, useConsoleThread } from "@console/aui";
 import { refusalText, type Refusal } from "./refusal-text";
 
 /**
@@ -35,6 +51,9 @@ import { refusalText, type Refusal } from "./refusal-text";
  * and shows as an unsaved edit in the studio. Nothing persists — the one
  * deliberate write stays the studio's Publish button.
  *
+ * On a page with a shared draft none of this happens: the server wrote the edits
+ * there and the payload's `written` says what became of them (0655).
+ *
  * Page ops (add_section, reorder, …) are NOT idempotent, so replaying them onto a
  * non-empty draft double-applies. Whether a reloaded thread SHOULD replay depends
  * on how its preview is otherwise sourced:
@@ -43,9 +62,10 @@ import { refusalText, type Refusal } from "./refusal-text";
  *     (guarded below via `__homed`) — replaying would double-apply + reskin.
  *   - UN-HOMED draft (never saved) → no server copy, so replaying its ops from the
  *     empty draft is the ONLY thing that rebuilds the preview, and must run.
- * A live card (the agent acting now) is never `__historical`, so it always applies.
+ * A live card (the agent acting now) always applies the first time.
  * When a replay does run it is:
- *   - guarded once per tool call (de-dupe within a session), and
+ *   - guarded once per new page (coming back to the conversation starts that
+ *     page empty again, and builds it from all of its cards), and
  *   - SERIALISED through a promise chain, so replaying a thread's ops in order
  *     from the empty draft deterministically reconstructs the cumulative draft
  *     regardless of per-request latency (the POSTs can't race out of order).
@@ -57,6 +77,12 @@ export type PageOp = Record<string, unknown>;
 export type PagePreviewPayload = {
   ops?: PageOp[];
   rejected?: string[];
+  /**
+   * The server wrote the edits into the page's shared draft itself (0655), and
+   * this is what became of them. `ops` is empty then: applying them here would
+   * do it twice.
+   */
+  written?: { draft: number; changes: FieldChange[]; refused: ServerRefusal[]; stopped: ServerRefusal | null };
   /** A one-line framing sentence (also sent as the tool summary). */
   summary?: string;
   /** Set by the adapter on a card replayed from storage (not the live stream). */
@@ -72,8 +98,13 @@ export type PagePreviewPayload = {
   __homed?: boolean;
 };
 
-/** Tool calls whose ops we've already applied this page-session (de-dupe). */
-const applied = new Set<string>();
+/** The new page each tool call's ops went into last ({@link composingDoc});
+ *  null when that was a saved page. */
+const applied = new Map<string, number | null>();
+
+/** Cards whose edits did not get there: why, and whether the page they are for is still the one open. Only the
+ *  person tries again; a card that is shown anew says what became of it. */
+const failures = new Map<string, { why: string; here: () => boolean }>();
 
 /** Serialises applies so ops land in thread order even if a POST is slow. */
 let chain: Promise<unknown> = Promise.resolve();
@@ -81,8 +112,13 @@ let chain: Promise<unknown> = Promise.resolve();
 /** One op the server refused, with the reason it names back to the agent. */
 type Rejection = Refusal;
 
+type ServerRefusal = { op?: string; code: string; reason: string; facts?: Record<string, unknown> };
+
+/** A refusal of the drafts code, for the card. */
+const told = ({ op, code, reason, facts }: ServerRefusal): Rejection => ({ op, code, reason: draftWords({ code, reason, facts }), ...facts });
+
 /** What one apply did: the ops the server refused, and the fields that changed. */
-type Applied = { rejections: Rejection[]; changes: FieldChange[] };
+type Applied = { rejections: Rejection[]; changes: FieldChange[]; /** Why the agent has to stop, or "". */ stopped: string };
 
 /**
  * POST the ops against the current draft and write the validated result back.
@@ -93,22 +129,31 @@ type Applied = { rejections: Rejection[]; changes: FieldChange[] };
  * them — they used to be dropped on the floor here — and the fields the result
  * changed (before → after), which is what the card counts (DECISIONS 0453).
  */
-async function applyOps(ops: PageOp[]): Promise<Applied> {
-  if (!ops || ops.length === 0) return { rejections: [], changes: [] };
-  const schema = getPageDraft() ?? EMPTY_PAGE;
-  const res = await fetch(APPLY_URL, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ schema, ops, node_id: getPageNode() }),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = (await res.json()) as { schema?: PageSchema; rejected?: Rejection[] };
-  // The agent staged these: record it as the origin of every field they touched.
-  if (data.schema) setPageDraft(data.schema, { source: "agent" });
+export async function applyOps(ops: PageOp[], here: () => boolean): Promise<Applied> {
+  if (!ops || ops.length === 0) return { rejections: [], changes: [], stopped: "" };
+  // On a shared draft the server applies them there, as the agent's.
+  const shared = await applyAgentOps(ops as DraftOp[], here);
+  if (shared) {
+    return {
+      rejections: shared.refused.map(({ op, code, reason, facts }) => ({ op: op.op, code, reason, ...facts })),
+      changes: fieldChanges(shared.before, shared.after),
+      stopped: shared.stopped,
+    };
+  }
+  const left = (): Applied => ({ rejections: ops.map((op) => ({ op: String(op.op ?? ""), reason: PAGE_LEFT })), changes: [], stopped: "" });
+  if (!here()) return left();
+  const [schema, node] = [getPageDraft() ?? EMPTY_PAGE, getPageNode()];
+  const data = await ask<{ schema?: PageSchema; base?: PageSchema; rejected?: Rejection[] }>(APPLY_URL, { json: { schema, ops, node_id: getPageNode() }, reads: true });
+  // Never into the page that was opened meanwhile.
+  if (!here()) return left();
+  // A new page was saved meanwhile and is, or will be, shared: they go there.
+  if (getSharedDraft() || getPageNode() !== node) return applyOps(ops, here);
+  // What the person typed since `schema` was sent stays.
+  if (data.schema) stageAgentEdit(schema, data.schema, data.base);
   return {
     rejections: Array.isArray(data.rejected) ? data.rejected : [],
-    changes: data.schema ? fieldChanges(schema, data.schema) : [],
+    changes: data.schema ? fieldChanges(data.base ?? schema, data.schema) : [],
+    stopped: "",
   };
 }
 
@@ -142,7 +187,7 @@ function openField(e: MouseEvent, path: string) {
   if (section) setSelectedSection(section);
 }
 
-function PagePreviewCard({ payload, toolCallId }: { payload: PagePreviewPayload; toolCallId: string }) {
+export function PagePreviewCard({ payload, toolCallId }: { payload: PagePreviewPayload; toolCallId: string }) {
   // Ops the SERVER refused (a locked type flip, a blog op on a landing page).
   // Shown next to the capability's own structural rejections: a refused op
   // changes nothing, and the user has to be able to see that — the failure this
@@ -151,42 +196,106 @@ function PagePreviewCard({ payload, toolCallId }: { payload: PagePreviewPayload;
   // The fields this card's ops changed — null until it applies (a read-only
   // historical card never does, and falls back to counting its ops).
   const [changes, setChanges] = useState<FieldChange[] | null>(null);
+  // The draft was locked or paused: nothing more can go in, so the run stops.
+  const [stopped, setStopped] = useState("");
+  // Nothing was applied, and why; `attempt` counts what the person pressed.
+  const [failed, setFailed] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const pressed = useRef(false);
+  const [working, setWorking] = useState(false);
+  // Another studio has unsaved changes, so the page was not opened.
+  const [held, setHeld] = useState(false);
+  const thread = useConsoleThread();
+  const chat = useConsoleChat();
+  const inDraft = useSharedDraft() !== null;
+  useEffect(() => void loadNames(), []);
   // Apply once per tool call; opening a page studio ensures the preview is
   // visible. Keep the current page-editing studio — the Checks repair agent
   // stages into the SAME shared draft, so switching it to Content would yank the
   // user out of the fix loop. Only open Content when the agent ran from a
   // non-page studio (e.g. General chat), where there's no preview showing yet.
   useEffect(() => {
-    // A historical card whose thread homes to a saved page is read-only: entering
-    // the thread's node room already loaded the authoritative saved page from the
-    // server, so re-applying these ops would double-apply (page ops aren't
-    // idempotent) and yank the studio. Only an un-homed draft's replay rebuilds
-    // the preview (no server copy) — and a LIVE card (not historical) always
-    // applies, so the agent's in-flight edits still land. See adapter.ts (__homed).
-    if (payload.__historical && payload.__homed) return;
-    if (applied.has(toolCallId)) return;
-    applied.add(toolCallId);
-    if (activeStudioKey() !== "checks") ensureStudio("content");
+    // A page nobody saved exists only as its conversation: opening that builds
+    // it again from these edits, once per time the empty page is started. Not
+    // when the conversation has a saved page (the server has it, and page ops
+    // applied twice double), and never into a saved page or one being loaded.
+    if (payload.written) {
+      const { draft, changes, refused, stopped } = payload.written;
+      setChanges(changes);
+      setRefused(refused.map(told));
+      if (stopped) setStopped(told(stopped).reason ?? "");
+      if (payload.__historical || applied.has(toolCallId)) return;
+      applied.set(toolCallId, null);
+      if (activeStudioKey() !== "checks") leaveCustomStudio(() => ensureStudio("content"), true);
+      if (changes.length > 0) {
+        void agentWrote(draft, changes.map((c) => c.path)).catch(() => undefined);
+        markSomethingMade();
+      }
+      return;
+    }
+    const doc = composingDoc();
+    const before = failures.get(toolCallId);
+    const again = pressed.current && before !== undefined;
+    pressed.current = false;
+    const replay = !!payload.__historical || (applied.has(toolCallId) && !again);
+    if (replay && !again) {
+      const still = doc === null || applied.get(toolCallId) === null || applied.get(toolCallId) === doc;
+      if (payload.__homed || threadWorkingNode(chat.activeThread().remoteId) || still) {
+        if (before) setFailed(before.why);
+        return editsLanded(toolCallId);
+      }
+    }
+    if (!again) applied.set(toolCallId, doc);
+    failures.delete(toolCallId);
+    setFailed("");
+    // Coming back to the conversation: the page is not itself yet. The next message waits for a second try too.
+    if (replay || again) expectEdits(toolCallId, chat.activeThread().remoteId ?? "");
+    if (activeStudioKey() !== "checks") setHeld(!leaveCustomStudio(() => ensureStudio("content"), true));
     // Catch the machine up to wherever the studio+draft now sit WITHOUT switching
     // the conversation or reloading — but only AFTER the ops apply. deriveRoomFromStores
     // reads the draft's sections to tell a node-less draft (draft room) from an
     // empty listing; adopting before applyOps resolves would see sections:0 and
     // wrongly land on the List, clobbering the draft room (incl. on thread reload,
     // where replaying these ops is what rebuilds the draft).
+    const here = again ? before.here : replay ? () => composingDoc() === doc : watchOpenDoc();
+    setWorking(true);
     chain = chain
-      .then(() => applyOps(payload.ops ?? []))
-      .then(({ rejections, changes }) => {
-        setRefused(rejections);
+      .then(() => applyOps(payload.ops ?? [], here))
+      .then(({ rejections, changes, stopped }) => {
+        if (stopped) {
+          setStopped(stopped);
+          if (!replay && thread.getState().isRunning) thread.cancelRun();
+        }
+        // A replay that is no longer wanted is nothing to report.
+        setRefused(replay && !here() ? [] : rejections);
         setChanges(changes);
         // The studio just built something, live, in front of the owner — the
         // moment the name invite waits for (see name-invite.ts). Gated on LIVE
         // only: a historical card replaying from a reloaded thread would fire
         // this every time an old conversation is reopened.
-        if (!payload.__historical) markSomethingMade();
+        if (!replay && !stopped) markSomethingMade();
       })
-      .then(() => consoleNav.adoptRoom(deriveRoomFromStores()))
-      .catch(() => {});
-  }, [payload, toolCallId]);
+      .then(() => {
+        // The person went elsewhere, or is on the way: their room stays. Only when
+        // this card moved the studio and nothing moved the room since, the two are
+        // out of step.
+        consoleNav.adoptAtRest(() => {
+          const apart = !replay && consoleNav.inNav("idle") && consoleNav.studio() !== activeStudioKey();
+          return here() || apart ? deriveRoomFromStores() : null;
+        });
+      })
+      .catch((e: unknown) => {
+        if (replay && !here()) return;
+        const why = e instanceof Error ? e.message : String(e);
+        failures.set(toolCallId, { why, here });
+        setFailed(why);
+      })
+      // The next message may go: it takes the page as it is now.
+      .finally(() => {
+        setWorking(false);
+        editsLanded(toolCallId);
+      });
+  }, [payload, toolCallId, thread, chat, attempt]);
 
   // Count what LANDED, not what was sent: a refused op changed nothing, so
   // counting it here would reprint the agent's own false "done" on the card.
@@ -194,14 +303,20 @@ function PagePreviewCard({ payload, toolCallId }: { payload: PagePreviewPayload;
   // "1 edit" undersold it, DECISIONS 0453); before that, the ops that landed.
   const sent = payload.ops?.length ?? 0;
   const count = Math.max(0, sent - refused.length);
-  const label =
-    changes !== null
+  const label = failed
+    ? "Not applied"
+    : working
+      ? "Applying…"
+      : changes !== null
       ? changes.length === 0
         ? "Nothing changed"
         : `Applied to preview · ${changes.length} field${changes.length === 1 ? "" : "s"} changed`
       : count === 0 && refused.length > 0
         ? "Nothing applied"
-        : `Applied to preview · ${count} edit${count === 1 ? "" : "s"}`;
+        : applied.has(toolCallId)
+          ? `Applied to preview · ${count} edit${count === 1 ? "" : "s"}`
+          : // Loaded again since: what became of them is not known here.
+            `${count} edit${count === 1 ? "" : "s"} suggested`;
 
   return (
     <div className="ain-brandprev">
@@ -219,7 +334,38 @@ function PagePreviewCard({ payload, toolCallId }: { payload: PagePreviewPayload;
             ))}
           </ul>
         )}
-        <span className="ain-brandprev__hint">Preview only — Publish in the room to save the page</span>
+        <span className="ain-brandprev__hint">
+          {inDraft ? "In the shared draft — not live until you publish" : "Preview only — Publish in the room to save the page"}
+        </span>
+        {failed && (
+          <>
+            <span className="ain-brandprev__rejected">{failed}</span>
+            {failures.get(toolCallId)?.here() && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  pressed.current = true;
+                  setAttempt((n) => n + 1);
+                }}
+              >
+                Apply again
+              </Button>
+            )}
+          </>
+        )}
+        {held && (
+          <Button
+            size="sm"
+            onClick={() => leaveCustomStudio(() => {
+              ensureStudio("content");
+              consoleNav.adoptAtRest(() => deriveRoomFromStores());
+              setHeld(false);
+            })}
+          >
+            Open the page
+          </Button>
+        )}
+        {stopped && <span className="ain-brandprev__rejected">Stopped: {stopped}</span>}
         {refused.length > 0 && (
           <span className="ain-brandprev__rejected">
             Refused: {refused.map(refusalText).join(" ")}

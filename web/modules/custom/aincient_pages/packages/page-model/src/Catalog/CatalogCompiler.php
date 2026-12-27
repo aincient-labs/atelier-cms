@@ -6,6 +6,7 @@ namespace Aincient\PageModel\Catalog;
 
 use Aincient\PageModel\ComponentCatalog;
 use Aincient\PageModel\ComponentId;
+use Aincient\PageModel\PropSchema;
 
 /**
  * Pure compile step: SDC definitions ∩ site-constraint ∩ kind → an
@@ -113,15 +114,25 @@ final class CatalogCompiler {
         'order' => (int) ($atelier['order'] ?? 0),
         'icon' => (string) ($atelier['icon'] ?? ''),
         'use' => (string) ($atelier['use'] ?? ''),
-        'props' => is_array($atelier['props'] ?? NULL) ? $atelier['props'] : [],
+        // The gate names a hint that is no text.
+        'props' => array_map(static fn ($hint): string => is_string($hint) ? $hint : '', is_array($atelier['props'] ?? NULL) ? $atelier['props'] : []),
         // Renderer maps (W3): per-image-prop tuning
         // {style?: core image style, view_mode?: rift view mode, container_query?: bool}
         // and per-repeatable row pictures {rows-prop: {image, view_mode}}.
         'image_props' => is_array($atelier['image_props'] ?? NULL) ? $atelier['image_props'] : [],
         'rows' => is_array($atelier['rows'] ?? NULL) ? $atelier['rows'] : [],
-        // Props only some variants show (D-04, 0567): {prop: [variant, …]}.
-        // The studio hides the prop's control on any other variant.
-        'variant_props' => is_array($atelier['variant_props'] ?? NULL) ? $atelier['variant_props'] : [],
+        // When the form shows a prop (0667): {prop: {other prop: [value, …]}}.
+        // Hidden otherwise, never cleared. `variant_props` (D-04, 0567) is the
+        // short form for a condition on `variant`.
+        'show_when' => (is_array($atelier['show_when'] ?? NULL) ? $atelier['show_when'] : [])
+          + array_map(static fn($only): array => ['variant' => (array) $only], is_array($atelier['variant_props'] ?? NULL) ? $atelier['variant_props'] : []),
+        // The SDC's own types, titles, choices and defaults (0667).
+        'schema' => PropSchema::describe((array) ($definition['props']['properties'] ?? [])),
+        // What the assistant is told about a prop word of the pack's own.
+        'prop_vocab' => is_array($atelier['prop_vocab'] ?? NULL) ? $atelier['prop_vocab'] : [],
+        // The component's words for its own form fields (0667):
+        // {prop | rows.field: {label, help, control, options}}.
+        'fields' => is_array($atelier['fields'] ?? NULL) ? $atelier['fields'] : [],
         // The studio's choices for a prop whose agent hint differs (0567):
         // {prop: [value, …]}. Slides offers the chat only `tall|full` (its `use` says leave
         // height out unless asked) while the studio offers medium|tall|full.

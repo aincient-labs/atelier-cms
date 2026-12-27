@@ -10,6 +10,12 @@ aincient_core.pricing:
   route_name: aincient_core.pricing
   parent: system.admin_config_ui
 
+aincient_core.shared_drafts_settings:
+  title: 'Shared drafts'
+  description: 'How long set aside drafts are kept, and how much one editor or agent may send.'
+  route_name: aincient_core.shared_drafts_settings
+  parent: system.admin_config_ui
+
 aincient_core.usage:
   title: 'AI usage'
   description: 'What the AI work cost, by call site, model and editor.'

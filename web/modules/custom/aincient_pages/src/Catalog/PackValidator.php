@@ -10,6 +10,7 @@ use Aincient\PageModel\ComponentCatalog;
 use Aincient\PageModel\ComponentId;
 use Drupal\Component\Plugin\PluginManagerInterface;
 use Drupal\Core\Extension\ModuleExtensionList;
+use Drupal\aincient_pages\Theme\TolerantComponentManager;
 use Drupal\Core\Theme\ComponentPluginManager;
 
 /**
@@ -56,6 +57,12 @@ final class PackValidator {
     $verdicts = AdmissionGate::check($definitions);
     $allVerdicts = $verdicts;
 
+    // What the site leaves out never reaches the gate.
+    $leftOut = $this->componentManager instanceof TolerantComponentManager ? $this->componentManager->leftOut() : [];
+    if ($module !== '') {
+      $leftOut = array_filter($leftOut, static fn(string $id): bool => str_starts_with($id, "$module:"), ARRAY_FILTER_USE_KEY);
+    }
+
     $pack = NULL;
     if ($module !== '') {
       $verdicts = array_filter($verdicts, fn(array $v) => $v['provider'] === $module);
@@ -73,7 +80,7 @@ final class PackValidator {
         'errors' => array_merge($manifest['errors'], $fence, $studioErrors, LegacyIdScan::scan($path)),
         'warnings' => array_merge($manifest['warnings'], $studioWarnings),
       ];
-      if ($verdicts === [] && !$manifest['found'] && $pack['errors'] === [] && $pack['warnings'] === []) {
+      if ($verdicts === [] && $leftOut === [] && !$manifest['found'] && $pack['errors'] === [] && $pack['warnings'] === []) {
         throw new \InvalidArgumentException(sprintf('Module "%s" provides no atelier-carrying components (no SDC with thirdPartySettings.atelier) and no %s. Is it installed?', $module, PackManifest::FILENAME));
       }
     }
@@ -123,6 +130,16 @@ final class PackValidator {
 
     $rows = [];
     $rejected = 0;
+    foreach ($leftOut as $id => $why) {
+      $rejected++;
+      $rows[] = [
+        'component' => ComponentId::short($id),
+        'tier' => '',
+        'provider' => explode(':', $id)[0],
+        'status' => 'REJECTED',
+        'messages' => "$id is left out. $why",
+      ];
+    }
     foreach ($verdicts as $id => $verdict) {
       if ($verdict['errors'] !== []) {
         $rejected++;

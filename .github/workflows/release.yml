@@ -58,7 +58,7 @@ jobs:
   # Gate the publish on the same PHP Kernel tests CI runs (agent loop +
   # Commands). The smoke test only proves the container installs/upgrades/rolls
   # back; a logic regression that still boots cleanly would otherwise ship to
-  # :edge. These are fast sqlite tests, so the extra lane costs little. Runs on
+  # :edge. The release gate's own job, on PostgreSQL (0646). Runs on
   # every push/tag — publish never happens without it green.
   kernel-tests:
     # Release lane (0545): pushes by the release App (the lane's own tag + main fast-forward) are
@@ -66,8 +66,13 @@ jobs:
     # re-tag :vX.Y.Z/:latest with an image the approver never saw, so skip; everything downstream
     # needs these two jobs and is skipped with them. The owner's manual publish still runs this path.
     if: github.actor != 'atelier-cms-release[bot]'
-    name: PHP Kernel tests (agent loop + Commands)
+    name: PHPUnit on PostgreSQL ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -75,7 +80,7 @@ jobs:
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
           php-version: '8.4'
-          extensions: gd, pdo_sqlite, sqlite3, mbstring, dom, xml, curl, intl, zip, bcmath, opcache
+          extensions: gd, pdo_pgsql, pgsql, mbstring, dom, xml, curl, intl, zip, bcmath, opcache
           coverage: none
           tools: composer:v2
 
@@ -86,41 +91,15 @@ jobs:
           key: composer-${{ hashFiles('composer.lock') }}
           restore-keys: composer-
 
-      # Authenticate composer to the GitHub API via the built-in GITHUB_TOKEN so
-      # Packagist dist zipballs (served from api.github.com) don't hit the 60/hr
-      # anonymous rate limit. FlowDrop resolves from public drupal.org — no PAT.
-      - name: Install dependencies
+      # run.sh installs what the job needs (Composer, ImageMagick, PostgreSQL 16 in Docker).
+      - name: Run
         env:
-          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
-        run: composer install --no-interaction --no-progress --prefer-dist
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash tools/lane/run.sh phpunit "${{ matrix.shard }}/4"
 
-      # The appliance image caches flowdrop as its own layer, which depends on it
-      # installing to web/modules/engine. composer/installers has no glob, so a
-      # new flowdrop package would silently fall back to contrib and undo that.
+      # The appliance image caches flowdrop as its own layer: it must be in web/modules/engine.
       - name: Assert the engine layer tier is intact
         run: bash docker/tests/assert-engine-tier.sh
-
-      # ImageStyleDerivativeFormatTest renders real AVIF/WebP derivatives through
-      # the site's ImageMagick toolkit (v6 `convert`) and FAILS, never skips, when
-      # a delegate is missing — so the runner needs IM6 with an AV1 encoder.
-      # Mirrors the cms CI step; keep the two in sync.
-      - name: Install ImageMagick with AVIF + WebP
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq imagemagick libheif-plugin-aomenc webp
-          convert -list format | grep -E '^ *(AVIF|WEBP)'
-
-      # Functional (BrowserTestBase) tests in the sweep need a real HTTP server
-      # serving the docroot (must start FROM the docroot so the router's
-      # DOCUMENT_ROOT resolves index.php).
-      - name: Start PHP server for Functional tests
-        working-directory: web
-        run: php -S 127.0.0.1:8888 .ht.router.php &>/tmp/php-server.log &
-
-      - name: Run Kernel tests
-        env:
-          SIMPLETEST_BASE_URL: http://127.0.0.1:8888
-        run: composer test
 
   # Guards the appliance's data-safety net: the failure-triggered rollback
   # branches (failed updatedb / config:import / unhealthy upgrade → snapshot

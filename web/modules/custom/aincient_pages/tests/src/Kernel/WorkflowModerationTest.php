@@ -52,6 +52,7 @@ final class WorkflowModerationTest extends KernelTestBase {
     $this->installEntitySchema('configurable_language');
     $this->installEntitySchema('content_moderation_state');
     $this->installSchema('node', ['node_access']);
+    $this->installSchema('aincient_core', ['aincient_draft_document', 'aincient_draft', 'aincient_draft_version', 'aincient_channel', 'aincient_op', 'aincient_draft_actor']);
     $this->installConfig(['language', 'content_translation']);
 
     ConfigurableLanguage::createFromLangcode('de')->save();

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
 import {
   ArrowRightIcon,
@@ -6,6 +6,8 @@ import {
   Dialog,
   DialogClose,
   EmptyState,
+  FailedState,
+  useLoad,
   LinkField,
   LoadingState,
   Notice,
@@ -16,7 +18,7 @@ import {
   TrashIcon,
   IconButton,
 } from "@console/kit";
-import { apiUrl } from "@console/sdk";
+import { apiUrl, ask, forgetOnce, NotDone, requestOnce, safeAgain } from "@console/sdk";
 import { subscribeRedirectsChanged } from "./redirects-events";
 
 /**
@@ -36,7 +38,7 @@ import { subscribeRedirectsChanged } from "./redirects-events";
 
 // GET has its own path: GET /atelier/redirects is the Redirects room itself.
 const LIST_URL = apiUrl(`/redirects/list`);
-export const ADD_URL = apiUrl("/redirects");
+const ADD_URL = apiUrl("/redirects");
 // A template literal: in double quotes, the studio fence would read this path as an import statement.
 const IMPORT_URL = apiUrl(`/redirects/import`);
 const MISSING_URL = apiUrl("/redirects/missing");
@@ -55,22 +57,27 @@ export type Redirect = {
   created: number;
 };
 
+/** Whether an address goes there already. */
+export async function redirectsTo(from: string, to: { page?: number | null; to?: string }): Promise<boolean> {
+  const { items } = await ask<{ items: Redirect[] }>(`${LIST_URL}?${new URLSearchParams({ q: from, limit: String(PAGE_SIZE) })}`);
+  return (items ?? []).some((r) => r.from === from && (to.page ? r.page === to.page : r.to === to.to));
+}
+
+/** Take one away; the same one may be added again after that. */
+export async function removeRedirect(id: number): Promise<void> {
+  await ask(itemUrl(id), { method: "DELETE" });
+  forgetOnce(ADD_URL);
+}
+
 export type MissingAddress = { path: string; langcode: string; count: number; last_seen: number };
 
 type ImportResult = { created: number; updated: number; skipped: { line: number; text: string; reason: string }[] };
 
-export async function call<T>(url: string, init?: RequestInit & { json?: unknown }): Promise<T> {
-  const { json: body, ...rest } = init ?? {};
-  const res = await fetch(url, {
-    credentials: "same-origin",
-    ...rest,
-    ...(body !== undefined
-      ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
-      : {}),
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`);
-  return data as T;
+/** Add one, once. */
+export async function addRedirect(body: Record<string, unknown>): Promise<Redirect> {
+  const said = await requestOnce<Redirect>(ADD_URL, { json: body });
+  if (said.kind !== "ok") throw new NotDone(said, safeAgain(said));
+  return said.data;
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -183,7 +190,6 @@ function OldAddresses({
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<Redirect | null>(null);
-  const seq = useRef(0);
   // The size beside the title: every redirect, not just the search's matches.
   useEffect(() => {
     if (!q) onCount(total);
@@ -191,28 +197,21 @@ function OldAddresses({
 
   const page = useCallback(async (query: string, offset: number) => {
     const params = new URLSearchParams({ q: query, offset: String(offset), limit: String(PAGE_SIZE) });
-    return call<{ items: Redirect[]; total: number }>(`${LIST_URL}?${params}`);
+    return ask<{ items: Redirect[]; total: number }>(`${LIST_URL}?${params}`);
   }, []);
 
   // (Re)load the first page on a search change or an outside write; the search
   // waits for a pause in typing.
-  useEffect(() => {
-    const mine = ++seq.current;
-    const timer = window.setTimeout(
-      () => {
-        page(q, 0)
-          .then((res) => {
-            if (mine !== seq.current) return;
-            setItems(res.items ?? []);
-            setTotal(res.total ?? 0);
-            setError(null);
-          })
-          .catch((e) => mine === seq.current && setError(`Couldn’t load the redirects: ${message(e)}`));
-      },
-      q ? 250 : 0,
-    );
-    return () => window.clearTimeout(timer);
-  }, [q, version, page]);
+  const { missing } = useLoad(
+    () => page(q, 0),
+    (res) => {
+      setItems(res.items ?? []);
+      setTotal(res.total ?? 0);
+      setError(null);
+    },
+    [q, version],
+    q ? 250 : 0,
+  );
 
   const loadMore = async () => {
     if (!items) return;
@@ -236,7 +235,7 @@ function OldAddresses({
   const remove = async (r: Redirect) => {
     setConfirmDelete(null);
     try {
-      await call(itemUrl(r.id), { method: "DELETE" });
+      await removeRedirect(r.id);
       setItems((list) => (list ?? []).filter((x) => x.id !== r.id));
       setTotal((t) => Math.max(0, t - 1));
     } catch (e) {
@@ -267,7 +266,7 @@ function OldAddresses({
           submitLabel="Add redirect"
           onCancel={() => setAdding(false)}
           onSubmit={async (body) => {
-            const created = await call<Redirect>(ADD_URL, { method: "POST", json: body });
+            const created = await addRedirect(body);
             setItems((list) => [created, ...(list ?? []).filter((x) => x.id !== created.id)]);
             setTotal((t) => t + 1);
             setAdding(false);
@@ -277,8 +276,9 @@ function OldAddresses({
       )}
 
       {error && <Notice tone="error">{error}</Notice>}
-      {items === null && !error && <LoadingState variant="fields" label="Loading redirects" />}
-      {items !== null &&
+      {missing && <FailedState {...missing}>The redirects could not be loaded.</FailedState>}
+      {items === null && !missing && <LoadingState variant="fields" label="Loading redirects" />}
+      {items !== null && !missing &&
         (items.length === 0 ? (
           <p className="ain-globals-menu__empty">{q ? "No redirects match." : "No redirects yet."}</p>
         ) : (
@@ -294,7 +294,7 @@ function OldAddresses({
             ))}
           </ul>
         ))}
-      {items !== null && items.length < total && (
+      {items !== null && !missing && items.length < total && (
         <Button size="sm" onClick={() => void loadMore()} disabled={loadingMore}>
           Load more
         </Button>
@@ -347,7 +347,7 @@ function RedirectRow({
           submitLabel="Save"
           onCancel={() => setEditing(false)}
           onSubmit={async (body) => {
-            onSaved(await call<Redirect>(itemUrl(r.id), { method: "POST", json: body }));
+            onSaved(await ask<Redirect>(itemUrl(r.id), { method: "POST", json: body }));
             setEditing(false);
           }}
         />
@@ -494,7 +494,7 @@ function ImportRedirects({ onImported }: { onImported: () => void }) {
     setError(null);
     setResult(null);
     try {
-      const res = await call<ImportResult>(IMPORT_URL, { method: "POST", json: { csv } });
+      const res = await ask<ImportResult>(IMPORT_URL, { json: { csv }, limit: "long" });
       setResult(res);
       if (res.created || res.updated) onImported();
     } catch (err) {
@@ -567,17 +567,7 @@ function MissingAddresses({
   onCount: (n: number) => void;
 }) {
   const [items, setItems] = useState<MissingAddress[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    call<{ items: MissingAddress[] }>(MISSING_URL)
-      .then((res) => live && setItems(res.items ?? []))
-      .catch((e) => live && setError(`Couldn’t load the list: ${message(e)}`));
-    return () => {
-      live = false;
-    };
-  }, [version]);
+  const { missing } = useLoad(() => ask<{ items: MissingAddress[] }>(MISSING_URL), (res) => setItems(res.items ?? []), [version]);
 
   useEffect(() => {
     if (items !== null) onCount(items.length);
@@ -586,7 +576,7 @@ function MissingAddresses({
   const drop = (path: string, langcode: string) =>
     setItems((list) => (list ?? []).filter((m) => !(m.path === path && m.langcode === langcode)));
 
-  if (error) return <Notice tone="error">{error}</Notice>;
+  if (missing) return <FailedState {...missing}>The list could not be loaded.</FailedState>;
   if (items === null) return <LoadingState variant="fields" label="Loading addresses" />;
   if (items.length === 0) return <EmptyState>No missing addresses recorded.</EmptyState>;
 
@@ -614,7 +604,8 @@ function MissingRow({ item: m, onDone, onMapped }: { item: MissingAddress; onDon
     setBusy(true);
     setError(null);
     try {
-      await call(MISSING_URL, { method: "POST", json: { path: m.path, ...body } });
+      const said = await requestOnce(MISSING_URL, { json: { path: m.path, ...body } });
+      if (said.kind !== "ok") throw new NotDone(said, safeAgain(said));
       after?.();
       onDone();
     } catch (e) {

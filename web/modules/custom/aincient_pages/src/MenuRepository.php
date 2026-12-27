@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_pages;
 
+use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 
@@ -26,6 +27,7 @@ final class MenuRepository {
 
   public function __construct(
     private readonly EntityTypeManagerInterface $entityTypeManager,
+    private readonly Connection $database,
   ) {}
 
   public static function isEditable(string $menu): bool {
@@ -81,6 +83,15 @@ final class MenuRepository {
   }
 
   /**
+   * Which links a menu has, as {@see tree()} gave them: changes with them.
+   *
+   * @param list<array<string, mixed>> $tree
+   */
+  public static function version(array $tree): string {
+    return hash('xxh128', (string) json_encode($tree));
+  }
+
+  /**
    * Recursively build the children of one parent plugin id into tree nodes.
    *
    * @param array<string, list<\Drupal\menu_link_content\MenuLinkContentInterface>> $childrenOf
@@ -112,6 +123,11 @@ final class MenuRepository {
    * children to reference. Returns the saved tree (so the studio can re-seed its
    * baseline with server-assigned ids).
    *
+   * All of it or nothing, in one transaction. Core clears a cache tag once per
+   * request, inside a transaction after the commit: without one, a visitor who
+   * read between two saves put a link into the cached menu that was deleted a
+   * moment later, and every live page failed until the next publish.
+   *
    * @param list<array<string, mixed>> $links
    *
    * @return list<array{id: int, title: string, url: string, enabled: bool, children: list<array<string, mixed>>}>
@@ -120,6 +136,23 @@ final class MenuRepository {
     if (!self::isEditable($menu)) {
       return [];
     }
+    $transaction = $this->database->startTransaction();
+    try {
+      $this->reconcile($menu, $links);
+    }
+    catch (\Throwable $e) {
+      $transaction->rollBack();
+      $this->storage()->resetCache();
+      throw $e;
+    }
+    unset($transaction);
+    return $this->tree($menu);
+  }
+
+  /**
+   * @param list<array<string, mixed>> $links
+   */
+  private function reconcile(string $menu, array $links): void {
     $existing = [];
     $ids = $this->storage()->getQuery()
       ->accessCheck(FALSE)
@@ -137,8 +170,6 @@ final class MenuRepository {
     if ($remove) {
       $this->storage()->delete($remove);
     }
-
-    return $this->tree($menu);
   }
 
   /**

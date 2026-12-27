@@ -22,7 +22,7 @@
 
 import { commandFailure, createCommandSurface, defineCommand } from "./sdk/commands";
 import type { CommandOf, DescriptorFor, ExecuteResult, StudioCommandSurface } from "./sdk/commands";
-import { brandDraftHistory, getBrandDraft, setBrandDraft } from "./brand-state";
+import { addBrandGlimpse, brandDraftHistory, getBrandDraft, setBrandDraft } from "./brand-state";
 import type { BrandDraft } from "./brand-state";
 
 export type BrandCommand = CommandOf<{
@@ -184,6 +184,16 @@ export type BrandPreviewPayload = {
   rejected?: string[];
   /** A one-line framing sentence (also sent as the tool summary). */
   summary?: string;
+  /** What the server wrote into the brand's shared draft; the commands are then
+   *  only the record of what was meant. */
+  written?: {
+    draft: number;
+    changes: string[];
+    /** Left alone by a reset: somebody else changed them. */
+    kept?: string[];
+    refused: { label: string; code: string; reason: string; facts?: Record<string, unknown> }[];
+    stopped: { code: string; reason: string; facts?: Record<string, unknown> } | null;
+  };
   /** Set by the adapter on cards replayed from storage — read-only, applies nothing. */
   __historical?: boolean;
 };
@@ -226,8 +236,16 @@ function phpEmptyArgs(command: BrandCommand): BrandCommand {
  * A `__historical` (replayed) payload applies nothing. Idempotent per cssVar.
  */
 export function applyBrandPreviewOps(payload: BrandPreviewPayload): ExecuteResult<BrandDraft> | undefined {
-  if (payload.__historical) return undefined;
+  if (payload.__historical || payload.written) return undefined;
   const batch = brandPreviewCommands(payload);
   if (batch.length === 0) return undefined;
   return brandCommands.execute(batch);
+}
+
+/** A frame of a running turn: only shown, for the turn's result is what counts. */
+export function showBrandGlimpse(payload: BrandPreviewPayload): void {
+  for (const command of brandPreviewCommands(payload)) {
+    if (command.verb === "set_tokens") addBrandGlimpse({ tokens: command.args.tokens, fonts: null });
+    if (command.verb === "set_fonts") addBrandGlimpse({ tokens: {}, fonts: command.args.fonts });
+  }
 }

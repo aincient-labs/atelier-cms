@@ -1,68 +1,28 @@
-import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { ComponentType, SVGProps } from "react";
-// The layout primitives — and only those — come straight from the vendor here.
-// They are compound-component namespaces used as MARKUP, re-exporting them would
-// buy indirection and nothing else, and App.tsx is ours and is never plugin-facing.
-// That exemption is documented in `./aui` and enforced by `aui/seam.test.ts`; it
-// covers this file and no other, and it does not extend to hooks — those come
-// from the facade below, like everywhere else in the console.
-import {
-  AssistantRuntimeProvider,
-  ThreadPrimitive,
-  MessagePrimitive,
-  ComposerPrimitive,
-  ActionBarPrimitive,
-  ThreadListPrimitive,
-  ThreadListItemPrimitive,
-} from "@assistant-ui/react";
-import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
-import remarkGfm from "remark-gfm";
-import {
-  DictationAdapter,
-  useComposerHandle,
-  useComposerState,
-  useConsoleChat,
-  useConsoleThread,
-  useThreadListEntry,
-  useThreadListEntryHandle,
-  useThreadListState,
-  useTurnState,
-} from "./aui";
-import { isMock, sealThread, settings } from "./adapter";
-import {
-  flowVersion,
-  selectAgent,
-  setActiveStudio,
-  starterAsks,
-  subscribe as subscribeFlows,
-  useActiveStudio,
-  useActiveThreadWorkflow,
-  useSelectedWorkflow,
-  useSelectedWorkflowId,
-  type WorkflowRef,
-} from "./flow";
-import { CapabilityChips } from "./capability-chips";
-import { takeComposerPrefill } from "./composer-prefill";
-import { PanelBar } from "./kit/panel-bar";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+// The layout primitives, and only those, come straight from the vendor here and in
+// `conversation.tsx`: they are compound-component namespaces used as MARKUP, both
+// files are ours and never plugin-facing. `./aui` documents the exemption and
+// `aui/seam.test.ts` enforces it; hooks come from the facade, like everywhere else.
+import { AssistantRuntimeProvider, ThreadListPrimitive, ThreadListItemPrimitive } from "@assistant-ui/react";
+import { useConsoleChat, useConsoleThread, useThreadListEntry, useThreadListEntryHandle, useThreadListState } from "./aui";
+import { useNextStudio, useStudioPhase } from "./console-phase";
+import { isMock, settings } from "./adapter";
+import { wrapUp } from "./wrap-up";
+import { useThreadsMissing } from "./thread-list-load";
+import { flowVersion, setActiveStudio, subscribe as subscribeFlows, useActiveStudio } from "./flow";
+import { FailedState } from "./kit/failed-state";
 import { LoadingState } from "./kit/loading-state";
 import { Button, IconButton } from "./kit/button";
 import { Dialog, DialogClose, DialogTitle } from "./kit/dialog";
-import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem } from "./kit/menu";
+import { Menu, MenuItem } from "./kit/menu";
 import { AccountPane } from "./account-pane";
-import {
-  agentsForStudio,
-  serverDefaultStudio,
-  studioOfAgent,
-  studioVerbs,
-  type StudioKey,
-} from "./studios";
+import { agentsForStudio, serverDefaultStudio, type StudioKey } from "./studios";
 import { studioDef, studioHasEditor } from "./studio-registry";
 import { useLoadedStudioToolUIs, useStudioModule } from "./studio-loader";
 import { visibleTiers, visibleDestinationCount, type ResolvedGroup } from "./nav-model";
 import {
   activeRoom,
   roomActiveThread,
-  roomAgents,
   roomBadge,
   roomIcon,
   roomOfThread,
@@ -76,31 +36,23 @@ import {
 } from "./rooms";
 import { subscribeWorkingNodes, workingNodeVersion } from "./thread-working-node";
 import { ThreadRowStateMarker } from "./thread-state-marker";
-import { bindRuntime, consoleNav, roomVersion, subscribeRoom } from "./console-nav";
-import { getPageNode, subscribePageNode } from "./page-state";
-import { getAuditNode, subscribeAuditNode } from "./audit-state";
+import { bindRuntime, consoleNav } from "./console-nav";
 import { subscribeThreadTitles, threadActivity, threadTitle, threadTitleVersion } from "./thread-meta";
-import { loadOlderPage, useActiveThreadWindowEdge } from "./thread-pages";
-import { syncPendingInterrupt } from "./thread-sync";
-import { useActiveThreadRunStatus } from "./run-status";
 import { useAincientRuntime } from "./runtime";
+import { bindQueue, countIn, removeQueue } from "./turn-queue";
 import { subscribeBlockedLink } from "./preview-nav";
-import { isConsoleHref, openSurface } from "./surface-nav";
+import { openSurface } from "./surface-nav";
 import { parseUrl } from "./console-url";
 import { useConsoleUrl } from "./url-sync";
 import { FlowDropChoiceToolUI } from "./interrupt-widget";
 import { NodeProgressToolUI } from "./progress-widget";
-import { SessionUsageChip, UsageFooterToolUI } from "./usage-footer";
-import { NameInvite } from "./name-invite";
+import { UsageFooterToolUI } from "./usage-footer";
 import { WeatherCardToolUI } from "./weather-widget";
 import { OnboardingToolUI } from "./onboarding";
 import { StudioTourToolUI } from "./studio-tour";
 import { DataTableToolUI } from "./kit/data-table";
-import { ToolUsageCard } from "./tool-card";
 import {
-  MenuIcon,
   Wordmark,
-  AtelierMark,
   SparkleIcon,
   SunIcon,
   MoonIcon,
@@ -109,694 +61,24 @@ import {
   MoreHorizontalIcon,
   ArchiveIcon,
   TrashIcon,
-  SendIcon,
-  StopIcon,
-  MicIcon,
   PersonIcon,
   ChevronDownIcon,
-  ChevronUpIcon,
   SlidersIcon,
-  CopyIcon,
-  CheckIcon,
-  XIcon,
-  ArrowDownIcon,
-  PaperclipIcon,
-  SpinnerIcon,
-  DocumentIcon,
   ExternalIcon,
 } from "./kit/icons";
-import { MarkdownImage } from "./markdown-image";
-import { StudioUIContext, useConvoInert, useRailInert, useStudioUI } from "./kit/studio-ui";
+import { StudioUIContext, useRailInert, useStudioUI } from "./kit/studio-ui";
 import { NewPageForm } from "./new-page-form";
 import { subscribeNewPageRequest } from "./new-page-request";
-import { isPageDirty } from "./page-dirty";
-import { ErrorBoundary } from "./kit/error-boundary";
+import { dirtyWords, isPageDirty, setLeaveGuard } from "./page-dirty";
 import { ThreadEndState } from "./thread-end-state";
-import { markThreadLeaving, switchMoves, useThreadLeaving } from "./thread-leave";
 import { getDocEnd, subscribeDocEnd } from "./doc-end-state";
-import {
-  getPendingWrapup,
-  isThreadSealed,
-  sealVersion,
-  rememberThreadSeal,
-  requestWrapup,
-  subscribeSeals,
-  subscribeWrapup,
-  threadPublished,
-} from "./thread-seal";
+import { isThreadSealed, sealVersion, subscribeSeals } from "./thread-seal";
 import { useThreadRemoteId, useThreadSealed } from "./thread-seal-hooks";
-import { subscribeLock } from "./page-lock";
-import { composerMode } from "./console-machine";
-import { consoleBase, apiUrl } from "./console-config";
-import { MESSAGE_ANCHOR_ATTR } from "./message-anchor";
-import {
-  addAttachment,
-  getAttachments,
-  removeAttachment,
-  subscribeAttachments,
-} from "./attachment-state";
-
-/* -------------------------------------------------------------- switch guard */
-/**
- * A guarded thread switch: run `doSwitch` now, unless the open page/block draft
- * has unsaved edits — then stage a discard-confirm first (studio-navigation.md
- * dirty-guard). A thread switch drops the open document (url-sync clear-on-switch)
- * and can't confirm after the fact (the switch has already committed), so every
- * switch initiator that could strand an unsaved draft routes through here. The
- * default is a pass-through so a component works with no provider above it.
- */
-const SwitchGuardContext = createContext<(doSwitch: () => void) => void>((fn) => fn());
-const useGuardedSwitch = () => useContext(SwitchGuardContext);
-
-/* ------------------------------------------------------------------ markdown */
-/**
- * Chat links are real links. A link INTO the console (`/atelier/*`) is a
- * within-workspace move — it opens in the SAME tab (surface-nav policy), so the
- * agent can hand you to another room without spawning tabs. Everything else is
- * output: a live-site link ("view the page at /node/5") or an external URL opens
- * in a NEW tab so the conversation never navigates away mid-stream (external
- * also gets noreferrer).
- */
-function ChatLink({ href, children, ...rest }: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
-  if (!href) return <span {...rest}>{children}</span>;
-  let internal = true;
-  try {
-    internal = new URL(href, window.location.origin).origin === window.location.origin;
-  } catch {
-    /* unparsable → treat as external, be strict */
-    internal = false;
-  }
-  const workspace = isConsoleHref(href);
-  return (
-    <a
-      {...rest}
-      href={href}
-      target={workspace ? undefined : "_blank"}
-      rel={internal ? "noopener" : "noopener noreferrer"}
-    >
-      {children}
-    </a>
-  );
-}
-
-function MarkdownText() {
-  // remark-gfm autolinks bare URLs ("https://…") the agent emits as plain text.
-  return (
-    <MarkdownTextPrimitive
-      remarkPlugins={[remarkGfm]}
-      components={{ a: ChatLink, img: MarkdownImage }}
-    />
-  );
-}
-
-/* ------------------------------------------------------------------- messages */
-/** "2:32 PM" today, "Jun 5 · 2:32 PM" otherwise. Empty when unknown. */
-function messageTime(d: Date | undefined): string {
-  if (!d) return "";
-  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return d.toDateString() === new Date().toDateString()
-    ? time
-    : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} · ${time}`;
-}
-
-/** The shape the HITL widget/adapter stamp on resolved-interrupt turns. */
-type HitlAction = { verb: string; by?: string };
-
-/**
- * A resolved HITL interrupt as a system-style event chip ("✓ admin approved ·
- * 8:56 PM"), centered between the bubbles. It IS a user-role message (the
- * answer resumes the workflow like any turn), but visually it's an action the
- * account performed — clicked, not typed. `by` names whoever resolved the
- * interrupt: an approval can also happen outside this thread (a pending-
- * interrupts inbox), so the actor isn't assumed to be the viewer.
- */
-function ActionEvent({ action }: { action: HitlAction }) {
-  const time = messageTime(useTurnState((m) => m.createdAt));
-  const label = useTurnState((m) =>
-    m.content
-      .filter((p): p is { type: "text"; text: string } => p.type === "text")
-      .map((p) => p.text)
-      .join(" ")
-      .trim(),
-  );
-  const declined = action.verb === "declined";
-  return (
-    <MessagePrimitive.Root className="ain-msg ain-msg--action">
-      <div className="ain-action" data-declined={declined || undefined}>
-        {declined ? <XIcon className="ain-action__icon" /> : <CheckIcon className="ain-action__icon" />}
-        <span>
-          <strong>{action.by || "Someone"}</strong>{" "}
-          {action.verb === "chose" ? (
-            <>chose <strong>{label}</strong></>
-          ) : (
-            action.verb
-          )}
-        </span>
-        {time && <span className="ain-action__time">· {time}</span>}
-      </div>
-    </MessagePrimitive.Root>
-  );
-}
-
-function UserMessage() {
-  const time = messageTime(useTurnState((m) => m.createdAt));
-  // A HITL answer is an action, not typed chat — render the event chip.
-  const action = useTurnState(
-    (m) => (m.metadata?.custom as { hitlAction?: HitlAction } | undefined)?.hitlAction,
-  );
-  if (action) return <ActionEvent action={action} />;
-  // No byline, no avatar (study 02, Plate 9): the user's words sit
-  // right-aligned in the ONE cinnabar-tinted surface on screen — that
-  // placement + tint IS the attribution. The timestamp surfaces on hover.
-  return (
-    <MessagePrimitive.Root className="ain-msg ain-msg--user">
-      <div className="ain-msg__col">
-        <div className="ain-bubble">
-          <MessagePrimitive.Parts />
-        </div>
-        {time && <span className="ain-msg__hovertime">{time}</span>}
-      </div>
-    </MessagePrimitive.Root>
-  );
-}
-
-/**
- * The live "the backend is working" row: a 5-cell pixel bar + the latest
- * transient `status` frame ("Getting started…", "Generated an image" — the
- * owner words for the newest completed step; see `step-vocabulary.ts`, and
- * `run-status.ts` for why this is the only live region that narrates a turn).
- * Shown inside the bubble while the turn runs and no answer text
- * has arrived — the FlowDrop turn executes synchronously server-side, so
- * without this the bubble sat empty (and felt stuck) for the whole run.
- *
- * The bar escalates with elapsed time (styling keyed off data-stage) so a
- * long run is visibly acknowledged instead of looping the same calm
- * animation forever: 0–10s a calm blink, 10–30s a sweep, 30s+ a hot fast
- * sweep — the logo's spectrum heating up. The stage label is only the
- * FALLBACK text: a live status frame is more specific and keeps precedence.
- * "Running", not "Thinking" — a workflow turn may not involve AI at all.
- *
- * A RUNNING CLOCK sits beside the text, because the text can legitimately stand
- * still for a long time: a reasoning node routinely takes ~50s and FlowDrop
- * dispatches nothing until it finishes (its orchestrator has no job-STARTED
- * event), so between frames there is genuinely nothing new to say. A second-by
- * -second count is the honest answer — the run is alive, this is how long it has
- * been — and past 30s / 1m it carries the escalation the stage labels used to,
- * which a live status frame otherwise suppressed for the whole run.
- *
- * The clock is `aria-hidden`: this element is the turn's live region, and a
- * per-second counter inside it would announce itself every second.
- */
-const RUN_STAGES = [
-  { at: 0, label: "Running…" },
-  { at: 10_000, label: "Still working…" },
-  { at: 30_000, label: "Heavy lifting…" },
-] as const;
-
-/** The stage index for an elapsed-milliseconds reading (drives the bar's heat). */
-function runStage(elapsedMs: number): number {
-  let stage = 0;
-  RUN_STAGES.forEach((s, i) => {
-    if (elapsedMs >= s.at) stage = i;
-  });
-  return stage;
-}
-
-/**
- * The wait, in words: a clock, and past 30s a reason to keep waiting. Empty for
- * the first few seconds — a counter on a quick turn is just flicker.
- */
-function waitNote(elapsedMs: number): string {
-  const seconds = Math.floor(elapsedMs / 1000);
-  if (seconds < 4) return "";
-  const clock = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-  if (seconds >= 120) return `${clock} · still going, this one is long`;
-  if (seconds >= 60) return `${clock} · this can take a couple of minutes`;
-  if (seconds >= 30) return `${clock} · still working`;
-  return clock;
-}
-
-function ThinkingIndicator() {
-  const status = useActiveThreadRunStatus();
-  const [elapsed, setElapsed] = useState(0);
-  useEffect(() => {
-    // One 1s tick for the whole wait — it drives the clock AND the bar's heat,
-    // so there is a single timer per run rather than one per stage.
-    const started = Date.now();
-    const timer = window.setInterval(() => setElapsed(Date.now() - started), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const stage = runStage(elapsed);
-  const note = waitNote(elapsed);
-  return (
-    <div className="ain-thinking" role="status" aria-live="polite" data-stage={stage}>
-      <span className="ain-thinking__cells" aria-hidden>
-        <span /><span /><span /><span /><span />
-      </span>
-      <span className="ain-thinking__text">{status || RUN_STAGES[stage].label}</span>
-      {note && (
-        <span className="ain-thinking__wait" aria-hidden>
-          {note}
-        </span>
-      )}
-    </div>
-  );
-}
-
-function AssistantMessage() {
-  const id = useTurnState((m) => m.id);
-  const time = messageTime(useTurnState((m) => m.createdAt));
-  const running = useTurnState((m) => m.status?.type === "running");
-  const hasText = useTurnState((m) =>
-    m.content.some((p) => p.type === "text" && p.text.trim().length > 0),
-  );
-  // The studio signs with the A-monogram + "Atelier" — one voice, whichever
-  // agent served the turn (study 02, Plate 9); the per-thread workflow stays
-  // visible in the top-bar picker. Timestamps surface on hover.
-  return (
-    <MessagePrimitive.Root className="ain-msg ain-msg--assistant" {...{ [MESSAGE_ANCHOR_ATTR]: id }}>
-      <div className="ain-msg__col">
-        <span className="ain-msg__name">
-          <AtelierMark className="ain-msg__mark" aria-hidden />
-          <span>Atelier</span>
-          {time && <span className="ain-msg__time"> · {time}</span>}
-        </span>
-        <div className="ain-bubble">
-          {/* Dedicated tool UIs (choice widget, progress trail) keep
-              precedence; the Fallback card covers every other tool part so
-              tool usage never silently vanishes. */}
-          <MessagePrimitive.Parts
-            components={{ Text: MarkdownText, tools: { Fallback: ToolUsageCard } }}
-          />
-          {running && !hasText && <ThinkingIndicator />}
-        </div>
-        <div className="ain-actions">
-          <ActionBarPrimitive.Root hideWhenRunning autohide="not-last" className="ain-actionbar">
-            {/* Copies the message text via the Clipboard API; the primitive
-                sets data-copied for a few seconds, which swaps in the check. */}
-            <ActionBarPrimitive.Copy className="ain-btn ain-iconbtn ain-copybtn" aria-label="Copy">
-              <CopyIcon className="ain-copybtn__copy" />
-              <CheckIcon className="ain-copybtn__check" />
-            </ActionBarPrimitive.Copy>
-          </ActionBarPrimitive.Root>
-        </div>
-      </div>
-    </MessagePrimitive.Root>
-  );
-}
-
-/* ------------------------------------------------------------------ composer */
-
-/**
- * The "did something settle elsewhere?" hook. An interrupt answered outside
- * this console (a pending-interrupts inbox, another tab) has no push channel,
- * so user INTENT — focusing/typing in the composer, clicking the scroll-down
- * arrow — triggers a quiet re-check. No-op (throttled) unless the thread is
- * showing an unanswered HITL card; see thread-sync.ts.
- */
-function useInteractionSync() {
-  const runtime = useConsoleChat();
-  const thread = useConsoleThread();
-  return () => {
-    void syncPendingInterrupt(thread, runtime.activeThread().remoteId);
-  };
-}
-
-/**
- * Mic button: voice-to-text via the browser's native Web Speech API (wired up
- * as the runtime's dictation adapter in runtime.tsx). No model, no API key —
- * recognised speech streams straight into the composer, which the user reviews
- * and sends manually. Hidden where the browser has no Web Speech support.
- */
-const DICTATION_SUPPORTED = DictationAdapter.isSupported();
-
-function DictateButton() {
-  const composer = useComposerHandle();
-  const active = useComposerState((c) => {
-    const type = c.dictation?.status.type;
-    return type === "starting" || type === "running";
-  });
-  if (!DICTATION_SUPPORTED) return null;
-  return (
-    <button
-      type="button"
-      className={"ain-composer__mic" + (active ? " ain-composer__mic--active" : "")}
-      aria-label={active ? "Stop dictation" : "Dictate"}
-      aria-pressed={active}
-      onClick={() => (active ? composer.stopDictation() : composer.startDictation())}
-    >
-      <MicIcon />
-    </button>
-  );
-}
-
-/** File types the attach picker accepts — mirrors the server's allow-list. */
-const ATTACH_ACCEPT =
-  "image/png,image/gif,image/jpeg,image/webp,image/avif,text/markdown,text/plain,.md,.txt";
-
-/**
- * Attach a file to the next turn. Uploads the pick to this thread's `/attach`
- * endpoint (which stores it privately and prepares it at send time — an image is
- * pre-described by a vision model, a text document's contents are folded in as
- * fenced DATA), then stages the returned `context:<id>` ref in the attachment
- * store — the composer chip row renders it and the send adapter folds it into
- * the turn.
- *
- * A brand-new never-sent thread has no backend id yet; we `initialize()` it at
- * attach time (the endpoint tolerates a fresh thread id) so the upload has a
- * home — the same thread-id resolution the send adapter uses (runtime.tsx).
- */
-function AttachButton() {
-  const item = useThreadListEntryHandle();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const upload = useCallback(
-    async (file: File) => {
-      setUploading(true);
-      setError(null);
-      try {
-        const state = item.getState();
-        let threadId = state.remoteId;
-        if (!threadId) {
-          const r = await item.initialize();
-          threadId = r.remoteId;
-        }
-        const body = new FormData();
-        body.append("file", file);
-        const res = await fetch(apiUrl("/chat/thread/" + encodeURIComponent(threadId) + "/attach"), {
-          method: "POST",
-          credentials: "same-origin",
-          body,
-        });
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data?.item?.ref) throw new Error(data?.error ?? `HTTP ${res.status}`);
-        addAttachment({
-          ref: data.item.ref,
-          filename: data.item.filename,
-          kind: data.item.kind === "document" ? "document" : "image",
-          thumb: data.item.thumb,
-          size: data.item.size,
-        });
-      } catch (e) {
-        setError(`Couldn’t attach that file: ${e instanceof Error ? e.message : e}`);
-      } finally {
-        setUploading(false);
-      }
-    },
-    [item],
-  );
-
-  return (
-    <>
-      {error ? <p className="ain-composer__attach-error">{error}</p> : null}
-      <button
-        type="button"
-        className={"ain-btn ain-composer__attach" + (uploading ? " ain-composer__attach--busy" : "")}
-        aria-label="Attach a file"
-        title="Attach an image or a design file (.md, .txt)"
-        disabled={uploading}
-        onClick={() => inputRef.current?.click()}
-      >
-        {uploading ? <SpinnerIcon className="ain-spin" /> : <PaperclipIcon />}
-      </button>
-      <input
-        ref={inputRef}
-        type="file"
-        accept={ATTACH_ACCEPT}
-        hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) void upload(file);
-          e.target.value = "";
-        }}
-      />
-    </>
-  );
-}
-
-/**
- * The pending-attachment chip row + consent line, rendered above the composer
- * input. Driven by the attachment store; renders nothing until a file is
- * attached. An image chip previews the thumbnail; a document chip shows a file
- * icon and its size. Each names the file and offers a remove button; the consent
- * line reminds the user the attachment leaves for the AI provider (naming the
- * bound provider for images, where the server resolved the vision provider).
- */
-function AttachmentChips() {
-  const attachments = useSyncExternalStore(subscribeAttachments, getAttachments);
-  const provider = settings().provider;
-  if (attachments.length === 0) return null;
-  const hasDocument = attachments.some((a) => a.kind === "document");
-  return (
-    <div className="ain-composer__attachments">
-      <ul className="ain-attach-chips">
-        {attachments.map((a) => (
-          <li key={a.ref} className="ain-attach-chip">
-            {a.kind === "document" ? (
-              <span className="ain-attach-chip__icon" aria-hidden="true">
-                <DocumentIcon />
-              </span>
-            ) : (
-              <img className="ain-attach-chip__thumb" src={a.thumb} alt="" width={28} height={28} />
-            )}
-            <span className="ain-attach-chip__name">{a.filename}</span>
-            {a.kind === "document" && a.size ? (
-              <span className="ain-attach-chip__size">{formatBytes(a.size)}</span>
-            ) : null}
-            <button
-              type="button"
-              className="ain-attach-chip__remove"
-              aria-label={"Remove " + a.filename}
-              onClick={() => removeAttachment(a.ref)}
-            >
-              <XIcon />
-            </button>
-          </li>
-        ))}
-      </ul>
-      <p className="ain-attach-consent">
-        {hasDocument
-          ? "The attached file’s contents will be sent to your connected AI provider."
-          : provider
-            ? `This image will be sent to ${provider}.`
-            : "This image will be sent to your connected AI provider."}
-      </p>
-    </div>
-  );
-}
-
-/** Compact human byte size for a document chip, e.g. "1.2 KB". */
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
-  return `${(kb / 1024).toFixed(1)} MB`;
-}
-
-/**
- * The receiving half of the one-hop ask carry (see `composer-prefill.ts`).
- *
- * A one-room studio-tour card stages the user's own sentence for the room it
- * hands off to; this drops it into that room's composer on arrival. Renders
- * nothing, and sits OUTSIDE the composer-mode branches so it runs even where the
- * composer is withheld (an editor-only room like Settings) — arriving anywhere
- * clears the stage, which is what makes a stale sentence impossible rather than
- * merely unlikely.
- *
- * The text is never sent: the user reads their own words and presses. The studio
- * key is the trigger, so the fill lands after `enterRoom`'s thread switch has
- * settled — the fresh thread's composer, not the one we left.
- */
-function ComposerPrefill() {
-  const composer = useComposerHandle();
-  const studio = useActiveStudio();
-  useEffect(() => {
-    // Takes unconditionally: a hop to a room OTHER than the staged one forgets
-    // the sentence instead of leaving it to surface on some later navigation.
-    const text = takeComposerPrefill(studio);
-    if (!text) return;
-    try {
-      composer.setText(text);
-    } catch {
-      /* composer not writable in this room — degrade to no prefill */
-    }
-  }, [studio, composer]);
-  return null;
-}
-
-/** Tallest the dictation height-lock will hold; matches the input's max-height. */
-const DICTATION_MAX_LOCK = 200;
-
-function Composer() {
-  const checkExternal = useInteractionSync();
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-
-  // The composer starts EMPTY after onboarding. The wizard used to stage a
-  // sample ask here, which meant a brand-new owner arrived to someone else's
-  // sentence sitting on top of the welcome screen's three one-click asks — a
-  // choice turned into a chore, and slower than the chips it obscured. The
-  // landing is now the welcome screen itself; see the wizard's docblock.
-  //
-  // Interim speech results churn the text (lines appear, then get replaced),
-  // which would make the auto-sizing textarea jump as it re-fits. While
-  // dictating we lock min-height to the tallest height seen so it can only
-  // grow; the lock is released once the composer empties (i.e. after send),
-  // so a stopped-but-unsent dictation keeps its grown size.
-  const dictating = useComposerState((c) => {
-    const type = c.dictation?.status.type;
-    return type === "starting" || type === "running";
-  });
-  const isEmpty = useComposerState((c) => c.isEmpty);
-
-  useEffect(() => {
-    const ta = inputRef.current;
-    if (!ta) return;
-    if (isEmpty) {
-      ta.style.minHeight = "";
-      return;
-    }
-    if (!dictating) return;
-    const lock = () => {
-      const current = ta.offsetHeight;
-      const min = parseFloat(ta.style.minHeight) || 0;
-      if (current > min) ta.style.minHeight = `${Math.min(current, DICTATION_MAX_LOCK)}px`;
-    };
-    lock();
-    const observer = new ResizeObserver(lock);
-    observer.observe(ta);
-    return () => observer.disconnect();
-  }, [dictating, isEmpty]);
-
-  const { convoOpen, toggleConvo } = useStudioUI();
-  return (
-    <ComposerPrimitive.Root className="ain-composer">
-      {/* Pending image attachments + the provider-consent line, above the input. */}
-      <AttachmentChips />
-      <ComposerPrimitive.Input
-        ref={inputRef}
-        className="ain-composer__input"
-        placeholder="How can I help you today?"
-        autoFocus
-        rows={1}
-        onFocus={checkExternal}
-        onInput={checkExternal}
-      />
-      {/* Action toolbar — its own row beneath the input, so the text field keeps
-          the full width however many controls the composer grows (two-row
-          layout). Convo-toggle + attach + dictate sit at the leading edge; send
-          is pushed to the trailing edge by the spacer. */}
-      <div className="ain-composer__toolbar">
-        {/* Lift/drop the conversation over the preview canvas. Only shown when the
-            chat is docked to the bottom (editor studio, phone width) — CSS gates
-            it; inert everywhere else. */}
-        <IconButton
-          className="ain-composer__convotoggle"
-          onClick={toggleConvo}
-          aria-pressed={convoOpen}
-          label={convoOpen ? "Hide conversation" : "Show conversation"}
-        >
-          {convoOpen ? <ChevronDownIcon /> : <ChevronUpIcon />}
-        </IconButton>
-        <AttachButton />
-        <DictateButton />
-        <span className="ain-composer__spacer" />
-        <ThreadPrimitive.If running={false}>
-          <ComposerPrimitive.Send className="ain-btn ain-composer__send" aria-label="Send"><SendIcon /></ComposerPrimitive.Send>
-        </ThreadPrimitive.If>
-        <ThreadPrimitive.If running>
-          <ComposerPrimitive.Cancel className="ain-btn ain-composer__send ain-composer__send--stop" aria-label="Stop"><StopIcon /></ComposerPrimitive.Cancel>
-        </ThreadPrimitive.If>
-      </div>
-    </ComposerPrimitive.Root>
-  );
-}
-
-/* -------------------------------------------------------------------- thread */
-/**
- * The "load earlier messages" sentinel at the top of the viewport. A thread
- * opens on its newest page (thread-pages.ts); when older turns remain, this
- * renders a button that ALSO auto-fires as it scrolls into view — so reaching
- * the top of the history pulls the next page in.
- *
- * Scroll anchoring: the message that was on screen must stay put. The anchor
- * is captured synchronously at IMPORT time (not request time — the fetch
- * takes long enough for the user to keep scrolling): the topmost rendered
- * message's viewport offset. After the prepend, that same message sits at
- * index `added`, so once the DOM has demonstrably grown we nudge scrollTop
- * by exactly how far it moved. The rAF poll matters: a single frame can fire
- * before React commits the new messages, which corrected against the OLD
- * layout — the "scroll jumps on load" bug.
- */
-function LoadEarlier({ viewportRef }: { viewportRef: React.RefObject<HTMLDivElement | null> }) {
-  const runtime = useConsoleChat();
-  const thread = useConsoleThread();
-  const edge = useActiveThreadWindowEdge();
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  // The latest load callback, readable from the (once-mounted) observer.
-  const loadRef = useRef<() => void>(() => {});
-
-  loadRef.current = () => {
-    const threadId = runtime.activeThread().remoteId;
-    const viewport = viewportRef.current;
-    if (!threadId || !viewport) return;
-
-    let anchor: { top: number; count: number } | null = null;
-    loadOlderPage(thread, threadId, () => {
-      // Right before the import: where is the topmost message now?
-      const messages = viewport.querySelectorAll(".ain-msg");
-      if (messages.length > 0) {
-        anchor = { top: messages[0].getBoundingClientRect().top, count: messages.length };
-      }
-    })
-      .then((added) => {
-        if (added <= 0 || !anchor) return;
-        const { top, count } = anchor;
-        // Wait until the prepended messages are actually in the DOM, then
-        // shift by how far the anchored message moved. ~1s cap.
-        let frames = 60;
-        const settle = () => {
-          const messages = viewport.querySelectorAll(".ain-msg");
-          if (messages.length >= count + added) {
-            const moved = messages[added].getBoundingClientRect().top - top;
-            // behavior: "instant" bypasses the viewport's scroll-behavior:
-            // smooth — a plain scrollTop assignment would ANIMATE the
-            // correction (the visible jump-and-glide on load).
-            viewport.scrollTo({ top: viewport.scrollTop + moved, behavior: "instant" });
-          } else if (--frames > 0) {
-            requestAnimationFrame(settle);
-          }
-        };
-        requestAnimationFrame(settle);
-      })
-      .catch((e: unknown) => console.error("[aincient] load earlier failed:", e));
-  };
-
-  const hasMore = edge?.hasMore === true;
-  useEffect(() => {
-    const sentinel = sentinelRef.current;
-    if (!hasMore || !sentinel) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) loadRef.current();
-      },
-      // Start fetching a little before the user actually hits the top.
-      { root: viewportRef.current, rootMargin: "200px 0px 0px 0px" },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [hasMore, viewportRef]);
-
-  if (!hasMore) return null;
-  return (
-    <div ref={sentinelRef} className="ain-loadearlier">
-      <Button onClick={() => loadRef.current()} disabled={edge?.loading}>
-        {edge?.loading ? "Loading…" : "Load earlier messages"}
-      </Button>
-    </div>
-  );
-}
+import { consoleBase } from "./console-config";
+import { SwitchGuardContext, useGuardedSwitch, useGuardedNewChat } from "./switch-guard";
+import { useRoomTick } from "./room-tick";
+import { CrumbMenu } from "./crumb-menu";
+import { ChatThread } from "./conversation";
 
 /**
  * Brand wordmark — one inline SVG (spectrum chip + "Atelier" lettering) drawn
@@ -819,29 +101,6 @@ function BrandLogo({ className, onGoHome }: { className?: string; onGoHome?: () 
   );
 }
 
-/** The active (main) thread's title, reactively — empty until the server names it. */
-function useActiveThreadTitle(): string {
-  const runtime = useConsoleChat();
-  return useSyncExternalStore(
-    (cb) => runtime.subscribe(cb),
-    () => runtime.activeThread().title ?? "",
-  );
-}
-
-/**
- * The active (main) thread's local id, reactively. Used as the transcript
- * boundary's reset key: when the user navigates to another thread, the id
- * changes and the boundary clears any error from the switch — so a stale-index
- * throw mid-transition can never stick across the navigation that caused it.
- */
-function useActiveThreadId(): string {
-  const runtime = useConsoleChat();
-  return useSyncExternalStore(
-    (cb) => runtime.subscribe(cb),
-    () => runtime.threadList().activeId,
-  );
-}
-
 /** The active (main) thread's backend id, reactively — "" for a fresh/unsent
  *  thread. WIP rows compare against it to mark the one you're in. Alias of the
  *  shared binding in thread-seal-hooks.ts (one subscription shape, so the seal
@@ -861,252 +120,6 @@ function useIsNarrow(): boolean {
   );
 }
 
-function ChatThread({ onToggleSidebar, docked = false }: { onToggleSidebar: () => void; docked?: boolean }) {
-  const checkExternal = useInteractionSync();
-  const convoInert = useConvoInert(docked);
-  const runtime = useConsoleChat();
-  const guardedSwitch = useGuardedSwitch();
-  const viewportRef = useRef<HTMLDivElement>(null);
-  // Reset key for the transcript boundary below: a thread change remounts it
-  // clean, so a render race during the switch never persists past it.
-  const threadId = useActiveThreadId();
-  // A navigation has committed but the runtime still shows the thread it left:
-  // hide that transcript at once rather than let it linger (thread-leave.ts).
-  const leaving = useThreadLeaving(threadId);
-  // The active thread's backend id + wrapped-up state: a sealed thread swaps the
-  // composer for the celebration end-state (read-only), and a just-published
-  // thread shows the cancelable wrap-up offer in the same slot.
-  const remoteId = useThreadRemoteId();
-  const sealed = useThreadSealed(remoteId);
-  // An archived thread is read-only history (studio-navigation.md §4): opened to
-  // read, never re-entered as live. Like a lock it swaps the composer for a
-  // read-only pane — the way to continue is a fresh thread on the same resource.
-  const archived = useSyncExternalStore(
-    (cb) => runtime.subscribe(cb),
-    () => runtime.activeThread().status === "archived",
-  );
-  // Already on a fresh (unsent) thread: the runtime's new-thread is a singleton,
-  // so "New chat" would dry-fire (switchToThread(sameId) early-returns). Law 12 —
-  // no silent controls: dim the "+" and teach the fresh-context idea on hover.
-  const fresh = useSyncExternalStore(
-    (cb) => runtime.subscribe(cb),
-    () => runtime.activeThread().status === "new",
-  );
-  // The open page's editor lock, read from the machine's lock region (reflected
-  // from page-lock by console-nav). `elsewhere`/`lost` both mean the pen isn't
-  // ours — freeze the composer so a turn can't produce edits that would fail the
-  // fence and be lost on take-over. subscribeLock drives the reflection (a module-
-  // load subscriber that runs before this one), so the region is current here.
-  const lockRegion = useSyncExternalStore(subscribeLock, () => consoleNav.lockRegion());
-  const pendingWrapup = useSyncExternalStore(subscribeWrapup, getPendingWrapup);
-  const pendingHere = pendingWrapup && pendingWrapup.threadId === remoteId ? pendingWrapup : null;
-  const published = threadPublished(remoteId);
-  // No agent in this studio's catalog (an editor-only studio, or its workflow is
-  // missing) — the transcript stays readable but nothing can take a turn. NOT a
-  // capability state: a room is never dropped for what it cannot do.
-  const activeStudio = useActiveStudio();
-  const noAgent = agentsForStudio(activeStudio).length === 0;
-  // The composer mode is a pure projection of thread status + the lock region
-  // (INV‑4): sealed → archived → pendingWrapup → noAgent → lockElsewhere → live.
-  const mode = composerMode({ sealed, archived, pendingWrapup: !!pendingHere, noAgent }, lockRegion);
-  // Hoisted so they narrow to a concrete string for the optional `href`
-  // (exactOptionalPropertyTypes rejects string | undefined there).
-  const sealedViewUrl = published?.url;
-  const pendingViewUrl = pendingHere?.published.url;
-  // Commit the offered wrap-up (D8): seal the backend (which auto-archives the
-  // thread out of the room in the same save) + flip locally so the row drops at
-  // once, then SEAL the machine — it opens a fresh thread in this same room.
-  const commitWrapup = useCallback(() => {
-    if (!pendingHere) return;
-    const tid = pendingHere.threadId;
-    void sealThread(tid, true, pendingHere.published);
-    rememberThreadSeal(tid, true, pendingHere.published);
-    requestWrapup(null);
-    consoleNav.seal();
-  }, [pendingHere]);
-  // The conversation's own head: the burger summons the thread list, the title
-  // names the open chat, New starts a fresh one — the chat-specific controls
-  // that used to live in the global top bar now sit on the panel they act on.
-  const chatTitle = useActiveThreadTitle();
-  // The fresh-thread welcome follows the flow: a pinned thread's workflow if
-  // known, else the next-new-conversation pick. An empty welcome/description
-  // falls back to the console defaults; the CHIPS never fall back — they come
-  // only from the flow's configured `sample_asks` (see starterAsks), so a room
-  // with none configured shows none rather than another room's.
-  const pinned = useActiveThreadWorkflow();
-  const selected = useSelectedWorkflow();
-  const flow = pinned ?? selected;
-  const heading = flow?.welcomeText || "What would you like to create?";
-  const body = flow?.description || "Pages, posts, whole sites — just say the word.";
-  const asks = starterAsks(flow);
-  return (
-    <ThreadPrimitive.Root className="ain-thread" data-leaving={leaving || undefined}>
-      <PanelBar
-        className="ain-panelbar--chat"
-        lead={
-          <IconButton onClick={onToggleSidebar} label="Conversations">
-            <MenuIcon />
-          </IconButton>
-        }
-        title={chatTitle || "New chat"}
-        titleClassName="ain-panelbar__title--convo"
-        actions={
-          <>
-            {/* Which agent a new conversation in this room runs — only offered
-                where the room has a real choice (see RoomAgentPicker). */}
-            <RoomAgentPicker />
-            {/* Not ThreadListPrimitive.New: the primitive switches on click, which
-                would drop an unsaved page draft. Route through the dirty-guard. */}
-            <IconButton
-              label={fresh ? "You're already in a fresh chat — it starts with a clean slate" : "New chat — starts fresh, with a clean context"}
-              disabled={fresh}
-              onClick={() =>
-                guardedSwitch(() => {
-                  const current = runtime.activeThread();
-                  if (switchMoves(current, null)) markThreadLeaving(current.id);
-                  runtime.switchToNewThread();
-                })
-              }
-            >
-              <PlusIcon />
-            </IconButton>
-          </>
-        }
-      />
-      <ThreadPrimitive.Viewport className="ain-viewport" ref={viewportRef} inert={convoInert}>
-        <LoadEarlier viewportRef={viewportRef} />
-        <ThreadPrimitive.Empty>
-          <div className="ain-welcome">
-            <AtelierMark className="ain-logo" />
-            <h1>{heading}</h1>
-            {body ? <p>{body}</p> : null}
-            {asks.length ? (
-              <div className="ain-suggestions">
-                {asks.map((s) => (
-                  <ThreadPrimitive.Suggestion key={s} className="ain-suggestion" prompt={s} method="replace" autoSend>
-                    {s}
-                  </ThreadPrimitive.Suggestion>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        </ThreadPrimitive.Empty>
-
-        {/* The transcript is the console's crash-prone region: switching studio
-            or thread can re-render a message-bound tool widget against a thread
-            whose store just emptied, and assistant-ui's part lookup throws
-            mid-render. This boundary keeps that contained to the message list —
-            the shell (top bar, sidebar, composer, studio) stays alive — and
-            recovers it: auto-reset rides out the one-frame race, and the
-            thread-id reset key remounts clean on a real navigation. Only a
-            persistent failure surfaces the "Try again" fallback. */}
-        <ErrorBoundary
-          label="transcript"
-          autoReset
-          resetKeys={[threadId]}
-          fallback={(retry) => (
-            <div className="ain-transcript-error" role="alert">
-              <p>This conversation couldn’t be displayed.</p>
-              <Button onClick={retry}>Try again</Button>
-            </div>
-          )}
-        >
-          <ThreadPrimitive.Messages components={{ UserMessage, AssistantMessage }} />
-        </ErrorBoundary>
-        <div className="ain-viewport-spacer" />
-
-        <ThreadPrimitive.ScrollToBottom className="ain-btn ain-scrollbtn" aria-label="Scroll to bottom" onClick={checkExternal}><ArrowDownIcon /></ThreadPrimitive.ScrollToBottom>
-      </ThreadPrimitive.Viewport>
-
-      <div className="ain-composer-dock">
-        <SessionUsageChip />
-        {/* Renders only in the one moment it's earned — after the studio's first
-            live build, and only if the owner has no name yet. See name-invite.ts. */}
-        <NameInvite />
-        {/* Hands the user back the sentence that sent them here (never sends it).
-            Outside the branches below on purpose — see ComposerPrefill. */}
-        <ComposerPrefill />
-        {mode === "sealed" ? (
-          // Wrapped up (read-only) — history stays readable above; the composer
-          // is gone so the finished conversation can't keep running.
-          <ThreadEndState
-            variant="published"
-            className="ain-endstate--composer"
-            actions={[
-              ...(sealedViewUrl
-                ? [{ label: "View page", href: sealedViewUrl, onClick: () => {} }]
-                : []),
-              {
-                label: "Start a new thread",
-                primary: true,
-                onClick: () => consoleNav.newThread(),
-              },
-            ]}
-          />
-        ) : mode === "archived" ? (
-          // Archived (read-only history) — the transcript stays readable above;
-          // to continue this line of work, start fresh (the resource has moved on).
-          <div className="ain-composer-locked" role="status">
-            This conversation is archived (read-only).{" "}
-            <button
-              type="button"
-              className="ain-btn ain-linkbtn"
-              onClick={() => consoleNav.newThread()}
-            >
-              Start a new thread
-            </button>{" "}
-            to keep working.
-          </div>
-        ) : mode === "pendingWrapup" ? (
-          // First publish just happened — offer to wrap up, cancelably.
-          <ThreadEndState
-            variant="published"
-            className="ain-endstate--composer"
-            actions={[
-              ...(pendingViewUrl
-                ? [{ label: "View page", href: pendingViewUrl, onClick: () => {} }]
-                : []),
-              { label: "Start a new thread", primary: true, onClick: commitWrapup },
-              { label: "Keep editing", onClick: () => requestWrapup(null) },
-            ]}
-          />
-        ) : mode === "noAgent" ? (
-          // The studio's assistant is gone from the catalog (its provider came
-          // unbound) — history stays readable above; the composer can't run a
-          // turn, so it says why instead of silently failing.
-          <div className="ain-composer-locked" role="status">
-            This room’s assistant isn’t connected right now, so the conversation is
-            read-only. Connect a provider to pick it back up.
-          </div>
-        ) : mode === "lockElsewhere" ? (
-          // The open page's pen is held by another session — freeze chat so a
-          // turn can't produce edits that would fail the fence and be lost. The
-          // "Take over" affordance is in the studio banner alongside this.
-          <div className="ain-composer-locked" role="status">
-            This page is being edited in another session. Take over in the room to make changes.
-          </div>
-        ) : (
-          <>
-            {/* What this room can DO — present in every room, always, so the row
-                is familiar from a healthy install and a dimmed chip later reads
-                as information rather than alarm. Scoped twice: the STUDIO decides
-                which verbs the room raises at all (General never mentions
-                pictures), the room's own AGENT decides which of those are live.
-                Display only: it gates nothing, and each tool still reports its
-                own failure. */}
-            <CapabilityChips
-              studioVerbs={studioVerbs(studioOfAgent(flow?.id) ?? activeStudio)}
-              agentVerbs={flow?.verbs}
-            />
-            <Composer />
-            <p className="ain-disclaimer">Atelier can make mistakes. Review important changes.</p>
-          </>
-        )}
-      </div>
-    </ThreadPrimitive.Root>
-  );
-}
-
 /* ------------------------------------------------------------------- sidebar */
 /**
  * Per-thread "⋯" dropdown: the row stays all title; Finish, Archive and
@@ -1116,6 +129,23 @@ function ChatThread({ onToggleSidebar, docked = false }: { onToggleSidebar: () =
 function ThreadItemMenu({ remoteId }: { remoteId: string }) {
   const runtime = useConsoleChat();
   const item = useThreadListEntryHandle();
+  const guardedSwitch = useGuardedSwitch();
+  const guardedNewChat = useGuardedNewChat();
+
+  // The open conversation goes: ask when that loses unsaved work, and move on
+  // to a fresh one first, so an unsaved page does not end up in it.
+  const leaveThen = (guard: typeof guardedSwitch, go: () => void, move: () => void) => {
+    if (runtime.activeThread().remoteId !== remoteId) return go();
+    guard(() => {
+      move();
+      go();
+    });
+  };
+
+  // What is still waiting to be sent would never be: that is asked about first.
+  const [asking, setAsking] = useState<{ verb: string; go: () => void } | null>(null);
+  const waiting = countIn(remoteId);
+  const orAsk = (verb: string, go: () => void) => () => (countIn(remoteId) > 0 ? setAsking({ verb, go }) : go());
 
   // Finish wraps the thread up read-only (the manual parallel of publish's offer);
   // the seal auto-archives it out of the room in the same save (D8) — the local
@@ -1124,23 +154,52 @@ function ThreadItemMenu({ remoteId }: { remoteId: string }) {
   // start fresh.
   const finish = () => {
     if (!remoteId) return;
-    void sealThread(remoteId, true);
-    rememberThreadSeal(remoteId, true);
-    if (runtime.activeThread().remoteId === remoteId) consoleNav.seal();
+    // Finishing reads a saved page again, so its edits go too.
+    leaveThen(
+      guardedSwitch,
+      () => {
+        wrapUp(remoteId);
+      },
+      () => consoleNav.seal(),
+    );
   };
 
   return (
-    <Menu
-      trigger={
-        <IconButton className="ain-tli__more" label="Thread options">
-          <MoreHorizontalIcon />
-        </IconButton>
-      }
-    >
-      <MenuItem icon={<SparkleIcon />} onSelect={finish}>Finish &amp; wrap up</MenuItem>
-      <MenuItem icon={<ArchiveIcon />} onSelect={() => item.archive()}>Archive</MenuItem>
-      <MenuItem danger icon={<TrashIcon />} onSelect={() => item.delete()}>Delete</MenuItem>
-    </Menu>
+    <>
+      <Menu
+        trigger={
+          <IconButton className="ain-tli__more" label="Thread options">
+            <MoreHorizontalIcon />
+          </IconButton>
+        }
+      >
+        <MenuItem icon={<SparkleIcon />} onSelect={orAsk("Finish", finish)}>Finish &amp; wrap up</MenuItem>
+        <MenuItem icon={<ArchiveIcon />} onSelect={orAsk("Archive", () => leaveThen(guardedNewChat, () => item.archive(), () => consoleNav.newThread()))}>Archive</MenuItem>
+        <MenuItem danger icon={<TrashIcon />} onSelect={orAsk("Delete", () => leaveThen(guardedNewChat, () => item.delete(), () => consoleNav.newThread()))}>Delete</MenuItem>
+      </Menu>
+      <Dialog
+        open={asking !== null}
+        onOpenChange={(open) => !open && setAsking(null)}
+        title={waiting === 1 ? "A message was not sent yet" : "Some messages were not sent yet"}
+        description={`${waiting === 1 ? "It is" : "They are"} removed when you ${asking?.verb.toLowerCase()} this conversation.${asking?.verb === "Delete" ? " Undo does not bring them back." : ""}`}
+        actions={
+          <>
+            <DialogClose><Button>Cancel</Button></DialogClose>
+            <Button
+              variant="danger"
+              onClick={() => {
+                const go = asking?.go;
+                setAsking(null);
+                removeQueue(remoteId);
+                go?.();
+              }}
+            >
+              {asking?.verb}
+            </Button>
+          </>
+        }
+      />
+    </>
   );
 }
 
@@ -1153,23 +212,6 @@ function relTime(epochSec: number | undefined): string {
   if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
   if (diff < 7 * 86400) return `${Math.floor(diff / 86400)}d`;
   return new Date(epochSec * 1000).toLocaleDateString([], { month: "short", day: "numeric" });
-}
-
-/**
- * Re-render whenever anything that changes a thread's room membership or the
- * active room moves: flow pins, homing, seals, the open page, the audited node.
- * The room tree derives its whole shape from these, so every room-aware view
- * subscribes to the same tick.
- */
-function useRoomTick(): void {
-  // The console statechart's room is the source of truth (activeRoom() reads it);
-  // subscribe first so a room transition re-renders every room-aware view.
-  useSyncExternalStore(subscribeRoom, roomVersion);
-  useSyncExternalStore(subscribeFlows, flowVersion);
-  useSyncExternalStore(subscribeWorkingNodes, workingNodeVersion);
-  useSyncExternalStore(subscribeSeals, sealVersion);
-  useSyncExternalStore(subscribePageNode, getPageNode);
-  useSyncExternalStore(subscribeAuditNode, getAuditNode);
 }
 
 /**
@@ -1379,6 +421,7 @@ function Sidebar({
   // feed onEnterRoom's landing-thread pick AND the section's empty check.
   const rows = useThreadRows();
   const isLoading = useThreadListState((s) => s.isLoading);
+  const missing = useThreadsMissing();
   const current = activeRoom();
   const section = roomStudio(current);
   const isContent = section === COLLECTION_STUDIO;
@@ -1481,6 +524,7 @@ function Sidebar({
             {/* Every regular thread renders a WipRow, which self-filters to the
                 current section + drops sealed/archived history (D8). */}
             <ThreadListPrimitive.Items components={{ ThreadListItem: WipRow }} />
+            {missing && <FailedState {...missing}>Your conversations could not be loaded.</FailedState>}
             {empty && (
               <p className="ain-threadlist__empty">
                 {isContent
@@ -1628,170 +672,6 @@ function SectionMenu({
         </Fragment>
       ))}
     </nav>
-  );
-}
-
-/* -------------------------------------------------------------- breadcrumb */
-
-type CrumbIcon = ComponentType<SVGProps<SVGSVGElement>>;
-type CrumbOption = { key: string; label: string; Icon?: CrumbIcon; selected?: boolean };
-
-/**
- * A crumb that picks one of several places (a section, a group's studios, the
- * agent): a crumb-styled trigger over the kit Menu, the current one checked.
- */
-function CrumbMenu({
-  ariaLabel,
-  className,
-  trigger,
-  options,
-  onChoose,
-}: {
-  ariaLabel: string;
-  className?: string;
-  trigger: React.ReactNode;
-  options: CrumbOption[];
-  onChoose: (key: string) => void;
-}) {
-  const selected = options.find((o) => o.selected)?.key ?? "";
-  return (
-    <div className={`ain-crumb${className ? ` ${className}` : ""}`}>
-      <Menu
-        label={ariaLabel}
-        align="start"
-        sideOffset={6}
-        className="ain-crumb__menu"
-        trigger={
-          <button className="ain-crumb__trigger" aria-label={ariaLabel}>
-            {trigger}
-            <ChevronDownIcon className="ain-crumb__caret" aria-hidden />
-          </button>
-        }
-      >
-        <MenuRadioGroup value={selected} onValueChange={onChoose}>
-          {options.map((o) => (
-            <MenuRadioItem key={o.key} value={o.key} icon={o.Icon && <o.Icon className="ain-crumb__icon" aria-hidden />}>
-              {o.label}
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
-      </Menu>
-    </div>
-  );
-}
-
-/**
- * Run a flow-store emit (studio / agent change) on the NEXT tick, after the
- * current click's thread switch has committed.
- *
- * Leaving or switching a studio fires a thread switch AND a studio/agent store
- * emit from the same click. The thread switch must run the way the "New" button
- * (ThreadListPrimitive.New) does — synchronously inside the click handler — so
- * React batches it and unmounts the old thread's message-bound tool widgets
- * (the weather card, the brand/page preview appliers) cleanly as the thread
- * empties. If the studio/agent emit lands in that SAME batch, assistant-ui
- * re-renders one of those widgets against the not-yet-populated new thread
- * before it unmounts — it reads a message index that no longer exists and
- * throws during render ("tapClientLookup: Index N out of bounds (length: 0)"),
- * white-screening the whole console (the "crash switching to the brand studio").
- * Deferring the EMIT keeps the switch in the safe batched path and runs the
- * emit in isolation a tick later.
- *
- * (An earlier version deferred the SWITCH instead. But a setTimeout'd switch
- * runs OUTSIDE React's batching, so the store notify hit the still-mounted tool
- * widget synchronously and crashed for any thread carrying one — a plain-text
- * thread has nothing at the stale index, which is why that looked safe.)
- */
-function emitNextTick(emit: () => void): void {
-  setTimeout(emit, 0);
-}
-
-/**
- * The chat-head AGENT picker (the studio switcher retired with the breadcrumb —
- * navigation is the resource tree now). A room's studio may offer more than one
- * agent (Content: page agent + operator); this lets you pick which one a NEW
- * conversation runs. It only renders when the active room has a real CHOICE (>1
- * agent) — a single-agent room shows a static label, and an agentless room
- * (Settings, editor-only) shows nothing.
- *
- * A conversation pins its agent at start and can't switch midway, so choosing a
- * different agent on a pinned thread confirms, then starts a fresh conversation
- * (the current one stays in the sidebar). The switch follows the same safe
- * batched path as everywhere else — thread switch synchronous, selectAgent emit
- * deferred a tick (see {@link emitNextTick}).
- */
-function RoomAgentPicker() {
-  const guardedSwitch = useGuardedSwitch();
-  useRoomTick();
-  const pinned = useActiveThreadWorkflow();
-  const selectedId = useSelectedWorkflowId();
-  const [confirming, setConfirming] = useState<WorkflowRef | null>(null);
-
-  const room = activeRoom();
-  const studio = roomStudio(room);
-  const agents = roomAgents(room);
-  const agentValue = pinned?.id ?? selectedId ?? "";
-  const currentAgent = agents.find((a) => a.id === agentValue) ?? agents[0];
-
-  const pickAgent = (id: string) => {
-    if (pinned) {
-      // An active thread can't switch agents midway — confirm a new chat.
-      if (id !== pinned.id) setConfirming(agents.find((a) => a.id === id) ?? null);
-      return;
-    }
-    selectAgent(studio, id);
-  };
-
-  const startNewChat = () => {
-    if (!confirming) return;
-    const agentId = confirming.id;
-    setConfirming(null);
-    // Fresh thread in the SAME room via the statechart (a same-room switch — no
-    // studio/doc re-derive), then record the new chat's agent a tick later: the
-    // selectAgent emit + the thread switch must not land in one batch (see
-    // emitNextTick). The empty new thread isn't sent until the pick has settled,
-    // so the deferred selectAgent still pins the right agent. Guarded so a
-    // pending unsaved page draft isn't dropped without a confirm.
-    guardedSwitch(() => {
-      consoleNav.newThread();
-      emitNextTick(() => selectAgent(studio, agentId));
-    });
-  };
-
-  if (agents.length === 0) return null;
-  return (
-    <>
-      {agents.length > 1 ? (
-        <CrumbMenu
-          ariaLabel="Agent"
-          className="ain-crumb--agent"
-          trigger={<span className="ain-crumb__value">{currentAgent?.label ?? "Select assistant"}</span>}
-          options={agents.map((a) => ({ key: a.id, label: a.label, selected: a.id === agentValue }))}
-          onChoose={(id) => pickAgent(id)}
-        />
-      ) : (
-        <span className="ain-crumb ain-crumb--agent ain-crumb--static">
-          <span className="ain-crumb__value">{currentAgent?.label}</span>
-        </span>
-      )}
-      <Dialog
-        open={confirming != null}
-        onOpenChange={(open) => !open && setConfirming(null)}
-        title="Switch assistant?"
-        description={
-          <>
-            This conversation runs on <strong>{pinned?.label}</strong> and can&apos;t switch agents midway.
-            Start a <strong>new conversation</strong> on <strong>{confirming?.label}</strong>? The current one stays in the sidebar.
-          </>
-        }
-        actions={
-          <>
-            <DialogClose><Button>Cancel</Button></DialogClose>
-            <Button variant="primary" onClick={startNewChat}>Start new chat</Button>
-          </>
-        }
-      />
-    </>
   );
 }
 
@@ -2120,15 +1000,17 @@ function TopBar({
  * They now take {@link ConsoleChat} — our handle, read from the client in context
  * — and App's own body sits OUTSIDE the provider, so the work moved to a child.
  */
-function RuntimeBindings() {
+function RuntimeBindings({ guard }: { guard: (leave: () => void) => void }) {
   const chat = useConsoleChat();
   // (console-nav.ts) Runs before any user-driven ENTER_ROOM / SWITCH_THREAD.
   useEffect(() => bindRuntime(chat), [chat]);
+  const thread = useConsoleThread();
+  useEffect(() => bindQueue({ chat, thread }), [chat, thread]);
   // URL ⇄ console machine (Phase 2, D3): the room owns the path
   // (/atelier/<studio>[/…/<nid>]) and the active thread rides as ?thr=. This one
   // hook projects the machine's room/thread into the address bar and resolves
   // deep links / back-forward back into the machine (console-url is the codec).
-  useConsoleUrl(chat);
+  useConsoleUrl(chat, guard);
   return null;
 }
 
@@ -2170,6 +1052,7 @@ export function App() {
     if (isPageDirty()) setPendingSwitch(() => doSwitch);
     else doSwitch();
   }, []);
+  useEffect(() => setLeaveGuard(guardedSwitch), [guardedSwitch]);
   const confirmSwitch = () => {
     const doSwitch = pendingSwitch;
     setPendingSwitch(null);
@@ -2211,6 +1094,8 @@ export function App() {
   // room changes WITHIN a studio (content list → node → draft), not just studio
   // switches — `useActiveStudio` alone would leave it stale.
   useRoomTick();
+  const phase = useStudioPhase();
+  const goingTo = useNextStudio();
   const activeStudio = useActiveStudio();
   const paneStudio = studioHasEditor(activeStudio) ? activeStudio : null;
   const hasAgents = agentsForStudio(activeStudio).length > 0;
@@ -2285,7 +1170,7 @@ export function App() {
           First child on purpose: React runs a child's effects before its
           siblings' below it, so console-nav holds the chat handle before any
           room can be entered. */}
-      <RuntimeBindings />
+      <RuntimeBindings guard={guardedSwitch} />
       {/* Registers the human-in-the-loop choice widget (FlowDrop ChoiceNode). */}
       <FlowDropChoiceToolUI />
       {/* Registers the live node-execution trail (the `aincient_progress` part). */}
@@ -2319,6 +1204,10 @@ export function App() {
         data-testid="console-shell"
         data-studio={activeStudio}
         data-room={activeRoom().kind}
+        // Where the console is on its way (console-phase.ts, 0647): CSS hides
+        // and fades by these two; no navigation ever waits for them.
+        data-phase={phase}
+        data-next-studio={goingTo}
       >
         {/* Remount the sidebar when the layout MODE flips (chat-only ⇄ editor
             studio) so it reappears in its new closed representation WITHOUT a CSS
@@ -2344,6 +1233,8 @@ export function App() {
             studioActive={!!paneStudio}
             onEnterRoom={navigateToRoom}
           />
+          {/* What the studio says while its rail is a closed sheet (StudioMessages). */}
+          <div id="ain-studio-messages" className="ain-studio-messages" />
           {/* Workspace order is chat · preview · edit: the preview is the centre
               canvas, flanked by the two ways to drive it. StudioPane renders the
               preview then the editor rail as flat siblings of the chat so the
@@ -2378,12 +1269,14 @@ export function App() {
           {docEnd && (
             <ThreadEndState
               variant={docEnd.kind}
+              reason={docEnd.reason}
               className="ain-endstate--overlay"
               TitleAs={DialogTitle}
               actions={[
+                ...(docEnd.kind === "failed" ? [{ label: "Try again", primary: true, onClick: () => consoleNav.loadAgain() }] : []),
                 {
                   label: "Start a new thread",
-                  primary: true,
+                  primary: docEnd.kind !== "failed",
                   // Enter the default section's canonical room (sectionRoom, so a
                   // collection default lands on its browse room, never a ghost
                   // studio room) — the machine switches to a fresh thread and
@@ -2406,12 +1299,12 @@ export function App() {
           open={pendingSwitch != null}
           onOpenChange={(open) => !open && setPendingSwitch(null)}
           title="Unsaved changes"
-          description="This page has unsaved changes. Switching conversations will discard them — save or publish first to keep them."
+          description={dirtyWords()}
           actions={
             <>
               <DialogClose><Button>Cancel</Button></DialogClose>
               <Button variant="primary" onClick={confirmSwitch}>
-                Discard &amp; switch
+                Discard &amp; leave
               </Button>
             </>
           }

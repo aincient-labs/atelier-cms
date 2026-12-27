@@ -152,12 +152,18 @@ final class FindReference extends CapabilityBase implements ExecutableCapability
    * {@inheritdoc}
    */
   public function execute(): void {
-    // The Redirects room finds its target pages here too (it replaced
-    // find_pages): that permission sees pages only, never images or blocks.
-    $pagesOnly = !$this->currentUser->hasPermission('administer aincient pages');
-    if ($pagesOnly && !$this->currentUser->hasPermission('use aincient studio redirects')) {
-      $this->result = 'Error: you do not have permission to browse content.';
-      return;
+    // The Media studio picks images, and the Redirects room its target pages:
+    // whoever has only those finds only that.
+    $only = NULL;
+    if (!self::mayUseStudio($this->currentUser, 'content')) {
+      $only = array_keys(array_filter([
+        'media' => $this->currentUser->hasPermission('use aincient studio media'),
+        'node' => $this->currentUser->hasPermission('use aincient studio redirects'),
+      ]));
+      if ($only === []) {
+        $this->result = 'Error: you do not have permission to browse content.';
+        return;
+      }
     }
 
     $query = trim((string) ($this->getContextValue('query') ?? ''));
@@ -168,9 +174,9 @@ final class FindReference extends CapabilityBase implements ExecutableCapability
         $this->catalog->types(),
       ))
       : self::DEFAULT_TYPES;
-    if ($pagesOnly) {
-      $types = ['node'];
-      $typesRaw = 'page';
+    if ($only !== NULL) {
+      $types = array_values(array_intersect($types, $only)) ?: $only;
+      $typesRaw = implode(', ', array_map(static fn(string $type): string => $type === 'node' ? 'page' : 'image', $types));
     }
     if ($types === []) {
       $this->result = sprintf('Unknown types "%s". Use any of: %s.', $typesRaw, implode(', ', $this->catalog->types()));

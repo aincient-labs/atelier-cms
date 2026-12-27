@@ -35,8 +35,8 @@ final class ChatEvent {
     return new self(ChatEventType::TOKEN, ['text' => $text]);
   }
 
-  public static function toolCall(string $name, array $arguments = []): self {
-    return new self(ChatEventType::TOOL_CALL, ['name' => $name, 'arguments' => $arguments]);
+  public static function toolCall(string $name, array $arguments = [], string $id = ''): self {
+    return new self(ChatEventType::TOOL_CALL, ['name' => $name, 'arguments' => $arguments] + ($id === '' ? [] : ['id' => $id]));
   }
 
   /**
@@ -137,6 +137,13 @@ final class ChatEvent {
    */
   public static function threadTitle(string $threadId, string $title): self {
     return new self(ChatEventType::THREAD_TITLE, ['thread_id' => $threadId, 'title' => $title]);
+  }
+
+  /**
+   * @param array{state: string, number: string, reason?: string, changed?: bool, card?: array} $turn
+   */
+  public static function turn(array $turn): self {
+    return new self(ChatEventType::TURN, $turn);
   }
 
   public static function error(string $message): self {

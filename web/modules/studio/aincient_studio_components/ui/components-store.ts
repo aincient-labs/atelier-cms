@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { apiUrl } from "@console/sdk";
+import { missingFor, type Missing } from "@console/kit";
+import { ask, apiUrl } from "@console/sdk";
 import {
   cloneConstraintDraft,
   cloneKindDraft,
@@ -50,7 +51,7 @@ export type ComponentsState = {
   baseline: ConstraintDraft | null;
   draft: ConstraintDraft | null;
   /** The manifest load failed (the rail shows it). */
-  loadError: string | null;
+  loadError: Missing | null;
   selected: string | null;
   view: PreviewView;
   /** The scope the rail edits: SITE_SCOPE or a kind id. */
@@ -60,7 +61,7 @@ export type ComponentsState = {
   /** Loaded kind scopes, by kind id. */
   kinds: Record<string, KindScope>;
   /** A kind load failed (the rail shows it), by kind id. */
-  kindErrors: Record<string, string>;
+  kindErrors: Record<string, Missing>;
 };
 
 let state: ComponentsState = {
@@ -170,10 +171,9 @@ const kindInflight = new Map<string, Promise<void>>();
 export function loadKind(id: string): Promise<void> {
   const running = kindInflight.get(id);
   if (running) return running;
-  const p = fetch(apiUrl(`/constraint/kind/${encodeURIComponent(id)}`), { credentials: "same-origin" })
-    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-    .then((data: KindState) => setKindState(data, true))
-    .catch((e) => set({ kindErrors: { ...state.kindErrors, [id]: String(e instanceof Error ? e.message : e) } }))
+  const p = ask<KindState>(apiUrl(`/constraint/kind/${encodeURIComponent(id)}`))
+    .then((data) => setKindState(data, true))
+    .catch((e) => set({ kindErrors: { ...state.kindErrors, [id]: missingFor(e, () => void loadKind(id)) } }))
     .finally(() => {
       kindInflight.delete(id);
     });
@@ -208,10 +208,9 @@ let inflight: Promise<void> | null = null;
  */
 export function loadManifest(): Promise<void> {
   if (inflight) return inflight;
-  inflight = fetch(apiUrl("/constraint/manifest"), { credentials: "same-origin" })
-    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-    .then((data: ConstraintManifest) => setManifest(data, true))
-    .catch((e) => set({ loadError: String(e instanceof Error ? e.message : e) }))
+  inflight = ask<ConstraintManifest>(apiUrl("/constraint/manifest"))
+    .then((data) => setManifest(data, true))
+    .catch((e) => set({ loadError: missingFor(e, () => void loadManifest()) }))
     .finally(() => {
       inflight = null;
     });
@@ -223,11 +222,3 @@ export function useComponentsState(): ComponentsState {
   return useSyncExternalStore(subscribeComponents, getComponentsState, getComponentsState);
 }
 
-/** One slice — re-renders only when that slice's identity changes. */
-export function useComponents<T>(pick: (s: ComponentsState) => T): T {
-  return useSyncExternalStore(
-    subscribeComponents,
-    () => pick(state),
-    () => pick(state),
-  );
-}

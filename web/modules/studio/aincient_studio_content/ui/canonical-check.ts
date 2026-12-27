@@ -1,3 +1,5 @@
+import { request } from "@console/sdk";
+
 /**
  * What the Canonical URL field should warn about (atelier-cms #41).
  *
@@ -49,13 +51,7 @@ export type CanonicalStatus = "missing" | "elsewhere";
 export async function checkCanonicalTarget(
   path: string,
   signal?: AbortSignal,
-  fetcher: typeof fetch = fetch,
 ): Promise<CanonicalStatus> {
-  try {
-    const res = await fetcher(path, { method: "HEAD", credentials: "same-origin", redirect: "follow", signal });
-    return res.status === 404 ? "missing" : "elsewhere";
-  } catch (e) {
-    if ((e as { name?: string })?.name === "AbortError") throw e;
-    return "elsewhere";
-  }
+  const said = await request(path, { method: "HEAD", signal });
+  return said.kind === "refused" && said.status === 404 ? "missing" : "elsewhere";
 }

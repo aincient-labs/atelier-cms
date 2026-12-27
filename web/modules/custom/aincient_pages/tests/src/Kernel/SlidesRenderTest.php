@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\aincient_pages\Kernel;
 
 use Drupal\aincient_pages\Controller\PageSpikeController;
-use Drupal\aincient_pages\PageStore;
+use Drupal\aincient_pages\PageContent;
 use Drupal\Component\Serialization\Yaml;
 use Drupal\field\Entity\FieldConfig;
 use Drupal\field\Entity\FieldStorageConfig;
@@ -224,7 +224,7 @@ final class SlidesRenderTest extends KernelTestBase {
     $this->assertArrayNotHasKey('fit', $out['slides'][1], 'An unknown fit is dropped.');
     $this->assertArrayNotHasKey('fit', $out['slides'][2], 'An empty fit means "work it out".');
     $this->assertFalse($out['slides'][2]['overlay']);
-    $this->assertSame(PageStore::HEIGHTS, ['medium', 'tall', 'full']);
+    $this->assertSame(PageContent::HEIGHTS, ['medium', 'tall', 'full']);
   }
 
   /**

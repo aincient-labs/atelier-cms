@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\aincient_core\Unit;
 
+use Drupal\aincient_core\Docs\DocsCorpus;
 use Drupal\aincient_core\Docs\GlossaryPage;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -74,8 +75,7 @@ final class GlossaryTest extends TestCase {
         $this->assertContains($context, self::CONTEXTS, "$id: context $context");
       }
       if (isset($term['docs'])) {
-        $slug = substr((string) $term['docs'], strlen('/docs/'));
-        $this->assertFileExists(self::modules() . "/custom/aincient_core/docs/$slug.mdx", "$id: docs page {$term['docs']} is not in the bundle");
+        $this->assertNotNull((new DocsCorpus())->page((string) $term['docs']), "$id: docs page {$term['docs']} is not in the bundle");
       }
     }
   }
@@ -169,8 +169,8 @@ final class GlossaryTest extends TestCase {
       }
     }
     $hits = [];
-    foreach (glob("$docs/*.mdx") ?: [] as $file) {
-      $page = basename($file, '.mdx');
+    foreach ([...glob("$docs/*.mdx") ?: [], ...glob("$docs/*/*.mdx") ?: []] as $file) {
+      $page = substr($file, strlen($docs) + 1, -strlen('.mdx'));
       if ($page . '.mdx' === GlossaryPage::FILE) {
         continue;
       }

@@ -20,11 +20,15 @@
  * "send a turn" path is discoverable from the sdk.
  */
 
-export { useStudioUI, useWideLayout, StudioActionsPortal } from "../kit/studio-ui";
+export { useStudioUI, useWideLayout, StudioActionsPortal, StudioMessages } from "../kit/studio-ui";
 export type { StudioUiModule, StudioDef, IconType } from "../studio-module";
 
 // Chat: read the open thread / send a turn.
-export { useConsoleChat, useConsoleThread, sendTurn } from "../aui";
+export { useConsoleChat, useConsoleThread } from "../aui";
+// The one door for words into the open conversation: it goes out when it may.
+export { sendTurn, whereIs, numberNow, useQueue } from "../turn-queue";
+export { editsLanded, editsPending, expectEdits } from "../pending-edits";
+export { rememberThreadWorkingNode, threadWorkingNode } from "../thread-working-node";
 
 // After a publish: offer to wrap the thread up (the seal pane). Added by the
 // Components studio (Phase B) — the first studio that publishes.
@@ -32,7 +36,15 @@ export { offerWrapup } from "../thread-seal";
 
 // The injected API base: a studio's own JSON routes live under it. Also added
 // by the Components studio; a studio never hardcodes `/atelier`.
-export { apiUrl, apiBase, consoleBase, csrfTokenUrl } from "../console-config";
+export { apiUrl, apiBase, consoleBase } from "../console-config";
+
+// Every request to the server (docs/requests.md): never `fetch` in a studio.
+export { ask, NotDone } from "../ask";
+export { tell, tellFailed } from "../console-notice";
+export { request } from "../request";
+export { forgetOnce, requestOnce, safeAgain } from "../once";
+export { acceptOf, uploadPicture } from "../uploads";
+export type { Reply, NotOk, Limit, RequestOptions } from "../request";
 
 // Deep-link `?field=…`: anchor ids, the requested field, and landing on it.
 // Also Components (Phase B); every rail with addressable fields wants these.
@@ -52,11 +64,6 @@ export { revealMessage } from "../message-anchor";
 // Deep links: build and read the reflected URL axes.
 export { consoleHref, opensNewTab, roomToUrl, roomToPath, parseUrl } from "../console-url";
 export { openPageInPlace } from "../url-sync";
-
-// Editor lock: reads, plus `acquireLock` for the rail's explicit "Take over"
-// (Content, Phase E.4) — releasing stays the console's job (close-on-leave).
-export { subscribeLock, lockState, holdsLock, lockToken, acquireLock } from "../page-lock";
-export type { LockHolder } from "../page-lock";
 
 // Page-state seam: the shared draft and the open node. The Checks studio (Phase
 // E) widened it to the whole fix loop: load a page INTO a studio, stage and
@@ -83,8 +90,12 @@ export {
   getPageLang,
   getPageMode,
   getPageKind,
+  isOpenPage,
+  keepOpenDoc,
   getPageTranslations,
   isComposingDraft,
+  closeDocToListing,
+  leftDoc,
   setTranslationMode,
   getSelectedSection,
   setSelectedSection,
@@ -94,24 +105,48 @@ export {
   loadPageIntoStudio,
   loadBlockIntoStudio,
   saveDraft,
+  watchOpenDoc,
+  composingDoc,
+  PAGE_LEFT,
   publishDoc,
+  goingLive,
   runTransition,
+  subscribeSharedDraft,
+  getSharedDraft,
+  getDraftRefusals,
+  dismissDraftRefusal,
+  sharedEditsStuck,
+  reopenSharedDraft,
+  createSharedTranslation,
+  updateFromPage,
+  applyAgentOps,
+  agentWrote,
+  stageAgentEdit,
+  SharedRecordError,
   reloadPreview,
   EMPTY_PAGE,
   DocLoadError,
   RevisionConflictError,
-  LockConflictError,
 } from "../page-state";
+export type { DraftOp } from "../draft-ops";
+export type { GoingLive, Shown } from "../page-state";
+export { DiscardWithOthers, DraftGate, StartNewDialog, useDiscardDraft, useDraftGate, useRevertField } from "../draft-gate";
+export { viewEarlierVersions } from "../earlier-versions";
+export { useLockedDraftCount, viewLockedDrafts } from "../locked-drafts";
+export { SharedDraftNotices, useSharedDraft, notThrough, sharedDraftLine, canWriteShared } from "../shared-draft-notices";
 export type { PageMeta, PageSchema, PageSection, PageTeaser, PageBlog, StudioKind, Moderation, Transition, DraftSource } from "../page-state";
 // Field paths over a page-schema — the unit of the review loop's diff, origin
 // and revert (DECISIONS 0453).
-export { changedPaths, fieldChanges, fieldValue, withFieldValue } from "../page-fields";
+export { changedPaths, componentName, fieldChanges, fieldValue, withFieldValue } from "../page-fields";
+export { learnCatalogue, loadNames } from "../page-names";
 // The page lifecycle bar (DECISIONS 0454): the state chip, Save draft and one
 // primary transition with a menu — the SAME top bar in every studio that edits
 // a page (Content, Checks). The studio passes its own write handlers.
 export { PageLifecycleBar } from "../page-lifecycle-bar";
-export type { PageLifecycleBarProps } from "../page-lifecycle-bar";
-export { planLifecycle, carriesEdits, transitionNotice } from "../page-lifecycle";
+// After every publish: a frozen site shows visitors its copy.
+export { FrozenNote, snapshotsChanged, useOldFontsFrozen } from "../frozen-note";
+export type { Outcome, PageLifecycleBarProps } from "../page-lifecycle-bar";
+export { planLifecycle, carriesEdits, transitionNotice, updatedNotice } from "../page-lifecycle";
 export type { LifecyclePlan, LifecyclePrimary } from "../page-lifecycle";
 export type { FieldChange } from "../page-fields";
 
@@ -121,6 +156,7 @@ export type { FieldChange } from "../page-fields";
 // cards it composes) because a studio may never import another studio, and it
 // reads only core stores. Content (Phase E.4) reaches it through here too.
 export { PagePreview, PAGE_LENS } from "../page-preview";
+export { askPreview, usePreviewLayers } from "../preview-render";
 // Lenses + pins: what a studio adds to that shared preview — Checks' Search
 // result / Share card lenses and its section pins (DECISIONS 0453, S3). The
 // two cards are the Presence canvas's own, so a lens and Presence never differ.
@@ -133,8 +169,9 @@ export { useFacet, setFacet, resetFacet } from "../page-facet";
 export type { PageFacet } from "../page-facet";
 
 // The dirty flag the console's switch guard reads before stranding a draft; the
-// composer rail is the one writer. Content (Phase E.4).
-export { setPageDirty } from "../page-dirty";
+// rail of the page that is open writes it (Content, Checks). `guardedLeave` runs
+// a way off that page, after the shell's question when that loses something.
+export { setPageDirty, guardedLeave, leaveCustomStudio } from "../page-dirty";
 
 // The thread the rail edits in: sealed → the composer is read-only. Content (Phase E.4).
 export { useActiveThreadSealed } from "../thread-seal-hooks";
@@ -154,6 +191,11 @@ export { studioName } from "../studio-registry";
 
 // Which studio the console is in (the preview card decides whether to yank).
 export { activeStudioKey } from "../flow";
+
+// Where the console is on its way: leaving, entering, loading, ready or missing.
+// To show it, never to wait for it (DECISIONS 0647).
+export { useStudioPhase } from "../console-phase";
+export type { ConsolePhase } from "../console-phase";
 
 // The room the stores currently describe (the preview card lands there).
 export { deriveRoomFromStores } from "../console-nav";
@@ -176,7 +218,7 @@ export { clearDocEnd, setDocEnd } from "../doc-end-state";
 // Rooms: read the current room, react to room changes, enter / adopt one.
 // Added by the Library studio (Phase E) — its rail and canvas are room-reactive
 // (shelf ↔ item keeps the same studio, no remount).
-export { consoleNav, roomVersion, subscribeRoom } from "../console-nav";
+export { consoleNav, openMedia, roomVersion, subscribeRoom } from "../console-nav";
 
 // The server catalog: which agents a studio has, which capabilities this
 // install can run (`capabilityAvailable("draw")` gates the "ask the chat for an
@@ -195,11 +237,11 @@ export {
   clearPendingAlt,
   clearPendingName,
   deleteMedia,
+  mediaUsage,
   getEditSource,
   getMediaDetail,
   getPendingAlt,
   getPendingName,
-  loadMediaIntoStudio,
   mediaVersion,
   replaceMediaFile,
   replaceOriginalWithCurrent,
@@ -213,7 +255,7 @@ export {
 export type { MediaDetail } from "../media-state";
 
 // Chrome-draft seam: the working copy of the site chrome (menus, routing,
-// header/footer arrangement, identity, mail, font delivery). A CORE store —
+// header/footer arrangement, identity, mail). A CORE store —
 // Identity (design_system) stages its own slice into it, the adapter stamps
 // historical cards from it, the Presence preview re-renders on it — so the
 // two Site studios (Navigation & Pages, Settings) read and write it through
@@ -229,11 +271,13 @@ export {
   requestChromeReset,
   subscribeChromeReset,
 } from "../globals-state";
-export type { ChromeDraft, ChromeIdentity, ChromeLayout, ChromeMenuLink, ChromePrivacy, StructureDraftItem } from "../globals-state";
+export type { ChromeDraft, ChromeIdentity, ChromeLayout, ChromeMenuLink, StructureDraftItem } from "../globals-state";
 
 // The chrome manifest shape and the seed/clone helpers the three chrome
 // surfaces share (DECISIONS 0372) — core, because Identity uses them too.
-export { DELIVERY_GOOGLE, SITE_KEYS, cloneChromeDraft, seedChromeDraft, structureDraftTree, titleCase } from "../chrome-shared";
+export { clearChromeNote, getChromeNote, getSavedChrome, getSavedStructure, publishChrome, takeSavedChrome, takeSavedStructure, type ChromeSlice, hasUnsavedChrome } from "../chrome-saved";
+export { sameChrome } from "../chrome-carry";
+export { SITE_KEYS, cloneChromeDraft, seedChromeDraft, structureDraftTree } from "../chrome-shared";
 export type { ChromeManifest, RegistrySetting, SiteStructure, StructureItem, StructureMove } from "../chrome-shared";
 
 // The "set directly" marker beside a field the chat cannot reach. Core (Identity
@@ -257,14 +301,43 @@ export {
   setBrandOverride,
   resetBrandOverrides,
   getBrandOverrides,
+  getBrandDraft,
+  setBrandDraft,
   subscribeBrandOverrides,
   setPendingFonts,
   getPendingFonts,
+  getBrandPaint,
+  clearBrandGlimpse,
   reloadPreview as reloadBrandPreview,
   subscribePreviewReload as subscribeBrandPreviewReload,
   clearBrandDraftHistory,
 } from "../brand-state";
 export type { BrandOverrides, BrandDraft } from "../brand-state";
+// The brand's shared draft (0671): the Identity studio opens it, publishes it and
+// gives its room to the parts that show who is writing and what was refused.
+export {
+  brandAgentWrote,
+  brandGoingLive,
+  brandNotTaken,
+  changeBrand,
+  dropBrandChanges,
+  brandProgress,
+  brandRoom,
+  closeBrand,
+  discardBrand,
+  getSavedBrand,
+  openBrand,
+  publishBrand,
+  startNewBrand,
+  subscribeSavedBrand,
+  withBrand,
+} from "../brand-shared";
+export type { BrandGoingLive } from "../brand-shared";
+export type { BrandDocument } from "../brand-ops";
+export { DraftRoomContext, useDraftRoom } from "../draft-room";
+export type { DraftRoom } from "../draft-room";
+export { WhoIsWriting, WhoNews, useWhoIsHere } from "../who-is-writing";
+export { GoingLiveDialog } from "../going-live";
 // The Identity command surface (plans/studio-commands.md P1): core-owned so the
 // adapter applies preview frames before the studio chunk loads; the studio
 // exports it as `Commands` and feeds `step_token` its palette ramps.
@@ -276,7 +349,7 @@ export type { BrandPreviewPayload, BrandCommand, BrandRampContext } from "../bra
 // pane): the remembered seal state and the two adapter calls behind it.
 // Identity (Phase E.5).
 export { rememberThreadSeal } from "../thread-seal";
-export { resetThreadMemory, sealThread } from "../adapter";
+export { resetThreadMemory, sealThread } from "../threads-api";
 
 // Studio commands (plans/studio-commands.md P0, DECISIONS 0447): the typed,
 // transport-free command contract a studio exports as `Commands`, its one batch
@@ -299,3 +372,9 @@ export type {
 } from "./commands";
 export { validateArgs } from "./validate";
 export type { JsonSchema, JsonSchemaType, ValidationIssue } from "./validate";
+export { samePage } from "../page-ops";
+export { draftWords } from "../draft-words";
+
+// Text as part of an address, and the one "are these the same" for values of a draft.
+export { addressPart } from "../slug";
+export { sameValue } from "../draft-ops";

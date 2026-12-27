@@ -5,13 +5,6 @@ description: "Keep each task in its own conversation so your work never gets tan
 
 Every room keeps its own chat history and its own new conversations, so switching rooms never tangles your work.
 
-{/* VIDEO PLACEHOLDER (hidden) — walkthrough pending; see docs/demo/video-index.md.
-    When filmed, restore the embed:
-    <Frame><iframe className="w-full aspect-video rounded-xl"
-      src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Atelier — Conversations & threads"
-      frameborder="0" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-      allowfullscreen></iframe></Frame> */}
-
 ## Start a new thread for a new task
 
 Each new task deserves a **new thread** — a clean context the assistant can focus on. When you're helping Fernway Botanical Studio, you might keep the homepage rewrite in one thread and a new care-guide page in another.
@@ -26,8 +19,35 @@ Every thread has a **⋯** menu. From it you can:
 
 - **Rename** the thread — though threads auto-name themselves from what you're working on.
 - **Archive** a thread to tuck it out of the list.
-- **Delete** a thread you no longer need.
+- **Delete** a thread you no longer need. For ten seconds a line at the bottom offers **Undo**. After
+  that, or when you close the line or the tab, the thread is gone.
 - **Wrap up** or **reopen** a thread manually.
+
+## Write while the assistant works
+
+You don't have to wait for an answer. A message you send meanwhile waits in a list above the box and
+goes out by itself, in order. Each one says what it waits for, for example *Goes out after this answer.*
+Until it has left, you can **Edit** or **Remove** it.
+
+Some messages ask you first:
+
+- **Your last edits are not saved yet.** The assistant would not see them. Wait, or choose **Send anyway**.
+- **The assistant asked you something.** Answer that first, or choose **Send instead**.
+- **You loaded the page again.** Nothing is sent behind your back: choose **Send now**.
+
+### When the connection breaks
+
+The console keeps your message and finds out by itself whether it arrived, so nothing is done twice. If
+the assistant was already at work, the whole answer shows once you are back online. A message
+that didn't arrive stays above the box with **Send again**.
+
+## Stop the assistant
+
+Press **Stop** to end what the assistant is doing. It finishes the step it is on, which can take a
+moment, and then stops. What it had done until then stays in the draft, and the chat says what that
+was. What you type after **Stop** goes out next.
+
+You can also close the tab: the assistant goes on, and the answer is there when you come back.
 
 ## Wrapped-up conversations
 

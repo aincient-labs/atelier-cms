@@ -7,6 +7,7 @@ namespace Drupal\Tests\aincient_brand\Kernel;
 use Drupal\aincient_pages\BrandPreviewApplier;
 use Drupal\aincient_pages\BrandRepository;
 use Drupal\aincient_core\Capability\CapabilityManager;
+use Drupal\Core\Session\AccountInterface;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\Tests\user\Traits\UserCreationTrait;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -76,6 +77,39 @@ final class BrandAgentTest extends KernelTestBase {
     }
     $tool->execute();
     return $tool->getReadableOutput();
+  }
+
+  /**
+   * The assistant asks for what Identity asks for by hand, and no more (0685).
+   */
+  public function testTheToolsAnswerToTheStudiosPermission(): void {
+    $tools = [
+      'aincient_brand:brand_picker' => [],
+      'aincient_brand:preview_brand' => ['tokens_json' => '{"brand_primary":"#123456"}'],
+      'aincient_brand:propose_design_tokens' => [],
+      'aincient_brand:propose_brand_status' => ['stage' => 'live'],
+      'aincient_brand:reset_preview' => [],
+      'aincient_brand:route_logo_image' => [],
+    ];
+    $refused = 'you do not have permission to change';
+    // Here without the chat module, which provides the permission.
+    $this->setCurrentUser($this->withPermission('use aincient studio design_system'));
+    foreach ($tools as $id => $values) {
+      $this->assertStringNotContainsString($refused, $this->runCapability($id, $values), $id);
+    }
+    foreach (['use aincient studio globals', 'use aincient operator console'] as $other) {
+      $this->setCurrentUser($this->withPermission($other));
+      foreach ($tools as $id => $values) {
+        $this->assertStringContainsString($refused, $this->runCapability($id, $values), "$id with '$other'");
+      }
+    }
+  }
+
+  private function withPermission(string $permission): AccountInterface {
+    $account = $this->createMock(AccountInterface::class);
+    $account->method('id')->willReturn(7);
+    $account->method('hasPermission')->willReturnCallback(static fn(string $asked): bool => $asked === $permission);
+    return $account;
   }
 
   public function testPresetsAreRegistryValidAndApplyable(): void {

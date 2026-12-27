@@ -7,7 +7,15 @@
 
 declare(strict_types=1);
 
+use Drupal\aincient_chat\Chat\TurnRecords;
 use Drupal\Core\Field\BaseFieldDefinition;
+
+/**
+ * Implements hook_schema().
+ */
+function aincient_chat_schema(): array {
+  return [TurnRecords::TABLE => TurnRecords::schema()];
+}
 
 /**
  * Add the `archived` field to chat turns (thread archive support).
@@ -58,4 +66,51 @@ function aincient_chat_update_10003(): void {
     $disabled[] = 'checks';
   }
   $config->set('disabled_studios', $disabled)->clear('features.checks_enabled')->save();
+}
+
+/**
+ * A record of every turn (docs/chat-turns.md), instead of marks beside FlowDrop.
+ *
+ * No turn runs during an update: one that still says so died with the old
+ * version. Its message is ended here, or FlowDrop's cron starts it again.
+ */
+function aincient_chat_update_10004(): void {
+  $schema = \Drupal::database()->schema();
+  if (!$schema->tableExists('aincient_chat_turns')) {
+    $schema->createTable('aincient_chat_turns', [
+      'description' => 'What became of each turn of a console conversation. Holds no text.',
+      'fields' => [
+        'id' => ['type' => 'serial', 'unsigned' => TRUE, 'not null' => TRUE],
+        'uid' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE],
+        'number' => ['type' => 'varchar_ascii', 'length' => 36, 'not null' => TRUE, 'description' => 'The number the browser gave it.'],
+        'thread' => ['type' => 'varchar', 'length' => 191, 'not null' => TRUE],
+        'card' => ['type' => 'varchar_ascii', 'length' => 64, 'not null' => FALSE, 'description' => 'The card it answers.'],
+        'state' => ['type' => 'varchar_ascii', 'length' => 16, 'not null' => TRUE],
+        'stop' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE, 'default' => 0, 'description' => 'When the person asked to stop it.'],
+        'stored' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE, 'default' => 0, 'description' => 'When it was stored; 0: nothing was done.'],
+        'message_id' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => FALSE, 'description' => 'The stored message.'],
+        'step' => ['type' => 'varchar', 'length' => 255, 'not null' => TRUE, 'default' => ''],
+        'created' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE],
+        'changed' => ['type' => 'int', 'size' => 'big', 'not null' => TRUE],
+      ],
+      'primary key' => ['id'],
+      'unique keys' => ['number' => ['uid', 'number']],
+      'indexes' => ['thread' => ['uid', 'thread', 'state'], 'state' => ['state', 'changed']],
+    ]);
+  }
+  $database = \Drupal::database();
+  if ($schema->tableExists('flowdrop_session_message') && $schema->tableExists('flowdrop_session')) {
+    $console = $database->select('flowdrop_session', 's')->fields('s', ['id'])->condition('name', 'console:%', 'LIKE');
+    $database->update('flowdrop_session_message')->fields(['status' => 'failed'])
+      ->condition('status', 'processing')
+      ->condition('session_id', $console, 'IN')
+      ->execute();
+    // Their conversations are free: nothing runs while the site is updated.
+    $database->update('flowdrop_session')->fields(['status' => 'idle', 'current_pipeline_id' => NULL])
+      ->condition('status', 'running')
+      ->condition('name', 'console:%', 'LIKE')
+      ->execute();
+  }
+  \Drupal::keyValue('aincient_chat.turn_running')->deleteAll();
+  \Drupal::keyValue('aincient_chat.turn_stop')->deleteAll();
 }

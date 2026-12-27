@@ -35,7 +35,8 @@ function commitTeaser(key: keyof PageTeaser, value: string): void {
   const teaser: PageTeaser = { ...(draft.teaser ?? {}) };
   if (value.trim()) teaser[key] = value;
   else delete teaser[key];
-  setPageDraft({ ...draft, teaser });
+  // None left is the same as never any.
+  setPageDraft({ ...draft, teaser: Object.keys(teaser).length > 0 ? teaser : undefined });
 }
 
 export function TeaserGroup({ baseline }: { baseline?: PageTeaser }) {
@@ -72,6 +73,7 @@ export function TeaserGroup({ baseline }: { baseline?: PageTeaser }) {
           type="text"
           value={teaser.title ?? ""}
           placeholder="Falls back to the page title when blank"
+          maxLength={255}
           spellCheck={false}
           onChange={(e) => commitTeaser("title", e.target.value)}
         />

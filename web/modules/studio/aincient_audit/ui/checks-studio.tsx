@@ -11,6 +11,9 @@ import {
   SparkleIcon,
   ChevronUpIcon,
   ChevronDownIcon,
+  FailedState,
+  missingFor,
+  type Missing,
   Notice,
   StudioStatus,
   useRailInert,
@@ -19,7 +22,10 @@ import {
 import { useThreadState } from "@console/aui";
 import {
   useConsoleChat,
-  useConsoleThread,
+  sendTurn,
+  useQueue,
+  whereIs,
+  numberNow,
   getAuditLang,
   getAuditNode,
   setAuditNode,
@@ -41,15 +47,40 @@ import {
   getModeration,
   subscribeModeration,
   loadPageIntoStudio,
+  closeDocToListing,
+  leftDoc,
+  setPageDirty,
+  guardedLeave,
+  isOpenPage,
+  keepOpenDoc,
+  sharedEditsStuck,
+  useDiscardDraft,
+  useRevertField,
   saveDraft,
   publishDoc,
+  goingLive,
   runTransition,
+  FrozenNote,
+  loadNames,
   PageLifecycleBar,
+  type Outcome,
+  type Shown,
   transitionNotice,
+  updatedNotice,
   reloadPreview,
   DocLoadError,
   RevisionConflictError,
-  LockConflictError,
+  SharedRecordError,
+  watchOpenDoc,
+  SharedDraftNotices,
+  StudioMessages,
+  DraftGate,
+  useDraftGate,
+  useLockedDraftCount,
+  viewEarlierVersions,
+  viewLockedDrafts,
+  useSharedDraft,
+  canWriteShared,
   offerWrapup,
   consoleNav,
   apiUrl,
@@ -58,6 +89,9 @@ import {
   takeRequestedFieldAnchor,
   REVEAL_FIELD_EVENT,
   PAGE_LENS,
+  ask,
+  request,
+  NotDone,
 } from "@console/sdk";
 import type { PageMeta, Transition } from "@console/sdk";
 import {
@@ -101,9 +135,8 @@ import { focusSection, onRowRequest, publishRail, resetCanvas, setCanvasLens } f
  * no UI-side "resolved" bookkeeping.
  *
  * The staged-draft → Publish substrate is SHARED with the Content studio (one
- * HITL write path — the AI only suggests, the human Publishes); Plan A's
- * single-writer editor lock (keyed `(nid, langcode)`, `studio` provenance)
- * guarantees only one studio holds the draft at a time. Every actionable finding
+ * HITL write path — the AI only suggests, the human Publishes); both
+ * studios work in the page's shared draft. Every actionable finding
  * is now fixable end-to-end: page title + broken internal links (Phase 1) and the
  * SEO/meta findings — description, canonical, Open Graph (Phase 2) — the latter
  * via the draft's `meta` block, which the repair agent stages with `set_meta` and
@@ -138,14 +171,23 @@ type FixTurn = {
   key: number;
   /** The finding ids the turn asked the agent to fix. */
   sent: ReadonlySet<string>;
-  /** The thread's message count before the ask — the reply comes after it. */
-  after: number;
-  started: boolean;
+  /** The number of the message that asks: it may wait in the queue first. */
+  number: string;
   done: boolean;
   replyId: string | null;
 };
 
 const NO_FINDINGS: ReadonlySet<string> = new Set();
+
+/** The answer to the message with this number, once it is finished. */
+export function finishedReply(messages: readonly { id: string; role: string; status?: { type: string }; metadata?: { custom?: Record<string, unknown> } }[], number: string | undefined): string | null {
+  // One that came back has an empty answer below it for a moment.
+  if (number === undefined || whereIs(number) !== "sent") return null;
+  const now = numberNow(number);
+  const at = messages.findIndex((m) => m.role === "user" && m.metadata?.custom?.turn === now);
+  const reply = at < 0 ? undefined : messages.slice(at + 1).find((m) => m.role === "assistant");
+  return reply && reply.status?.type !== "running" ? reply.id : null;
+}
 
 /** Whether the shared draft differs from its saved baseline. */
 const draftIsDirty = (): boolean => {
@@ -157,7 +199,6 @@ export function ChecksStudio({ onClose }: { onClose: () => void }) {
   // Off-screen sheet (≤1099px, closed) → out of the tab order (audit N1).
   const railInert = useRailInert();
   const runtime = useConsoleChat();
-  const thread = useConsoleThread();
   const [nodeId, setNodeId] = useState<string | null>(null);
   const [langcode, setLangcode] = useState<string | null>(null);
   // The report on the SAVED draft (GET), and — while the draft has unsaved
@@ -167,15 +208,27 @@ export function ChecksStudio({ onClose }: { onClose: () => void }) {
   const [unsavedReport, setUnsavedReport] = useState<AuditReport | null>(null);
   const report = unsavedReport ?? savedReport;
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ what: string; missing: Missing } | null>(null);
   const [writing, setWriting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [writeError, setWriteError] = useState<string | null>(null);
   const [moderation, setModerationState] = useState(() => getModeration());
+  // The page's shared draft (docs/shared-drafts.md); null when it has none.
+  const shared = useSharedDraft();
+  const gated = useDraftGate() !== null;
+  const lockedCount = useLockedDraftCount();
+  const [recordError, setRecordError] = useState<SharedRecordError | null>(null);
   // Re-render on every draft / baseline change: row values, origins and the
   // dirty flag are read from the page-state store during render.
   const [, setDraftTick] = useState(0);
   const dirty = draftIsDirty();
+  // Tell the shell, which asks before the page is left (as in Content: on a
+  // shared draft only what did not get there is lost).
+  // Not of a page left behind, when the one picked here could not be opened.
+  const wouldLose = !!nodeId && getPageNode() === nodeId && (shared ? sharedEditsStuck() : dirty);
+  useEffect(() => setPageDirty(wouldLose), [wouldLose]);
+  useEffect(() => () => setPageDirty(false), []);
+  useEffect(() => void loadNames(), []);
   const staged = dirty ? fieldChanges(getPageBaseline(), getPageDraft()).length : 0;
   // A re-grade of the unsaved draft is scheduled or in flight: the report may
   // not reflect the latest change yet, so "needs you" waits for it.
@@ -184,7 +237,9 @@ export function ChecksStudio({ onClose }: { onClose: () => void }) {
   // finished — its reply. "Needs you" = sent and still failing (DECISIONS 0453);
   // the studio's own memory of the turn, no server field.
   const [fixTurn, setFixTurn] = useState<FixTurn | null>(null);
-  const running = useThreadState((t) => t.isRunning);
+  // The finished answer to that message, once there is one.
+  const replyId = useThreadState((t) => finishedReply(t.messages, fixTurn?.number));
+  const queue = useQueue();
   const doneTurn = fixTurn?.done && !regrading ? fixTurn : null;
   const needs = doneTurn && report ? needsYou(report, doneTurn.sent) : NO_FINDINGS;
   // A `?field=` deep link (a chat card's field link opened in a new tab).
@@ -194,7 +249,9 @@ export function ChecksStudio({ onClose }: { onClose: () => void }) {
   // the same page differ only by language, so the header has to say which.
   const docName = (report?.title || "Checks") + (langcode ? ` (${langcode})` : "");
   // Writes need the shared draft to be THIS page and edit access on it.
-  const canWrite = !!nodeId && getPageNode() === nodeId && moderation.canEdit;
+  const mayWrite = !!nodeId && getPageNode() === nodeId && moderation.canEdit && shared?.status !== "stopped" && !gated;
+  // Not while somebody else's pen is tied, or this person only watches (0658).
+  const canWrite = mayWrite && canWriteShared(shared);
 
   // Run the deterministic audit for a node. Held in a ref so effects/handlers
   // call the latest closure without re-subscribing.
@@ -202,15 +259,21 @@ export function ChecksStudio({ onClose }: { onClose: () => void }) {
   runAudit.current = (nid: string, lang: string | null = getAuditLang()) => {
     setLoading(true);
     setError(null);
-    fetch(reportUrl(nid, lang), { credentials: "same-origin" })
-      .then((r) => {
+    request<AuditReport>(reportUrl(nid, lang))
+      .then((said) => {
+        // Another page was picked meanwhile.
+        if (getAuditNode() !== nid || getAuditLang() !== lang) return null;
         // An inaccessible (403) / missing (404) page is a deep-link dead-end —
         // route it to the shared end-state pane, not the inline error.
-        if (r.status === 403 || r.status === 404) {
-          setDocEnd({ kind: r.status === 403 ? "denied" : "gone", docKind: "audit", id: nid });
+        if (said.kind === "refused" && (said.status === 403 || said.status === 404) && !said.signedOut) {
+          // It was open until now. Nothing can be saved to it any more: what
+          // was not saved is told.
+          closeDocToListing({ draft: getPageBaseline(), saved: getPageBaseline() });
+          setDocEnd({ kind: said.status === 403 ? "denied" : "gone", docKind: "audit", id: nid });
           return null;
         }
-        return r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`));
+        if (said.kind !== "ok") throw new NotDone(said);
+        return said.data;
       })
       .then((data: AuditReport | null) => {
         if (data) {
@@ -218,7 +281,7 @@ export function ChecksStudio({ onClose }: { onClose: () => void }) {
           setSavedReport(data);
         }
       })
-      .catch((e) => setError(`Couldn’t run the audit: ${e instanceof Error ? e.message : e}`))
+      .catch((e) => setError({ what: "The checks could not be run.", missing: missingFor(e, () => runAudit.current(nid, lang)) }))
       .finally(() => setLoading(false));
   };
 
@@ -229,17 +292,22 @@ export function ChecksStudio({ onClose }: { onClose: () => void }) {
   // staged edits). A load access failure routes to the doc-end pane.
   const openForChecks = useRef<(nid: string, lang?: string | null) => void>(() => {});
   openForChecks.current = (nid: string, lang: string | null = getAuditLang()) => {
+    const left = leftDoc();
+    const open = isOpenPage(nid, lang);
+    if (open) keepOpenDoc();
     const load =
-      getPageNode() === nid && getPageLang() === lang
+      open
         ? Promise.resolve()
         : loadPageIntoStudio(nid, lang, "checks");
     void load
       .then(() => runAudit.current(nid, lang))
       .catch((e: unknown) => {
         const status = e instanceof DocLoadError ? e.status : 0;
+        // The page left was open until now; behind the pane nobody sees it.
+        if (status === 403 || status === 404) closeDocToListing(left);
         if (status === 403) setDocEnd({ kind: "denied", docKind: "audit", id: nid });
         else if (status === 404) setDocEnd({ kind: "gone", docKind: "audit", id: nid });
-        else setError(`Couldn’t open page ${nid}: ${e instanceof Error ? e.message : e}`);
+        else setError({ what: "The page could not be opened.", missing: missingFor(e, () => openForChecks.current(nid, lang)) });
       });
   };
 
@@ -307,14 +375,7 @@ export function ChecksStudio({ onClose }: { onClose: () => void }) {
       timer = setTimeout(() => {
         const ctl = new AbortController();
         inFlight = ctl;
-        fetch(unsavedReportUrl(nid), {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ schema: draft, langcode: getPageLang() }),
-          signal: ctl.signal,
-        })
-          .then((r) => (r.ok ? (r.json() as Promise<AuditReport>) : Promise.reject(new Error(`HTTP ${r.status}`))))
+        ask<AuditReport>(unsavedReportUrl(nid), { json: { schema: draft, langcode: getPageLang() }, reads: true, signal: ctl.signal })
           .then((data) => {
             if (!ctl.signal.aborted) setUnsavedReport(data);
           })
@@ -340,29 +401,27 @@ export function ChecksStudio({ onClose }: { onClose: () => void }) {
   }, [nodeId]);
   useEffect(() => subscribeModeration(() => setModerationState(getModeration())), []);
 
-  // Follow the fix turn: it starts when the thread starts running, and is done
-  // when it stops — the reply is the last assistant message after the ask.
+  // Follow the fix turn: it is done when its own message is answered. Removed
+  // from the queue, it never was one.
   useEffect(() => {
     setFixTurn((t) => {
       if (!t || t.done) return t;
-      if (running) return t.started ? t : { ...t, started: true };
-      if (!t.started) return t;
-      const reply = thread
-        .getState()
-        .messages.slice(t.after)
-        .filter((m) => m.role === "assistant")
-        .pop();
-      return { ...t, done: true, replyId: reply?.id ?? null };
+      if (replyId !== null) return { ...t, done: true, replyId };
+      return whereIs(t.number) === "removed" ? null : t;
     });
-  }, [running, thread]);
+  }, [replyId, queue]);
 
-  const handleWriteError = (verb: string, e: unknown) => {
-    if (e instanceof LockConflictError) {
-      setWriteError("Someone else took over editing this page. Re-open it from the list to continue.");
+  const handleWriteError = (verb: string, e: unknown, here: () => boolean) => {
+    if (!here()) {
+      setWriteError(`Couldn’t ${verb} (the page you left): ${e instanceof Error ? e.message : e}`);
+      return;
+    }
+    if (e instanceof SharedRecordError) {
+      setRecordError(e);
       return;
     }
     if (e instanceof RevisionConflictError) {
-      setWriteError("This page changed since you opened it. Re-run checks to load the latest, then re-apply the fix.");
+      setWriteError("This page changed since you opened it. Copy what you changed, go back to the page list and open the page again.");
       return;
     }
     setWriteError(`Couldn’t ${verb}: ${e instanceof Error ? e.message : e}`);
@@ -373,16 +432,19 @@ export function ChecksStudio({ onClose }: { onClose: () => void }) {
   const saveDraftAction = async () => {
     const draft = getPageDraft();
     if (!nodeId || !draft) return;
+    const here = watchOpenDoc();
     setWriting(true);
     setWriteError(null);
+    setRecordError(null);
     setNotice(null);
     try {
       await saveDraft(draft, "page", getPageNode(), getPageLang());
+      if (!here()) return;
       reloadPreview();
       setNotice("Draft saved");
       runAudit.current(nodeId);
     } catch (e) {
-      handleWriteError("save the draft", e);
+      handleWriteError("save the draft", e, here);
     } finally {
       setWriting(false);
     }
@@ -390,15 +452,31 @@ export function ChecksStudio({ onClose }: { onClose: () => void }) {
 
   // Publish — make the staged fix live. The genuine "done" beat → offers the
   // cancelable wrap-up (as the page/brand studios do on publish).
-  const publishAction = async () => {
+  const compare = async (opts: { saved: boolean }) => {
+    const here = watchOpenDoc();
+    setWriteError(null);
+    setRecordError(null);
+    try {
+      const list = await goingLive(opts);
+      return here() ? list : null;
+    } catch (e) {
+      handleWriteError("compare with the live version", e, here);
+      return null;
+    }
+  };
+
+  const publishAction = async (shown: Shown): Promise<Outcome> => {
     const draft = getPageDraft();
     const node = getPageNode();
     if (!nodeId || !draft || !node) return;
+    const here = watchOpenDoc();
     setWriting(true);
     setWriteError(null);
+    setRecordError(null);
     setNotice(null);
     try {
-      const result = await publishDoc(draft, "page", node, getPageLang());
+      const result = await publishDoc(draft, "page", node, getPageLang(), shown);
+      if (!here()) return;
       reloadPreview();
       setNotice("Published");
       offerWrapup(runtime.activeThread().remoteId, {
@@ -407,7 +485,8 @@ export function ChecksStudio({ onClose }: { onClose: () => void }) {
       });
       runAudit.current(nodeId);
     } catch (e) {
-      handleWriteError("publish", e);
+      if (here() && e instanceof SharedRecordError && e.notAsShown) return "changed";
+      handleWriteError("publish", e, here);
     } finally {
       setWriting(false);
     }
@@ -416,16 +495,24 @@ export function ChecksStudio({ onClose }: { onClose: () => void }) {
   // A workflow transition from the shared lifecycle bar (DECISIONS 0454) — the
   // same set Content offers, so Checks never shows a Publish the workflow
   // would refuse. One that moves the page forward saves the staged fix first.
-  const transitionAction = async (t: Transition, { saveFirst }: { saveFirst: boolean }) => {
+  const transitionAction = async (t: Transition, { saveFirst, shown }: { saveFirst: boolean; shown?: Shown }): Promise<Outcome> => {
     const node = getPageNode();
     if (!nodeId || !node) return;
+    const here = watchOpenDoc();
     setWriting(true);
     setWriteError(null);
+    setRecordError(null);
     setNotice(null);
     try {
       const draft = getPageDraft();
-      if (saveFirst && draft) await saveDraft(draft, "page", node, getPageLang());
-      const result = await runTransition(t.id, "page", node);
+      let vid = shown?.vid;
+      if (saveFirst && draft) {
+        const saved = await saveDraft(draft, "page", node, getPageLang(), shown);
+        if (!here()) throw new Error("it was saved, but not moved on.");
+        vid = (saved.recorded_vid as number | null | undefined) ?? undefined;
+      }
+      const result = await runTransition(t.id, "page", node, vid);
+      if (!here()) return;
       reloadPreview();
       setNotice(t.to_published ? "Published" : transitionNotice(t));
       if (t.to_published) {
@@ -436,19 +523,27 @@ export function ChecksStudio({ onClose }: { onClose: () => void }) {
       }
       runAudit.current(nodeId);
     } catch (e) {
-      handleWriteError(t.label.toLowerCase(), e);
+      if (here() && e instanceof SharedRecordError && e.notAsShown) return "changed";
+      handleWriteError(t.label.toLowerCase(), e, here);
     } finally {
       setWriting(false);
     }
   };
 
+  // Said about what was saved: over once it changes again.
+  useEffect(() => {
+    if (dirty) setNotice(null);
+  }, [dirty]);
+
   // Discard the staged fix: back to the saved draft (the page-state baseline).
   const discardAction = () => {
     const baseline = getPageBaseline();
-    if (baseline) setPageDraft(baseline);
+    if (baseline) setPageDraft(baseline, { discard: true });
     setNotice(null);
     setWriteError(null);
   };
+  // In a shared draft it asks whose work would go (0672).
+  const { ask: askDiscard, dialog: discardDialog } = useDiscardDraft({ onDiscard: discardAction, onError: setWriteError });
 
   // Send a finding (or a batch) to the repair agent as a normal user turn — it
   // has the page draft as context + the preview_page tool, so it stages a fix the
@@ -457,28 +552,18 @@ export function ChecksStudio({ onClose }: { onClose: () => void }) {
   const sendFix = (findings: Finding[]) => {
     const fixable = findings.filter(isAiFixable);
     if (fixable.length === 0) return;
-    setFixTurn((t) => ({
-      key: (t?.key ?? 0) + 1,
-      sent: new Set(fixable.map((f) => f.id)),
-      after: thread.getState().messages.length,
-      started: false,
-      done: false,
-      replyId: null,
-    }));
-    thread.append({
-      role: "user",
-      content: [{ type: "text", text: batchInstruction(fixable) }],
-      metadata: { custom: { fixAction: { count: fixable.length } } },
-    });
+    const number = sendTurn(batchInstruction(fixable), { custom: { fixAction: { count: fixable.length } } });
+    if (number === null) return;
+    setFixTurn((t) => ({ key: (t?.key ?? 0) + 1, sent: new Set(fixable.map((f) => f.id)), number, done: false, replyId: null }));
   };
 
   // Back-to-list with a page open: enter the Checks studio landing room. The
   // machine clears the audit node (reconcileAudit) and closes the shared doc —
-  // releasing the editor lock — via commitSwitch, so the centre canvas returns to
+  // — via commitSwitch, so the centre canvas returns to
   // the ContentBrowser. One machine navigation instead of two direct store pokes.
   const backOrClose = () => {
     if (!nodeId) return onClose();
-    consoleNav.enterRoom({ kind: "studio", studio: "checks" });
+    guardedLeave(() => consoleNav.enterRoom({ kind: "studio", studio: "checks" }));
   };
 
   return (
@@ -486,21 +571,28 @@ export function ChecksStudio({ onClose }: { onClose: () => void }) {
       {/* The page's lifecycle pins to the top bar — the SAME bar Content shows
           (DECISIONS 0454). Re-run is Checks' own verb, so it lives in the rail
           head beside the results it refreshes. */}
+      {discardDialog}
       <StudioActionsPortal>
         {/* Only once the shared draft IS this page — a gone or denied page
             (the end-state pane) has no lifecycle to show. */}
         {nodeId && getPageNode() === nodeId && (
           <PageLifecycleBar
             moderation={moderation}
+            doc={`page:${nodeId}:${getPageLang() ?? ""}`}
             dirty={dirty}
             dirtyLabel="fix staged"
             busy={writing}
-            canWrite={canWrite}
+            canWrite={mayWrite}
+            paused={mayWrite && !canWrite}
             note={moderation.canEdit ? null : "You don’t have access to edit this page right now."}
-            onDiscard={discardAction}
+            onDiscard={shared ? askDiscard : discardAction}
+            lockedDrafts={{ count: lockedCount, view: () => viewLockedDrafts() }}
+            onEarlier={shared ? viewEarlierVersions : undefined}
+            saveTitle={shared ? "Add these changes to the page’s versions — not live yet" : undefined}
             onSaveDraft={() => void saveDraftAction()}
-            onPublish={() => void publishAction()}
-            onTransition={(t, opts) => void transitionAction(t, opts)}
+            compare={compare}
+            onPublish={publishAction}
+            onTransition={transitionAction}
           />
         )}
         <IconButton
@@ -530,10 +622,23 @@ export function ChecksStudio({ onClose }: { onClose: () => void }) {
       />
 
       <div className="ain-checks__body">
-        {writeError && <Notice tone="error" panel>{writeError}</Notice>}
-        {notice && !writeError && <StudioStatus saved={notice} />}
+        {nodeId && getPageNode() === nodeId && (
+          <>
+          <DraftGate onLeave={backOrClose} />
+          <SharedDraftNotices
+            recordError={recordError}
+            onUpdated={(dropped) => {
+              setRecordError(null);
+              setNotice(updatedNotice(dropped));
+              runAudit.current(nodeId);
+            }}
+          />
+          </>
+        )}
+        {writeError && <StudioMessages><Notice tone="error" panel>{writeError}</Notice></StudioMessages>}
+        {notice && !writeError && <StudioStatus saved={<>{notice}{notice === "Published" && <FrozenNote />}</>} />}
         {error ? (
-          <Notice tone="error" panel>{error}</Notice>
+          <FailedState {...error.missing}>{error.what}</FailedState>
         ) : !nodeId ? (
           <p className="ain-studio__hint">
             Pick a page from the canvas to audit its SEO, meta tags, and internal links —
@@ -1046,7 +1151,7 @@ function FindingRow({ row, canWrite, busy, onFix, selected, onSelect, needs, rep
             )}
           </div>
         )}
-        {editing && editor && <InlineEditor editor={editor} onDone={() => setEditing(false)} />}
+        {editing && editor && <InlineEditor editor={editor} canWrite={canWrite} onDone={() => setEditing(false)} />}
       </div>
     </li>
   );
@@ -1061,8 +1166,8 @@ function OriginChip({ origin }: { origin: NonNullable<Row["origin"]> }) {
   );
 }
 
-function InlineEditor({ editor, onDone }: { editor: NonNullable<Row["editor"]>; onDone: () => void }) {
-  return editor.kind === "title" ? <ManualTitleEditor onDone={onDone} /> : <ManualMetaEditor field={editor.field} onDone={onDone} />;
+function InlineEditor({ editor, canWrite, onDone }: { editor: NonNullable<Row["editor"]>; canWrite: boolean; onDone: () => void }) {
+  return editor.kind === "title" ? <ManualTitleEditor canWrite={canWrite} onDone={onDone} /> : <ManualMetaEditor field={editor.field} canWrite={canWrite} onDone={onDone} />;
 }
 
 /**
@@ -1092,7 +1197,7 @@ function MemberDetail({ row, canWrite, busy }: { row: Row; canWrite: boolean; bu
         {valueLine(row)}
       </span>
       <RowDetail row={row} canWrite={canWrite} busy={busy} />
-      {editing && row.editor && <InlineEditor editor={row.editor} onDone={() => setEditing(false)} />}
+      {editing && row.editor && <InlineEditor editor={row.editor} canWrite={canWrite} onDone={() => setEditing(false)} />}
     </li>
   );
 }
@@ -1117,9 +1222,15 @@ function RowDetail({ row, canWrite, busy }: { row: Row; canWrite: boolean; busy:
   const changed = row.field !== null && row.value !== row.baseValue;
   const len = row.value.length;
   const [min, max] = row.bounds ?? [0, 0];
+  const [error, setError] = useState<string | null>(null);
+  const { revert: revertField, dialog: revertDialog } = useRevertField(setError);
   const revert = () => {
     const draft = getPageDraft();
-    if (draft && row.field) setPageDraft(withFieldValue(draft, row.field, row.baseValue), { source: "user" });
+    const { field, baseValue } = row;
+    if (!draft || !field) return;
+    setError(null);
+    // On the page as it is once they said yes.
+    revertField(row.finding.title, withFieldValue(draft, field, baseValue), () => setPageDraft(withFieldValue(getPageDraft() ?? draft, field, baseValue), { source: "user" }));
   };
   if (!row.field) {
     const locations = row.finding.remediation?.target?.locations ?? [];
@@ -1152,6 +1263,8 @@ function RowDetail({ row, canWrite, busy }: { row: Row; canWrite: boolean; busy:
   }
   return (
     <div className="ain-checks-audit__detail">
+      {revertDialog}
+      {error && <Notice tone="error">{error}</Notice>}
       {changed ? (
         <p className="ain-checks-audit__diff" aria-label="Change since your last save">
           {wordDiff(row.baseValue, row.value).map((part, i) =>
@@ -1183,14 +1296,36 @@ function RowDetail({ row, canWrite, busy }: { row: Row; canWrite: boolean; busy:
   );
 }
 
+/** The value of a manual editor, taken from the draft when it opens. Somebody
+ *  else may change it there meanwhile: the first Apply then shows theirs. */
+function useManualValue(read: () => string) {
+  const [start, setStart] = useState(read);
+  const [value, setValue] = useState(start);
+  const [newer, setNewer] = useState<string | null>(null);
+  const mayApply = (): boolean => {
+    const now = read();
+    if (now === start || now === value.trim()) return true;
+    setStart(now);
+    setNewer(now);
+    return false;
+  };
+  const note = newer !== null && (
+    <Notice tone="warning">
+      {newer === "" ? "Someone cleared this meanwhile." : `Someone changed this meanwhile to “${newer}”.`} Apply again to use yours.
+    </Notice>
+  );
+  return { value, setValue, mayApply, note };
+}
+
 /**
  * Inline manual fix for the title finding: a text field bound to the shared
  * draft's title. Writes stage into the draft (setPageDraft) — the preview
  * updates live and Save/Publish persists — never a separate write path.
  */
-function ManualTitleEditor({ onDone }: { onDone: () => void }) {
-  const [value, setValue] = useState<string>(() => (getPageDraft()?.title ?? "") as string);
+function ManualTitleEditor({ canWrite, onDone }: { canWrite: boolean; onDone: () => void }) {
+  const { value, setValue, mayApply, note } = useManualValue(() => (getPageDraft()?.title ?? "") as string);
   const commit = () => {
+    if (!mayApply()) return;
     const draft = getPageDraft();
     if (draft) setPageDraft({ ...draft, title: value.trim() });
     onDone();
@@ -1204,10 +1339,12 @@ function ManualTitleEditor({ onDone }: { onDone: () => void }) {
         onChange={(e) => setValue(e.target.value)}
         placeholder="Page title (aim for 30–60 characters)"
         aria-label="Page title"
+        maxLength={255}
         autoFocus
       />
+      {note}
       <div className="ain-checks-audit__manual-btns">
-        <Button size="sm" onClick={commit}>
+        <Button size="sm" onClick={commit} disabled={!canWrite}>
           Apply
         </Button>
         <Button size="sm" onClick={onDone}>
@@ -1225,11 +1362,12 @@ function ManualTitleEditor({ onDone }: { onDone: () => void }) {
  * Save/Publish persists it to `field_metatag` — never a separate write path. A
  * blank value clears the override, so the page inherits the site default again.
  */
-function ManualMetaEditor({ field, onDone }: { field: MetaFieldDef; onDone: () => void }) {
-  const [value, setValue] = useState<string>(
+function ManualMetaEditor({ field, canWrite, onDone }: { field: MetaFieldDef; canWrite: boolean; onDone: () => void }) {
+  const { value, setValue, mayApply, note } = useManualValue(
     () => ((getPageDraft()?.meta ?? {}) as PageMeta)[field.key] ?? "",
   );
   const commit = () => {
+    if (!mayApply()) return;
     const draft = getPageDraft();
     if (draft) {
       const meta: PageMeta = { ...(draft.meta ?? {}) };
@@ -1266,13 +1404,14 @@ function ManualMetaEditor({ field, onDone }: { field: MetaFieldDef; onDone: () =
           autoFocus
         />
       )}
+      {note}
       {field.counter && (
         <span className="ain-checks-audit__manual-count" data-ok={inRange}>
           {len} / {min}–{max} characters
         </span>
       )}
       <div className="ain-checks-audit__manual-btns">
-        <Button size="sm" onClick={commit}>
+        <Button size="sm" onClick={commit} disabled={!canWrite}>
           Apply
         </Button>
         <Button size="sm" onClick={onDone}>

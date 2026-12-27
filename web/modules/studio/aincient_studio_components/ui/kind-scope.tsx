@@ -4,16 +4,17 @@ import {
   ComponentIcon,
   Field,
   LoadingState,
-  Notice,
+  FailedState,
+  type Missing,
   RadioCard,
   Select,
   StudioGroup,
   TextInput,
+  words,
 } from "@console/kit";
 import {
   filterEntriesBy,
   groupEntries,
-  humanizeName,
   isKindOn,
   isPack,
   isRecipe,
@@ -78,7 +79,7 @@ function KindRow({ entry, manifest, scope, selected, onDraft, usageCache, onUsag
   const { draft, state } = scope;
   const siteOff = state.site_off.components.includes(entry.name);
   const on = !siteOff && isKindOn(draft, entry.name);
-  const label = humanizeName(entry.name);
+  const label = words(entry.name);
   const total = usageTotal(entry);
   const panelId = `ain-components-kpanel-${entry.name}`;
   const variantsOff = siteRemovedVariants(manifest, entry.name);
@@ -193,7 +194,7 @@ function KindRow({ entry, manifest, scope, selected, onDraft, usageCache, onUsag
 export function KindScopeBody({ kindId, scope, error, manifest, selected, query, filter, onQuery, onFilter, onDraft, usageCache, onUsage }: {
   kindId: string;
   scope: KindScope | undefined;
-  error: string | undefined;
+  error: Missing | undefined;
   manifest: ConstraintManifest;
   selected: string | null;
   query: string;
@@ -213,7 +214,7 @@ export function KindScopeBody({ kindId, scope, error, manifest, selected, query,
     return groupEntries(filterEntriesBy(entries, on, filter, query));
   }, [entries, scope, filter, query]);
 
-  if (error) return <Notice tone="error" panel>{`Couldn’t load this page type: ${error}`}</Notice>;
+  if (error) return <FailedState {...error}>This page type could not be loaded.</FailedState>;
   if (!scope) return <LoadingState variant="fields" label={`Loading ${kindId}`} />;
 
   const { draft, state } = scope;
@@ -271,7 +272,7 @@ export function KindScopeBody({ kindId, scope, error, manifest, selected, query,
             <Select value={draft.opener} onChange={(e) => onDraft(setKindOpener(draft, e.target.value))}>
               <option value="">None</option>
               {openerOptions(entries, draft, state.site_off.components).map((name) => (
-                <option key={name} value={name}>{humanizeName(name)}</option>
+                <option key={name} value={name}>{words(name)}</option>
               ))}
             </Select>
           </Field>

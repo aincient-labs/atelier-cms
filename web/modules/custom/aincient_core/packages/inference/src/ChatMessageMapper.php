@@ -110,7 +110,8 @@ final class ChatMessageMapper {
         continue;
       }
       $args = is_array($call['args'] ?? NULL) ? $call['args'] : [];
-      $calls[] = new ToolCall($id, (string) ($call['name'] ?? ''), $args);
+      $signature = is_string($call['signature'] ?? NULL) && $call['signature'] !== '' ? $call['signature'] : NULL;
+      $calls[] = new ToolCall($id, (string) ($call['name'] ?? ''), $args, $signature);
     }
     return $calls;
   }
@@ -120,7 +121,7 @@ final class ChatMessageMapper {
    *
    * The inverse of {@see self::toToolCalls()}, and the shape the rest of the
    * graph consumes (ToolInvoke, the conversation buffer): `{name, args,
-   * tool_call_id}`. Kept here so both directions of the translation live
+   * tool_call_id}`, with a `signature` where the provider signs its calls. Kept here so both directions of the translation live
    * together and cannot drift.
    *
    * @param array<int, \Symfony\AI\Platform\Result\ToolCall> $calls
@@ -138,8 +139,10 @@ final class ChatMessageMapper {
       $out[] = [
         'name' => $call->getName(),
         'args' => $call->getArguments(),
-        'tool_call_id' => $call->getId(),
-      ];
+        // Gemini before 3.0 sends none, and a result is tied to its call by it.
+        'tool_call_id' => $call->getId() !== '' ? $call->getId() : 'call_' . bin2hex(random_bytes(8)),
+        // Google's, and it wants it back unchanged with the call.
+      ] + ($call->getSignature() === NULL ? [] : ['signature' => $call->getSignature()]);
     }
     return $out;
   }

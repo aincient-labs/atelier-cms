@@ -18,12 +18,30 @@
 #                         cases need only the one variable; set it explicitly to
 #                         build the dangerous state (data present, site down).
 #   MOCK_TABLE_COUNT_FAIL=1  information_schema is unavailable, forcing the
-#                         key_value fallback in database_state()
+#                         key_value fallback in database_state(); with MOCK_DB_SILENT=1
+#                         that one gets no answer either
 #   MOCK_SQL_FAIL_PATTERN  a sql:query whose text contains this substring fails
 #                         (e.g. cache_file_parsing → the bin's table is absent)
 #   MOCK_STALE_COLLATION  databases whose collation version changed (space-separated
 #                         names; unset = none) — what refresh_collation_versions reads
+#   MOCK_DRAFTS_FAIL=1    aincient:prepare-shared-drafts fails; MOCK_DRAFTS_BEFORE=1: an earlier run worked
+#   MOCK_DRAFTS_STATE=on  what it says they are (default: off)
+#   MOCK_COLUMN_MISSING=1 the pages have no language field for versions, until the repair ran
+#   MOCK_COLUMN_REPAIR_FAIL=1  … and the repair does not help
 #   MOCK_RESTORE_FAIL=1   sql:cli fails (the snapshot restore itself dies)
+#   MOCK_DUMP_FAIL=1      sql:dump writes half a file and fails (the disk is full)
+#   MOCK_DB_KB            a third of the database's size in KB (no answer when unset)
+#   MOCK_MARK_FAIL=1      the update token cannot be written
+#   MOCK_NOTE_UNKNOWN=1   the token cannot be read (no answer); =marked: only once it is written
+#   MOCK_VECTOR=0         the extension is not there: a new database volume
+#   MOCK_NO_KEY_VALUE=1   tables, but not yet key_value
+#   MOCK_HALF_LOADED=1    an older release's restore was cut off: rows, but no keys yet
+#   MOCK_SCHEMAS          other schemas in the database, by name
+#   MOCK_OLDER_RAN=1      an older release recorded its version after the token
+#   MOCK_KILL_AT          a verb (e.g. updatedb, sql:cli) at which converge is killed
+#
+# The update token is kept in $DRUSH_LOG.token, as the database would; a restore
+# takes it away, and what was restored lands in $DRUSH_LOG.restored.
 #   MOCK_PM_INSTALL_FAIL  the one module machine name whose pm:install fails
 #                         (a bad pack; everything else enables fine)
 #
@@ -50,7 +68,36 @@ done
 set -- "${args[@]}"
 printf '%s\n' "$*" >> "$DRUSH_LOG"
 
+if [ -n "${MOCK_KILL_AT:-}" ]; then
+  case "$*" in "$MOCK_KILL_AT"*) kill -9 "$PPID"; exit 137 ;; esac
+fi
+
 case "$*" in
+  *"INSERT INTO key_value"*)
+    [ "${MOCK_MARK_FAIL:-0}" = 1 ] || sed 's/.*convert_to(.\(s:[^;]*;\).*/\1/' <<<"$*" > "$DRUSH_LOG.token"
+    exit 0 ;;
+  *"'note:'"*)
+    [ "${MOCK_NOTE_UNKNOWN:-0}" = 1 ] && exit 1
+    [ "${MOCK_NOTE_UNKNOWN:-0}" = marked ] && [ -f "$DRUSH_LOG.token" ] && exit 1
+    found=""
+    [ -f "$DRUSH_LOG.token" ] && found="aincient.appliance_updating:$(cat "$DRUSH_LOG.token")"
+    [ "${MOCK_OLDER_RAN:-0}" = 1 ] && found="$found|aincient.appliance_version:s:7:\"v0.44.0\";"
+    echo " note:$found:end:$([ "${MOCK_HALF_LOADED:-0}" = 1 ] && [ ! -f "$DRUSH_LOG.restored" ] && echo false || echo true)"
+    exit 0 ;;
+  *"'schemas:'"*) echo " schemas:${MOCK_SCHEMAS:-}:end" ; exit 0 ;;
+  *"'vector:'"*) echo " vector:${MOCK_VECTOR:-1}" ; exit 0 ;;
+  *"to_regclass('key_value')::text"*)
+    [ "${MOCK_NO_KEY_VALUE:-0}" = 1 ] && { echo ' kv:none'; exit 0; }
+    # The fallback probe: does an installed Drupal's key_value table exist?
+    [ "${MOCK_DB_SILENT:-0}" = 1 ] && exit 1
+    if [ "${MOCK_TABLE_COUNT:-$([ "${MOCK_INSTALLED:-0}" = "1" ] && echo 42 || echo 0)}" -gt 0 ]; then echo ' kv:key_value'; else echo ' kv:none'; fi
+    exit 0 ;;
+  *pg_database_size*) echo "${MOCK_DB_KB:-}" ; exit 0 ;;
+  "state:delete aincient.appliance_updating"*) rm -f "$DRUSH_LOG.token" ; exit 0 ;;
+  *"column_name = 'revision_graph_branch'"*)
+    # Missing until the repair ran, unless it cannot repair either.
+    if [ "${MOCK_COLUMN_MISSING:-0}" = "1" ] && { [ "${MOCK_COLUMN_REPAIR_FAIL:-0}" = "1" ] || ! grep -q revision_graph_update_11002 "$DRUSH_LOG"; }; then echo 0; else echo 1; fi
+    exit 0 ;;
   *core.extension*)
     # The bootstrap-free installed-extension read. MOCK_CORE_EXTENSION holds the
     # serialized blob; unset means "the query returned nothing", which converge
@@ -69,12 +116,6 @@ case "$*" in
       printf '0\n'
     fi
     exit 0 ;;
-  *"FROM key_value LIMIT"*)
-    # The fallback probe: does an installed Drupal's key_value table exist?
-    if [ "${MOCK_TABLE_COUNT:-$([ "${MOCK_INSTALLED:-0}" = "1" ] && echo 42 || echo 0)}" -gt 0 ]; then
-      exit 0
-    fi
-    exit 1 ;;
   *pg_database_collation_actual_version*)
     # The collation-version read: the databases whose recorded version differs.
     printf '%s\n' "${MOCK_STALE_COLLATION:-}"
@@ -93,7 +134,8 @@ case "$*" in
   "sql:dump"*)
     f=""
     for a in "$@"; do case "$a" in --result-file=*) f="${a#--result-file=}" ;; esac; done
-    [ -n "$f" ] && { echo "snapshot-data" | gzip > "${f}.gz"; }
+    [ "${MOCK_DUMP_FAIL:-0}" = 1 ] && { echo half > "${f}.gz"; exit 1; }
+    [ -n "$f" ] && { printf 'SET transaction_timeout = 0;\nCREATE TABLE public.a (\nCREATE TABLE public.b (\nCOPY public.a (t) FROM stdin;\nCREATE TABLE no\n\\\\.\nsnapshot-data\n' | gzip > "${f}.gz"; }
     echo "Database dump saved"
     exit 0 ;;
   "state:get "*)
@@ -124,9 +166,13 @@ case "$*" in
     # MOCK_PM_INSTALL_FAIL names the one module whose enable fails.
     case "$*" in *" ${MOCK_PM_INSTALL_FAIL:-__none__} "*|*" ${MOCK_PM_INSTALL_FAIL:-__none__} -y"*) exit 1 ;; esac
     exit 0 ;;
+  "aincient:prepare-shared-drafts"*)
+    [ "${MOCK_DRAFTS_FAIL:-0}" = 1 ] || { echo "The pages are ready for shared drafts."; exit 0; }
+    [ "${MOCK_DRAFTS_BEFORE:-0}" = 1 ] && echo "Not ready; an earlier run was." || echo "Not ready."
+    exit 1 ;;
   "config:import"*)                 exit "${MOCK_CIM_FAIL:-0}" ;;
   "cache:rebuild"*)                 exit 0 ;;
   "sql:drop"*)                      exit 0 ;;
-  "sql:cli"*)                       cat >/dev/null 2>&1 || true ; [ "${MOCK_RESTORE_FAIL:-0}" = 1 ] && exit 1; exit 0 ;;
+  "sql:cli"*)                       cat > "$DRUSH_LOG.restored" ; [ "${MOCK_RESTORE_FAIL:-0}" = 1 ] && exit 1; [ "$(tail -1 "$DRUSH_LOG.restored")" = "COMMIT;" ] && rm -f "$DRUSH_LOG.token"; exit 0 ;;
   *)                                exit 0 ;;
 esac

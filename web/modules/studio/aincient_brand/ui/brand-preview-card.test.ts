@@ -20,4 +20,11 @@ describe("brandPreviewCardText over commands", () => {
       "Reverted the preview to the saved brand",
     );
   });
+
+  it("says what is in the shared draft, not what was meant", () => {
+    const commands = [{ verb: "set_tokens", args: { tokens: { a: "1", b: "2" } } }];
+    expect(brandPreviewCardText({ commands, written: { changes: ["A"], stopped: null } })).toMatchObject({ label: "Changed in the draft · 1 change" });
+    expect(brandPreviewCardText({ commands, written: { changes: [], stopped: {} } }).label).toBe("Nothing changed in the draft");
+    expect(brandPreviewCardText({ commands: [{ verb: "reset", args: {} }], written: { changes: ["A", "B"], stopped: null } }).label).toBe("Took back · 2 changes");
+  });
 });

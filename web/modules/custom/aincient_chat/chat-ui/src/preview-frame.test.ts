@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeHttpAdapter } from "./adapter";
-import { getBrandOverrides, resetBrandOverrides } from "./brand-state";
+import { clearBrandGlimpse, getBrandOverrides, getBrandPaint, resetBrandOverrides } from "./brand-state";
 
 /**
  * A live preview repaint must move the preview WITHOUT adding a transcript card.
@@ -16,13 +16,14 @@ import { getBrandOverrides, resetBrandOverrides } from "./brand-state";
  *
  * The fix is channel separation (DECISIONS 0381): the transient repaint is its
  * own event type. This pins both halves of that contract — the `preview` frame
- * applies and renders nothing, the `tool_call` frame renders — because either
- * half alone is a bug. A `preview` that didn't apply would freeze the preview;
+ * is painted and renders nothing, the `tool_call` frame renders — because either
+ * half alone is a bug. A `preview` that didn't paint would freeze the preview;
  * a `preview` that rendered would put the duplicate straight back.
  */
 
 afterEach(() => {
   resetBrandOverrides();
+  clearBrandGlimpse();
   vi.unstubAllGlobals();
 });
 
@@ -51,7 +52,7 @@ async function runTurn(): Promise<readonly { type: string }[]> {
 }
 
 describe("live preview frames", () => {
-  it("applies a preview frame to the draft and renders no card", async () => {
+  it("paints a preview frame over the draft and renders no card", async () => {
     stubStream([
       { type: "preview", data: { name: "brand_preview", arguments: { tokens: { "brand-primary": "oklch(0.58 0.18 40)" } } } },
       { type: "result", data: { text: "Warmed the palette up." } },
@@ -60,11 +61,13 @@ describe("live preview frames", () => {
 
     const content = await runTurn();
 
-    expect(getBrandOverrides()["brand-primary"]).toBe("oklch(0.58 0.18 40)");
+    expect(getBrandPaint().tokens["brand-primary"]).toBe("oklch(0.58 0.18 40)");
+    // Not an edit: the draft is shared, and only the turn's result goes into it.
+    expect(getBrandOverrides()).toEqual({});
     expect(content.filter((p) => p.type === "tool-call")).toHaveLength(0);
   });
 
-  it("applies a typed commands preview frame (the server's shape since A4)", async () => {
+  it("paints a typed commands preview frame (the server's shape since A4)", async () => {
     stubStream([
       {
         type: "preview",
@@ -79,7 +82,9 @@ describe("live preview frames", () => {
 
     const content = await runTurn();
 
-    expect(getBrandOverrides()["brand-primary"]).toBe("oklch(0.58 0.18 40)");
+    expect(getBrandPaint().tokens["brand-primary"]).toBe("oklch(0.58 0.18 40)");
+    // Not an edit: the draft is shared, and only the turn's result goes into it.
+    expect(getBrandOverrides()).toEqual({});
     expect(content.filter((p) => p.type === "tool-call")).toHaveLength(0);
   });
 

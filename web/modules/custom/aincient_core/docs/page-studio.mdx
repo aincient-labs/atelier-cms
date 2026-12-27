@@ -14,16 +14,9 @@ assistant previews, you decide.
 
 </Frame>
 
-{/* VIDEO PLACEHOLDER (hidden) — walkthrough pending; see docs/demo/video-index.md.
-    When filmed, restore the embed:
-    <Frame><iframe className="w-full aspect-video rounded-xl"
-      src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Atelier — Pages"
-      frameborder="0" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-      allowfullscreen></iframe></Frame> */}
-
 <Note>
-  The assistant never publishes on its own. It edits an **unsaved draft** held in your browser.
-  Your page goes live only when you press **Publish** in the room.
+  The assistant never publishes on its own. It edits the page's **shared draft**, not the live
+  page. Your page goes live only when you press **Publish** in the room.
 </Note>
 
 ## Open the room
@@ -83,42 +76,24 @@ preset lever. This keeps every page consistent with the identity you established
   The change flows through to every page automatically.
 </Tip>
 
-## One writer at a time
+## Work on it together
 
-When you open a page in the room, Atelier hands you the pen for that page. If the same
-page is already open somewhere else — another browser tab, or a teammate — that session
-holds the pen instead, and your studio shows a banner naming who has it and when they
-started:
-
-- *"Alex is editing this page in Pages, since 2:14 pm."* — someone else holds the pen.
-- *"You're editing this page in another tab (opened 2:14 pm)."* — it's you, elsewhere.
-
-Click **Take over** to move the pen to this room. The other session immediately loses it
-and can no longer save.
-
-<Note>
-  **Take over discards unsaved changes in the other session.** If the pen is held by your own
-  other tab, switch to it and **Publish** (or save your draft) first — anything unsaved there
-  is lost the moment you take over here.
-</Note>
-
-<Tip>
-  The pen follows the **page**, not the conversation. Open the same page in a second tab and
-  you'll be asked to take over — even when it's the same chat. Keep one tab per page to avoid
-  taking over from yourself.
-</Tip>
+A page has one shared draft, and everybody who opens the page edits that same draft, the assistant
+included. Your edits are shared as you type. If somebody else's work is already in the draft, Atelier
+shows you who it is before you join. See [Work on a page together](/collaboration).
 
 ## Publish or discard
 
 When the draft looks right:
 
-- **Publish** saves the page as a node, creates a revision, and gives you its URL. The
-  published page renders chrome-free at its own address.
-- **Discard** throws the draft away. You're asked to confirm first, so an unpublished page
-  is never wiped by accident.
+- **Publish** lists what changes on the live page, and who changed it. Say yes to the list and the
+  page goes live at its own address.
+- **Discard** drops everything since the last saved version. You're asked to confirm first, and work
+  by other people is [never thrown away](/collaboration#save-a-version-publish-discard).
+- **Earlier versions…**, in the menu beside the main button, puts an old version
+  [into the draft](/editorial-workflow#go-back-to-an-earlier-version).
 
-Re-opening a published page in the room loads its current content as a fresh draft, so you
-can iterate and publish again.
+Open a published page again whenever you want to change it, and publish again.
 
 <Note>
   **Publishing a brand-new page wraps up the conversation.** Once the page is live, that chat is

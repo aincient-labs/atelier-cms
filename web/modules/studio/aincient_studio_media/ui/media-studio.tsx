@@ -8,6 +8,7 @@ import {
   clearPendingName,
   consoleNav,
   deleteMedia,
+  mediaUsage,
   getEditSource,
   getMediaDetail,
   getPendingAlt,
@@ -19,6 +20,7 @@ import {
   saveMediaMetadata,
   subscribeMedia,
   subscribeRoom,
+  acceptOf,
 } from "@console/sdk";
 import { FocalPicker, type Focal } from "./focal-picker";
 
@@ -128,28 +130,34 @@ export function MediaStudio({ onClose: _onClose }: { onClose: () => void }) {
   const canGenerate =
     agentsForStudio("media").length > 0 && capabilityAvailable("draw");
 
+  // What an answer says belongs to the picture it was asked for, not to the one
+  // opened meanwhile.
+  const isOpen = (id: string | undefined) => getMediaDetail()?.id === id;
+
   const save = useCallback(async () => {
     if (!detail || !dirty) return;
     setSaving(true);
     setError(null);
     try {
       await saveMediaMetadata({ name: name.trim(), alt: alt.trim(), ...(focalMoved ? { focal } : {}) });
+      if (!isOpen(detail.id)) return;
       setSaved(true);
       window.setTimeout(() => setSaved(false), 1400);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (isOpen(detail.id)) setError(e instanceof Error ? e.message : String(e));
     } finally {
       setSaving(false);
     }
   }, [detail, dirty, name, alt, focal, focalMoved]);
 
   const onReplace = useCallback(async (file: File) => {
+    const id = getMediaDetail()?.id;
     setReplacing(true);
     setError(null);
     try {
       await replaceMediaFile(file);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (isOpen(id)) setError(e instanceof Error ? e.message : String(e));
     } finally {
       setReplacing(false);
     }
@@ -163,15 +171,24 @@ export function MediaStudio({ onClose: _onClose }: { onClose: () => void }) {
 
   const onDelete = useCallback(async () => {
     if (!detail) return;
-    if (!window.confirm(`Delete “${detail.name}”? This can’t be undone.`)) return;
     setBusy("delete");
     setError(null);
     try {
-      await deleteMedia();
+      const { placements, lockedDrafts } = await mediaUsage();
+      // Another image may have been opened while this was asked.
+      if (!isOpen(detail.id)) return;
+      if (placements.length > 0) {
+        throw new Error(`This image is still used, so it can’t be deleted. Remove it from these first: ${placements.join(", ")}.`);
+      }
+      const locked = lockedDrafts.length > 0 ? ` It also disappears from locked drafts of: ${lockedDrafts.join(", ")}.` : "";
+      if (!window.confirm(`Delete “${detail.name}”? This can’t be undone.${locked}`)) return;
+      if (!(await deleteMedia())) return;
       // The item is gone — back to the shelf (the family's browse room).
       consoleNav.enterRoom({ kind: "shelf" });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (isOpen(detail.id)) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      // The rail stays mounted: the next image opened must not find it busy.
       setBusy(null);
     }
   }, [detail]);
@@ -179,14 +196,16 @@ export function MediaStudio({ onClose: _onClose }: { onClose: () => void }) {
   const onReplaceOriginal = useCallback(async () => {
     if (!canReplaceOriginal) return;
     if (!window.confirm("Replace the original image with this edit? Every page using the original updates.")) return;
+    const id = getMediaDetail()?.id;
     setBusy("replace-original");
     setError(null);
     try {
       await replaceOriginalWithCurrent();
+      if (!isOpen(id)) return;
       setSaved(true);
       window.setTimeout(() => setSaved(false), 1400);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (isOpen(id)) setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }
@@ -266,28 +285,34 @@ export function MediaStudio({ onClose: _onClose }: { onClose: () => void }) {
             />
           </label>
 
-          {focal && (
+          {detail.may_change && focal && (
             <FocalPicker src={detail.preview} value={focal} onChange={(next) => { setFocal(next); setSaved(false); }} />
           )}
 
-          <div className="ain-field">
-            <span className="ain-field__label">File</span>
-            <Button
-              type="button"
-              className="ain-media-studio__replace"
-              onClick={() => fileInput.current?.click()}
-              disabled={replacing}
-              title="Replace the image file (keeps the same token — every page using it updates)"
-            >
-              {replacing ? <SpinnerIcon className="ain-spin" /> : <UploadIcon />}
-              <span>{replacing ? "Replacing…" : "Replace file"}</span>
-            </Button>
-            <span className="ain-field__hint">
-              Swaps the picture while keeping the same reference, so pages using it update automatically.
-            </span>
-          </div>
+          {detail.may_change ? (
+            <div className="ain-field">
+              <span className="ain-field__label">File</span>
+              <Button
+                type="button"
+                className="ain-media-studio__replace"
+                onClick={() => fileInput.current?.click()}
+                disabled={replacing}
+                title="Replace the image file (keeps the same token — every page using it updates)"
+              >
+                {replacing ? <SpinnerIcon className="ain-spin" /> : <UploadIcon />}
+                <span>{replacing ? "Replacing…" : "Replace file"}</span>
+              </Button>
+              <span className="ain-field__hint">
+                Swaps the picture while keeping the same reference, so pages using it update automatically.
+              </span>
+            </div>
+          ) : (
+            <p className="ain-field__hint">
+              You can change the name and alt text. Replacing the picture needs more rights than your account has.
+            </p>
+          )}
 
-          {canReplaceOriginal && (
+          {detail.may_change && canReplaceOriginal && (
             <div className="ain-field">
               <span className="ain-field__label">Original image</span>
               <Button
@@ -306,26 +331,28 @@ export function MediaStudio({ onClose: _onClose }: { onClose: () => void }) {
             </div>
           )}
 
-          <div className="ain-field ain-media-studio__danger">
-            <span className="ain-field__label">Delete</span>
-            <Button
-              type="button"
-              className="ain-media-studio__delete"
-              onClick={() => void onDelete()}
-              disabled={busy !== null}
-              title="Delete this image"
-            >
-              {busy === "delete" ? <SpinnerIcon className="ain-spin" /> : <TrashIcon />}
-              <span>{busy === "delete" ? "Deleting…" : "Delete image"}</span>
-            </Button>
-            <span className="ain-field__hint">
-              Removes this image for good. Pages that still reference it will show nothing in its place.
-            </span>
-          </div>
+          {detail.may_delete && (
+            <div className="ain-field ain-media-studio__danger">
+              <span className="ain-field__label">Delete</span>
+              <Button
+                type="button"
+                className="ain-media-studio__delete"
+                onClick={() => void onDelete()}
+                disabled={busy !== null}
+                title="Delete this image"
+              >
+                {busy === "delete" ? <SpinnerIcon className="ain-spin" /> : <TrashIcon />}
+                <span>{busy === "delete" ? "Deleting…" : "Delete image"}</span>
+              </Button>
+              <span className="ain-field__hint">
+                Removes this image for good. Not possible while a page, block, the logo or the header and footer still use it.
+              </span>
+            </div>
+          )}
         </div>
       )}
 
-      <input ref={fileInput} type="file" accept="image/*" hidden onChange={onFile} />
+      <input ref={fileInput} type="file" accept={acceptOf("picture")} hidden onChange={onFile} />
     </section>
   );
 }

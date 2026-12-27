@@ -276,25 +276,6 @@ final class DesignTokens {
   }
 
   /**
-   * The token names an agent/specialist is ALLOWED to set, in declaration order
-   * — every token minus the ones it must not (derived rungs) or cannot
-   * (internal preset-driven multipliers) write. The authoritative allow-list for
-   * the slice validator's error text and the specialist prompts (so "valid
-   * names" never drifts from the registry).
-   *
-   * @return string[]
-   */
-  public function settableNames(): array {
-    $names = [];
-    foreach ($this->all() as $name => $def) {
-      if (empty($def['derived']) && empty($def['internal'])) {
-        $names[] = $name;
-      }
-    }
-    return $names;
-  }
-
-  /**
    * A one-line description of what each tier is FOR and what it may reference —
    * the naming convention, stated so the agent reasons about WHICH tier to edit
    * rather than memorising names. The tier lives in the manifest STRUCTURE (and

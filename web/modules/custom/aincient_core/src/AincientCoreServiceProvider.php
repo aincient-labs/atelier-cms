@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_core;
 
+use Drupal\aincient_core\Logger\QuietExceptionLogging;
 use Drupal\Core\DependencyInjection\ContainerBuilder;
 use Drupal\Core\DependencyInjection\ServiceProviderBase;
 use Drupal\aincient_core\Inference\SymfonyAiReasoner;
@@ -25,6 +26,10 @@ class AincientCoreServiceProvider extends ServiceProviderBase {
    */
   public function alter(ContainerBuilder $container): void {
     $this->bindReasoner($container);
+    // Uncaught exceptions reach the error log without their message (0668).
+    if ($container->hasDefinition('exception.logger')) {
+      $container->getDefinition('exception.logger')->setClass(QuietExceptionLogging::class);
+    }
   }
 
   /**

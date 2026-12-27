@@ -127,3 +127,45 @@ aincient_core.pricing:
           note:
             type: string
             label: 'Anything a reader needs to know to judge the rate'
+
+# Shared drafts policy (docs/shared-drafts.md, 0624, 0627). Optional: absent,
+# DraftPolicy uses its defaults; a value never goes past the engine ceiling.
+aincient_core.shared_drafts:
+  type: config_object
+  label: 'Shared drafts policy'
+  mapping:
+    limits:
+      type: mapping
+      label: 'Front door limits'
+      mapping:
+        changes:
+          type: integer
+          label: 'Most changes in one batch'
+        change_bytes:
+          type: integer
+          label: 'Most bytes one change may take, as JSON'
+        per_minute:
+          type: integer
+          label: 'Most batches one channel may send a minute'
+        channels_per_hour:
+          type: integer
+          label: 'Most channels one account may open an hour'
+    cleanup:
+      type: mapping
+      label: 'Cleanup'
+      mapping:
+        delete_locked:
+          type: boolean
+          label: 'Delete locked drafts after the retention'
+        retention_days:
+          type: integer
+          label: 'Days a locked draft is kept'
+        keep_latest_locked:
+          type: boolean
+          label: "Keep each page's latest locked draft while the page exists"
+        keep_idle_active:
+          type: boolean
+          label: 'Keep idle active drafts'
+        idle_days:
+          type: integer
+          label: 'Days without changes after which an active draft with nothing unrecorded ends'

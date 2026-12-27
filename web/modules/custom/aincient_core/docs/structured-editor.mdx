@@ -5,16 +5,9 @@ description: "Edit any section's fields directly in the Pages room — no chat r
 
 You and the assistant edit the same draft, and you don't have to use chat to do it.
 
-{/* VIDEO PLACEHOLDER (hidden) — walkthrough pending; see docs/demo/video-index.md.
-    When filmed, restore the embed:
-    <Frame><iframe className="w-full aspect-video rounded-xl"
-      src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Atelier — structured section editor"
-      frameborder="0" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-      allowfullscreen></iframe></Frame> */}
-
 <Note>
   The assistant never publishes on its own. Every edit — from chat or from the editor — updates
-  an **unsaved draft** and re-renders the preview. Your page goes live only when you click
+  the page's **shared draft** and re-renders the preview. Your page goes live only when you click
   **Publish**.
 </Note>
 
@@ -47,22 +40,32 @@ Studio hero above its "Meet the growers" story is instant and visible.
 Open a card and you edit that section's fields directly. Depending on the section, you'll
 find:
 
-- **Tone** — an enum control with `default`, `muted`, `brand`, and `inverted`. Adjacent
-  sections auto-alternate so a page never blurs together.
-- **Card tone** — on pricing, features, testimonials and team: the cards' own colour, from the same
+- **Background** (`tone`) — Plain, Soft, Brand colour or Contrast, each shown as a swatch in your
+  site's own colours. On stats and features, Automatic
+  switches between Plain and Soft down the page.
+- **Card background** (`card_tone`) — on pricing, features, testimonials and team: the cards' own colour, from the same
   four tones, for example light cards on a `brand` section. **Automatic** (the default) picks a card
   style that suits the section; on team, setting a tone shows each person on a card.
-- **Variant** — an enum control for a section's named arrangement, such as a split or
-  centered hero.
-- **Anchor** — a slug (`pricing`) that makes the section a link target: any link field can
+- **Layout** (`variant`) — the section's arrangement, such as a hero with text only or with an
+  image. Two to four short choices are buttons; longer lists are a menu.
+- **Link name for this section** (`anchor`) — a slug (`pricing`) that makes the section a link target: any link field can
   point at it as `#pricing`. Available on every section, under Appearance.
-- **Repeatable rows** — add, remove, and reorder items like feature cards or pricing tiers.
+- **Repeatable rows** — add, remove, and reorder items like feature cards or pricing plans. Longer
+  rows fold to one line with their first words and their picture; click a row to open it. A small
+  square marks a row with unsaved changes.
+- **Icon** — on features: choose a symbol from the grid, or type your own symbol or emoji.
 - **Accordion panels** — the expandable panels of an accordion section.
 - **Media and block pickers** — choose an image or a reusable block by reference.
-- **Multiline text** — longer copy fields such as a subheading or body paragraph.
+- **Longer text** — a sub-heading, body text, answer, quote or caption gets a box that grows as you
+  type. Press Enter for a line break; it shows on the page. Select words and use the **Bold**,
+  **Italic** or **Link** button above the box, or press Ctrl/⌘ B or I. The same button takes bold or
+  italic off again. The box shows the formatting as Markdown, such as `**bold**`.
 - **Toggles** — on/off switches for a section's options.
 
-For example, set the Fernway hero's **variant** to split, its **tone** to `brand`, and add
+The form shows only fields that do something: a text-only section has no image field, and a carousel
+has no columns. What you entered stays saved and comes back when you switch the layout back.
+
+For example, set the Fernway hero's **Layout** to Text and image, its **Background** to Brand colour, and add
 two rows to the features grid ("Repotting clinic", "Plant-sitting") — all without typing a
 sentence of chat.
 
@@ -81,8 +84,9 @@ Every unsaved edit is marked so you always know what you've touched:
   edits.
 - Each card shows its own **dirty count**, and the room shows a **total** across the page.
 
-Nothing is saved until you **Publish**. Until then the live site is untouched, and you can
-revert field by field or **Discard** the whole draft.
+The live site is untouched until you **Publish**. Until then you can revert field by field or
+**Discard** your changes. On a page, other people see your edits as you make them: see
+[Work on a page together](/collaboration).
 
 <CardGroup cols={2}>
 

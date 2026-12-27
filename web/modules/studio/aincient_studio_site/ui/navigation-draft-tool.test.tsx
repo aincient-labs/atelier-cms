@@ -36,7 +36,6 @@ function draft(): ChromeDraft {
       favicon: "",
       site: { mail: "", front: "entity:node:1", page_403: "", page_404: "" },
     },
-    privacy: { font_delivery: "google" },
     menus: {
       main: [
         { title: "Home", url: "/", enabled: true },
@@ -142,5 +141,14 @@ describe("NavigationDraftCard", () => {
     render(<NavigationDraftCard payload={payload} toolCallId="t2" />);
     expect(screen.getByText(/Added 1 of 1/)).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("a mark from before 0.45.0 does not make a new card look applied", async () => {
+    window.localStorage.setItem("ain-navigation-applied:navigation_draft-0", "[]");
+    window.localStorage.setItem("ain-redirects-applied:redirects_draft-1", "[]");
+    window.localStorage.setItem("ain-navigation-applied:toolu_1", "[]");
+    vi.resetModules();
+    await import("./navigation-draft-tool");
+    expect(Object.keys(window.localStorage).filter((k) => k.includes("-applied:"))).toEqual(["ain-navigation-applied:toolu_1"]);
   });
 });

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_chat\Account;
 
+use Drupal\aincient_core\File\ImageUploadValidator;
+use Drupal\aincient_core\WorkingCopy\Access\DraftPeople;
 use Drupal\Core\Datetime\DateFormatterInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Entity\FieldableEntityInterface;
@@ -37,8 +39,8 @@ final class ViewerCard {
   /**
    * The user.data module bucket + key holding the earned display name.
    */
-  public const NAME_MODULE = 'aincient_chat';
-  public const NAME_KEY = 'display_name';
+  public const NAME_MODULE = DraftPeople::NAME_MODULE;
+  public const NAME_KEY = DraftPeople::NAME_KEY;
 
   /**
    * Longest earned name we store — a chrome budget, not an identity limit.
@@ -51,6 +53,28 @@ final class ViewerCard {
     private readonly FileUrlGeneratorInterface $fileUrlGenerator,
     private readonly UserDataInterface $userData,
   ) {}
+
+  /**
+   * The types and the size a photo may have, as its field says; NULL when this
+   * site has none.
+   *
+   * @return array{0: string, 1: ?string}|null
+   */
+  public static function photoSettings(FieldableEntityInterface $user): ?array {
+    if (!$user->hasField('user_picture')) {
+      return NULL;
+    }
+    $settings = $user->get('user_picture')->getSettings();
+    return [(string) ($settings['file_extensions'] ?? 'png gif jpg jpeg webp avif'), $settings['max_filesize'] ?? NULL];
+  }
+
+  /**
+   * What a new photo may be ({@see ImageUploadValidator::limits()}).
+   */
+  public function photoLimits(AccountInterface $account): ?array {
+    $settings = self::photoSettings($this->entityTypeManager->getStorage('user')->load($account->id()));
+    return $settings === NULL ? NULL : ImageUploadValidator::limits(...$settings);
+  }
 
   /**
    * The identity card for the given account.

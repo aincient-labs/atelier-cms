@@ -50,6 +50,11 @@ final class StudioSections {
         'label' => t('Model rates'),
         'description' => t('What each model costs per million tokens, and which roles are charged at it.'),
       ],
+      'run_records' => [
+        'route' => 'aincient_chat.run_records',
+        'label' => t('Assistant records'),
+        'description' => t('How long the site keeps what the assistants did step by step, and the space it takes.'),
+      ],
       'mail' => [
         'route' => 'aincient_mail.settings',
         'label' => t('Mail delivery'),

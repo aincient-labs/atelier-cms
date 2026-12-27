@@ -8,6 +8,9 @@ import { parseUrl } from "./console-url";
 import { roomStudio } from "./rooms-core";
 import { loadStudio, preloadStudios } from "./studio-loader";
 import { installCsrfFetch } from "./csrf";
+import { ConsoleNotice } from "./console-notice";
+import { UndoNotice } from "./undo";
+import { SignedOutNotice } from "./signed-out";
 import "./styles.css";
 
 /**
@@ -83,6 +86,9 @@ function mount(): void {
     <StrictMode>
       <ErrorBoundary label="console-root" fallback={(retry) => <ConsoleCrash retry={retry} />}>
         {root}
+        <SignedOutNotice />
+        <ConsoleNotice />
+        <UndoNotice />
       </ErrorBoundary>
     </StrictMode>,
   );

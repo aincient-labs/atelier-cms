@@ -14,9 +14,6 @@ aincient_pages.brand:
       sequence:
         type: string
         label: 'Family name'
-    font_delivery:
-      type: string
-      label: 'Brand font delivery (google = consent-gated Google Fonts | selfhost = vendored to our origin)'
     status:
       type: mapping
       label: 'Brand design-intent status (shared by the studio + the brand agent)'

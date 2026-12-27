@@ -28,11 +28,7 @@ beforeEach(() => {
       const method = init?.method ?? "GET";
       calls.push({ path, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       const failed = path === failPath;
-      return {
-        ok: !failed,
-        status: failed ? 422 : 200,
-        json: async () => (failed ? { error: "/x already redirects. Edit that redirect instead." } : {}),
-      } as unknown as Response;
+      return new Response(JSON.stringify(failed ? { error: "/x already redirects. Edit that redirect instead." } : {}), { status: failed ? 422 : 200 });
     }),
   );
 });
@@ -83,6 +79,55 @@ describe("RedirectsDraftCard", () => {
     await screen.findByText("Applied 2 of 3 changes");
     expect(screen.getByText(/Can’t apply: \/x already redirects/)).toBeTruthy();
     expect(calls.map((c) => c.path)).toEqual(["/redirects", "/redirects/5", "/redirects/7"]);
+  });
+
+  it("the server does not answer: what is left can be applied later, and only that", async () => {
+    const usual = vi.mocked(fetch).getMockImplementation()!;
+    let down = true;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (down && String(url).endsWith("/redirects/5")) throw new TypeError("line");
+      return usual(url, init);
+    });
+    render(<RedirectsDraftCard payload={{ changes }} toolCallId="t6" />);
+    fireEvent.click(screen.getByRole("button", { name: "Apply 3 changes" }));
+    await screen.findByText("Applied 1 of 3 changes");
+    expect(screen.getByText(/not tried yet/)).toBeTruthy();
+    down = false;
+    cleanup();
+    calls = [];
+    render(<RedirectsDraftCard payload={{ changes }} toolCallId="t6" />);
+    fireEvent.click(screen.getByRole("button", { name: "Apply the other 2" }));
+    await screen.findByText("Applied 3 of 3 changes");
+    expect(calls.map((c) => c.path)).toEqual(["/redirects/5", "/redirects/7"]);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("signed out: nothing is lost, it goes on after signing in", async () => {
+    const usual = vi.mocked(fetch).getMockImplementation()!;
+    let out = true;
+    vi.mocked(fetch).mockImplementation(async (url, init) => (out && init?.method ? new Response("", { status: 401 }) : usual(url, init)));
+    render(<RedirectsDraftCard payload={{ changes }} toolCallId="t7" />);
+    fireEvent.click(screen.getByRole("button", { name: "Apply 3 changes" }));
+    await screen.findByText("Applied 0 of 3 changes");
+    out = false;
+    fireEvent.click(screen.getByRole("button", { name: "Apply the other 3" }));
+    await screen.findByText("Applied 3 of 3 changes");
+  });
+
+  it("one that was done without an answer is not called impossible the second time", async () => {
+    const usual = vi.mocked(fetch).getMockImplementation()!;
+    let lost = true;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (init?.method !== "DELETE") return usual(url, init);
+      if (lost) throw new TypeError("line");
+      return new Response(JSON.stringify({ error: "That redirect no longer exists." }), { status: 404 });
+    });
+    render(<RedirectsDraftCard payload={{ changes }} toolCallId="t8" />);
+    fireEvent.click(screen.getByRole("button", { name: "Apply 3 changes" }));
+    await screen.findByText("Applied 2 of 3 changes");
+    lost = false;
+    fireEvent.click(screen.getByRole("button", { name: "Apply the other 1" }));
+    await screen.findByText("Applied 3 of 3 changes");
   });
 
   it("remembers it was applied, and Dismiss changes nothing", async () => {

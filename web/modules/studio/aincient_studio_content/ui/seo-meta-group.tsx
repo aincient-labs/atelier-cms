@@ -43,7 +43,8 @@ function commitMeta(key: keyof PageMeta, value: string): void {
   const meta: PageMeta = { ...(draft.meta ?? {}) };
   if (value.trim()) meta[key] = value;
   else delete meta[key];
-  setPageDraft({ ...draft, meta });
+  // None left is the same as never any.
+  setPageDraft({ ...draft, meta: Object.keys(meta).length > 0 ? meta : undefined });
 }
 
 export function SeoMetaGroup({ baseline }: { baseline?: PageMeta }) {
@@ -136,8 +137,7 @@ function useCanonicalWarning(value: string, pageUrl: string | null | undefined):
     const ctl = new AbortController();
     const t = window.setTimeout(() => {
       checkCanonicalTarget(path, ctl.signal)
-        .then((status) => setResult({ path, status }))
-        .catch(() => {});
+        .then((status) => ctl.signal.aborted || setResult({ path, status }));
     }, 400);
     return () => {
       window.clearTimeout(t);

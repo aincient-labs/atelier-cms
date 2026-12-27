@@ -14,28 +14,21 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
- * AIncient Command: preview brand design tokens in the user's LIVE preview.
+ * AIncient Command: change the brand in the draft the user is watching.
  *
- * The branding agent's ONLY edit tool — and it writes NOTHING to the live site.
- * Brand direction can only ever be changed server-side through the Brand studio
- * (there is no "set brand" tool); the agent's job is to drive that studio's live
- * preview. This emits the validated change as a typed Identity command batch
- * in a generative-UI widget envelope
- * (`{"__widget__": "brand_preview", "payload": {"commands": […]}}`, see
- * {@see BrandPreviewApplier::commands()}). The dispatcher
- * harvests it out of the agent's tool results; the `brand_preview` widget applies
- * the tokens to the SAME unsaved-draft store the brand-studio sliders write, so
- * the user's live preview reskins instantly and the change shows as an unsaved
- * edit in the studio. The one deliberate global write stays the studio's Publish
- * button — so the agent can iterate freely ("make it neon" → "now a hotter
- * accent") without ever touching the running site.
+ * The branding agent's ONLY edit tool — and it writes NOTHING to the live site:
+ * only a person publishes. The validated change goes into the brand's shared
+ * draft, as the assistant of this person ({@see BrandPreviewApplier::commit()}).
+ * Without an open draft it travels as a typed command batch in the
+ * `brand_preview` widget envelope ({@see BrandPreviewApplier::commands()}), and
+ * the console applies it when the Identity studio opens.
  *
  * Token values are validated per type by {@see DesignTokens::validate} (the same
- * registry gate the studio's Publish endpoint uses), so only tier-legal CSS
+ * registry gate the shared draft uses), so only tier-legal CSS
  * reaches the client. The token names + types are listed in the agent's prompt.
  *
  * @see \Drupal\aincient_brand\Plugin\AiCapability\BrandPicker
- * @see \Drupal\aincient_brand\Controller\BrandController::save()
+ * @see \Drupal\aincient_brand\BrandDraftWriter
  */
 #[Capability(
   id: 'aincient_brand:preview_brand',
@@ -84,17 +77,17 @@ final class PreviewBrand extends CapabilityBase implements ExecutableCapabilityI
    * its envelope (or surface its error) as the readable output the model reads.
    */
   public function execute(): void {
-    if (!$this->currentUser->hasPermission('administer aincient pages')) {
+    if (!self::mayUseStudio($this->currentUser, 'design_system')) {
       $this->result = 'Error: you do not have permission to change the site brand.';
       return;
     }
 
-    $envelope = $this->applier->apply([
+    $envelope = $this->applier->commit($this->applier->apply([
       'presets_json' => $this->getContextValue('presets_json'),
       'tokens_json' => $this->getContextValue('tokens_json'),
       'fonts' => $this->getContextValue('fonts'),
       'reset' => $this->getContextValue('reset'),
-    ]);
+    ]));
 
     $this->result = isset($envelope['error'])
       ? (string) $envelope['error']

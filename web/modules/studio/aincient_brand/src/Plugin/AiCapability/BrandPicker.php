@@ -73,7 +73,7 @@ final class BrandPicker extends CapabilityBase implements ExecutableCapabilityIn
    * {@inheritdoc}
    */
   public function execute(): void {
-    if (!$this->currentUser->hasPermission('administer aincient pages')) {
+    if (!self::mayUseStudio($this->currentUser, 'design_system')) {
       $this->result = 'Error: you do not have permission to change the site brand.';
       return;
     }

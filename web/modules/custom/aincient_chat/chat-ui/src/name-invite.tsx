@@ -1,3 +1,4 @@
+import { request } from "./request";
 import { useState, useSyncExternalStore } from "react";
 import { settings } from "./adapter";
 import { apiUrl } from "./console-config";
@@ -44,14 +45,7 @@ export function NameInvite() {
     // Best-effort and non-blocking. The server sanitises and the account pane can
     // always correct it later, so there is nothing here worth blocking on — and
     // nothing worth an error state either (see the docblock).
-    void fetch(apiUrl("/account"), {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: offered }),
-    })
-      .catch(() => {})
-      .finally(() => {
+    void request(apiUrl("/account"), { json: { name: offered }, limit: "quick" }).then(() => {
         setSaving(false);
         settleNameInvite();
       });

@@ -24,6 +24,7 @@ export function Menu({
   align = "end",
   sideOffset = 4,
   className,
+  onCloseAutoFocus,
 }: {
   trigger: ReactElement;
   children: ReactNode;
@@ -31,6 +32,8 @@ export function Menu({
   align?: "start" | "center" | "end";
   sideOffset?: number;
   className?: string;
+  /** The menu is gone and the focus about to return; `preventDefault()` keeps it from that. */
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   const container = usePortalContainer();
   const [open, setOpen] = useState(false);
@@ -39,6 +42,7 @@ export function Menu({
       <M.Trigger asChild data-open={open || undefined}>{trigger}</M.Trigger>
       <M.Portal container={container}>
         <M.Content className={cx("ain-menu ain-menu--anchored", className)} align={align} sideOffset={sideOffset} collisionPadding={12}
+          onCloseAutoFocus={onCloseAutoFocus}
           // Radix names the menu by its trigger (aria-labelledby); an explicit
           // label replaces that rather than losing to it.
           {...(label ? { "aria-label": label, "aria-labelledby": undefined } : {})}

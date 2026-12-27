@@ -50,6 +50,15 @@ function offeredDef(component: string, manifest: RetiredSlotManifest): RetiredSl
 }
 
 /**
+ * Whether the site has no such component any more (its pack was removed). The
+ * server keeps the section as it is stored; it shows again with its pack (0645).
+ */
+export function notInstalled(section: RetiredSlotSection, manifest: RetiredSlotManifest | null | undefined): boolean {
+  if (!manifest?.sections || !manifest.retired) return false;
+  return !offeredDef(section.component, manifest) && !manifest.retired.some((d) => d.component === section.component);
+}
+
+/**
  * Why a section is no longer offered, in plain language — or null when it is
  * still fully offered (or the manifest can't tell).
  */

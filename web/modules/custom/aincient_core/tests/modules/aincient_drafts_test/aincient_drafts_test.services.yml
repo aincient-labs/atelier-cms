@@ -1,0 +1,16 @@
+services:
+  # A stand-in for a token/OAuth login: never use outside tests.
+  aincient_drafts_test.token_auth:
+    class: Drupal\aincient_drafts_test\TestTokenAuth
+    arguments: ['@entity_type.manager']
+    tags:
+      - { name: authentication_provider, provider_id: aincient_drafts_test_token, priority: 200, global: TRUE }
+  # A made-up kind of document: no node, no language, no variant.
+  aincient_drafts_test.note:
+    class: Drupal\aincient_drafts_test\NoteDraft
+    arguments: ['@database']
+  aincient_drafts_test.note_kind:
+    class: Drupal\aincient_core\WorkingCopy\WorkingCopyKind
+    arguments: ['note', '@aincient_drafts_test.note', '@aincient_drafts_test.note', '@aincient_drafts_test.note']
+    tags:
+      - { name: aincient_core.working_copy_kind }

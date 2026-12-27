@@ -116,6 +116,19 @@ final class ToolCallCodecTest extends TestCase {
   }
 
   /**
+   * Google's signature stands beside the call, not in it, and is kept.
+   */
+  public function testTheSignatureOfAGeminiCallIsKept(): void {
+    $raw = ['candidates' => [['content' => ['parts' => [
+      ['functionCall' => ['name' => 'a'], 'thoughtSignature' => 'c2ln'],
+      ['functionCall' => ['name' => 'b']],
+    ]]]]];
+    $decoded = $this->codec->decode($raw, ToolCallCodec::GEMINI);
+    self::assertSame('c2ln', $decoded[0]['signature']);
+    self::assertArrayNotHasKey('signature', $decoded[1]);
+  }
+
+  /**
    * A plain text answer carries no tool-call markers and detects as none.
    *
    * The false-positive guard: '' is the signal to leave the config-trusted

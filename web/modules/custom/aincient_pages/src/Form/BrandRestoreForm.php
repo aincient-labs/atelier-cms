@@ -54,7 +54,9 @@ final class BrandRestoreForm extends ConfirmFormBase {
   }
 
   public function getDescription(): \Stringable|string {
-    return $this->t('This replaces the current brand (colours, typography, logo, fonts, footer note) with the saved snapshot and applies it to every page immediately. The current brand is kept in history, so you can switch back.');
+    return ($this->revisionId ? $this->revisioner->read($this->revisionId)['identity'] ?? NULL : NULL) === NULL
+      ? $this->t('This entry holds the design only: colours, typography and fonts. They replace the current ones on every page immediately; name, texts, logo and footer note stay as they are now. The current brand is kept in history, so you can switch back.')
+      : $this->t('This replaces the current brand (colours, typography, fonts, name, texts, logo, footer note) with the saved one and applies it to every page immediately. The current brand is kept in history, so you can switch back. To look at it first, open Identity and choose “Earlier versions”: it goes into the draft there.');
   }
 
   public function getConfirmText(): \Stringable|string {
@@ -67,7 +69,7 @@ final class BrandRestoreForm extends ConfirmFormBase {
 
   public function submitForm(array &$form, FormStateInterface $form_state): void {
     if ($this->revisionId !== NULL && $this->revisioner->restore($this->revisionId)) {
-      $this->messenger()->addStatus($this->t('Brand restored. The new look applies to every page immediately.'));
+      $this->messenger()->addStatus($this->t('Brand restored. It applies to every page immediately.'));
     }
     else {
       $this->messenger()->addError($this->t('That brand revision could not be restored.'));

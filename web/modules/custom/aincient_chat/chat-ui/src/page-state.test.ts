@@ -1,18 +1,14 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * The review-loop half of page-state (DECISIONS 0453): the shared baseline and
- * the per-field origin map. The store's network and lock edges are stubbed —
+ * the per-field origin map. The store's network edge is stubbed, on a block, which has no
+ * shared draft —
  * these cases are about what the store remembers, not the transport.
  */
-vi.mock("./page-lock", () => ({
-  acquireLock: vi.fn(async () => undefined),
-  releaseLock: vi.fn(async () => undefined),
-  lockToken: () => null,
-  markLockLost: vi.fn(),
-}));
 vi.mock("./flow", () => ({ ensureStudio: vi.fn(), activeStudioKey: () => "checks" }));
-vi.mock("./console-config", () => ({ apiUrl: (path: string) => `/atelier${path}` }));
+vi.mock("./console-config", () => ({ apiUrl: (path: string) => `/atelier${path}`, csrfTokenUrl: () => "" }));
 
 const loaded = {
   type: "landing",
@@ -39,7 +35,7 @@ beforeEach(async () => {
     }),
   );
   store = await import("./page-state");
-  await store.loadPageIntoStudio("5", null, "checks");
+  await store.loadBlockIntoStudio("5", null);
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -51,12 +47,21 @@ describe("baseline", () => {
     expect(store.getPageBaseline()).toEqual(loaded);
   });
 
+  it("says what a missing component's namesake replaces", async () => {
+    const page = (...components: string[]) => ({ ...draft(), sections: components.map((component, i) => ({ id: `s${i}`, component, props: {} })) });
+    await store.saveDraft(page("gone_pack:quote", "gone_pack:promo"), "block", "5", null);
+    await store.saveDraft(page("quote", "gone_pack:promo"), "block", "5", null);
+    const sent = (bodies[bodies.length - 1]?.schema as { sections: { from?: string }[] }).sections;
+    expect(sent.map((s) => s.from)).toEqual(["gone_pack:quote", undefined]);
+    expect(store.getPageBaseline()?.sections?.[0]).not.toHaveProperty("from");
+  });
+
   it("moves to the saved schema after a save, and notifies", async () => {
     const seen = vi.fn();
     store.subscribePageBaseline(seen);
     const next = { ...draft(), title: "Home, saved" };
     store.setPageDraft(next);
-    await store.saveDraft(next, "page", "5", null);
+    await store.saveDraft(next, "block", "5", null);
     expect(store.getPageBaseline()).toEqual(next);
     expect(seen).toHaveBeenCalled();
   });
@@ -84,7 +89,7 @@ describe("origins", () => {
   it("rides the save as `origin` and clears after it", async () => {
     store.setPageDraft({ ...draft(), meta: { description: "By the agent" } }, { source: "agent" });
     store.setPageDraft({ ...draft(), title: "By you" });
-    await store.saveDraft(draft(), "page", "5", null);
+    await store.saveDraft(draft(), "block", "5", null);
     expect(bodies[bodies.length - 1]?.origin).toEqual({ agent: ["meta.description"], user: ["title"] });
     expect(store.getPageOrigins().size).toBe(0);
   });
@@ -92,7 +97,7 @@ describe("origins", () => {
   it("keeps the origin of a field changed again while the save was in flight", async () => {
     store.setPageDraft({ ...draft(), title: "First" }, { source: "agent" });
     const sent = draft();
-    const save = store.saveDraft(sent, "page", "5", null);
+    const save = store.saveDraft(sent, "block", "5", null);
     store.setPageDraft({ ...draft(), title: "Second" }, { source: "agent" });
     await save;
     expect(store.getPageOrigins().get("title")).toBe("agent");
@@ -100,12 +105,12 @@ describe("origins", () => {
 
   it("clears on a reload", async () => {
     store.setPageDraft({ ...draft(), title: "Agent" }, { source: "agent" });
-    await store.loadPageIntoStudio("5", null, "checks");
+    await store.loadBlockIntoStudio("5", null);
     expect(store.getPageOrigins().size).toBe(0);
   });
 
   it("sends no origin when nothing changed", async () => {
-    await store.saveDraft(draft(), "page", "5", null);
+    await store.saveDraft(draft(), "block", "5", null);
     expect(bodies[bodies.length - 1]).not.toHaveProperty("origin");
   });
 });

@@ -89,7 +89,6 @@ final class ConsoleChatReachTest extends KernelTestBase {
       'site.page_404',
       'menus.main',
       'menus.footer',
-      'privacy.font_delivery',
     ] as $key) {
       $this->assertNotContains($key, $reach);
     }

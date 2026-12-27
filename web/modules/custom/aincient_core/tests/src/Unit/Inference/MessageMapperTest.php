@@ -9,6 +9,8 @@ use Drupal\aincient_core\Inference\MessageMapper;
 use Drupal\flowdrop\DTO\Reason\ReasonMessage;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\AI\Platform\Bridge\Gemini\Contract\GeminiContract;
+use Symfony\AI\Platform\Bridge\Gemini\Gemini;
 use Symfony\AI\Platform\Message\AssistantMessage;
 use Symfony\AI\Platform\Message\Role;
 use Symfony\AI\Platform\Message\SystemMessage;
@@ -74,6 +76,36 @@ final class MessageMapperTest extends TestCase {
     self::assertSame('call_1', $messages[1]->getToolCalls()[0]->getId());
     self::assertInstanceOf(ToolCallMessage::class, $messages[2]);
     self::assertSame('call_1', $messages[2]->getToolCall()->getId());
+  }
+
+  /**
+   * What Google needs back in a turn with tools: the name of the tool a result
+   * belongs to, and the signature of the call, as it sent it. Without either it
+   * refuses the whole turn, so no assistant can use a tool.
+   */
+  public function testATurnWithToolsIsCompleteForGoogle(): void {
+    $bag = $this->mapper()->toMessageBag('', [
+      new ReasonMessage('user', 'go'),
+      new ReasonMessage('assistant', '', [
+        ['name' => 'list_pages', 'args' => ['limit' => 5], 'tool_call_id' => 'c1', 'signature' => 'c2ln'],
+        ['name' => 'list_media', 'args' => [], 'tool_call_id' => 'c2'],
+      ]),
+      new ReasonMessage('tool', 'Home', [], 'c1'),
+      new ReasonMessage('tool', 'none', [], 'c2'),
+    ]);
+    $sent = GeminiContract::create()->createRequestPayload(new Gemini('gemini-3.8-flash'), $bag);
+
+    self::assertSame([
+      ['functionCall' => ['id' => 'c1', 'name' => 'list_pages', 'args' => ['limit' => 5]], 'thoughtSignature' => 'c2ln'],
+      ['functionCall' => ['id' => 'c2', 'name' => 'list_media']],
+    ], $sent['contents'][1]['parts']);
+    $names = [];
+    array_walk_recursive($sent['contents'], function ($value, $key) use (&$names): void {
+      if ($key === 'name') {
+        $names[] = $value;
+      }
+    });
+    self::assertSame(['list_pages', 'list_media', 'list_pages', 'list_media'], $names);
   }
 
   /**

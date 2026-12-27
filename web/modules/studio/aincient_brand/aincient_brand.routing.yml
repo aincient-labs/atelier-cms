@@ -26,10 +26,20 @@ aincient_brand.brand_manifest:
     _disable_route_normalizer: 'TRUE'
     _auth: ['cookie']
 
-# Publish the brand studio's working token diff — the console's one deliberate
-# global write. The picker + studio edit a preview-only draft; this is the only
-# thing that persists, through the same BrandRepository path the form/AI tool
-# use, so it records an attributed, reversible revision. Gated like the manifest.
+# What a Publish of the shared brand draft would change, asked before it (0653).
+aincient_brand.brand_going_live:
+  path: '/atelier/brand/going-live'
+  defaults:
+    _controller: '\Drupal\aincient_brand\Controller\BrandController::goingLive'
+  methods: [POST]
+  requirements:
+    _permission: 'use aincient studio design_system'
+  options:
+    _disable_route_normalizer: 'TRUE'
+    _auth: ['cookie']
+
+# The Publish of consoles from before shared drafts; answers "load the page
+# again". A Publish is a Record of the shared draft now (0671).
 aincient_brand.brand_save:
   path: '/atelier/brand/save'
   defaults:

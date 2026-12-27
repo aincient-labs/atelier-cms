@@ -10,7 +10,6 @@ import {
   getPageNode,
   getPageLang,
   getAuthoringNew,
-  isPageLoading,
   getPageBaseline,
   subscribePageBaseline,
   setSelectedSection,
@@ -32,14 +31,18 @@ import { Notice } from "./kit/notice";
 import { PanelBar } from "./kit/panel-bar";
 import { NewTabMark } from "./kit/new-tab";
 import { SegmentedControl } from "./kit/segmented";
+import { cx } from "./kit/cx";
 import { ContentBrowser } from "./content-browser";
 import { PresencePreview } from "./presence-preview";
+import { WhoIsWriting, WhoNews, useWhoIsHere } from "./who-is-writing";
 import { useFacet } from "./page-facet";
 import { activeStudioKey } from "./flow";
 import { consoleNav } from "./console-nav";
+import { useStudioPhase } from "./console-phase";
 import { requestNewPage } from "./new-page-request";
 import { openPageInPlace } from "./url-sync";
 import { apiUrl } from "./console-config";
+import { usePreviewLayers } from "./preview-render";
 
 /**
  * The live page preview: an iframe whose `srcdoc` is the chrome-less HTML the
@@ -66,9 +69,6 @@ import { apiUrl } from "./console-config";
  * doesn't fire a request per keystroke.
  */
 const PREVIEW_URL = apiUrl("/page/preview");
-const DEBOUNCE_MS = 220;
-/** Crossfade duration — keep in sync with `.ain-preview__frame` transition. */
-const FADE_MS = 260;
 
 /**
  * A second way to look at the open page, contributed by a studio (DECISIONS
@@ -115,10 +115,6 @@ export type PagePreviewProps = {
   focus?: { section: string; seq: number } | null;
 };
 
-/** One stacked preview document. `shown` flips on once it has loaded + had the
- *  scroll position carried over, which fades it in over the layer below. */
-type Layer = { key: number; html: string; shown: boolean };
-
 /** Whether a draft has anything worth rendering (a fresh/empty draft shows the
  *  placeholder instead of an empty chrome shell). */
 function hasContent(schema: PageSchema | null): boolean {
@@ -132,15 +128,24 @@ export function PagePreview({ lenses, lens, onLensChange, pins, onPin, focus }: 
   // instead of the rendered-page iframe. Gated to Content so switching to Checks
   // (which reuses this preview) always shows the body render.
   const facet = useFacet();
+  const shared = useWhoIsHere() !== null;
 
   // The stacked documents. At rest there's one (the visible front); during an
   // update a second rides on top until it's ready, then the front is dropped.
-  const [layers, setLayers] = useState<Layer[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  // True from the moment a draft change is detected until the new preview has
-  // painted. Drives the "updating" affordance (the progress line in the bar) so
-  // an agent op or a studio edit reads as a smooth update, not a flicker.
-  const [updating, setUpdating] = useState(false);
+  const phase = useStudioPhase();
+  // On the way out the picture stays what it was: from one page still loading
+  // to the next, the list does not flash up in between.
+  const loading = useRef(false);
+  if (phase !== "leaving") loading.current = phase === "loading";
+  const { layers, error, updating, frames, frame, loaded, render, soon } = usePreviewLayers(PREVIEW_URL, () => {
+    const schema = getPageDraft();
+    if (!hasContent(schema)) return null;
+    // The open translation, so internal hrefs preview with the same language
+    // prefix + alias the published translation renders (null = source/unborn).
+    // The open document (null id = a new draft): the server keeps its stored
+    // "No longer offered" sections in the preview, as Save will (0455 P0).
+    return { schema, langcode: getPageLang(), doc: { kind: getPageKind(), id: getPageNode() } };
+  });
   // The live URL of the saved page, for the "Open ↗" link in the bar. null until
   // the draft has a saved page behind it (a brand-new draft / a block has none).
   // Brand's Open points at a fixed demo page; a page's URL only exists once saved.
@@ -173,110 +178,15 @@ export function PagePreview({ lenses, lens, onLensChange, pins, onPin, focus }: 
     };
   }, [activeLens]);
 
-  // Bumps on each render request so a slow response can't overwrite a newer one.
-  const reqSeq = useRef(0);
-  // Monotonic key per mounted layer (React list identity + scroll bookkeeping).
-  const keySeq = useRef(0);
-  // If a re-render returns byte-identical markup there's nothing to swap.
-  const lastHtml = useRef<string | null>(null);
-  // Current layers, readable inside the deferred `onLoad`/prune callbacks.
-  const layersRef = useRef<Layer[]>([]);
-  layersRef.current = layers;
-  // The live iframe nodes by layer key — for cross-frame scroll carry-over.
-  const frameEls = useRef<Map<number, HTMLIFrameElement>>(new Map());
-
-  // A loaded layer surfaces: carry the outgoing frame's scroll onto it, fade it
-  // in, then once the crossfade is done drop every layer beneath it.
-  const reveal = useRef<(key: number) => void>(() => {});
-  reveal.current = (key) => {
-    const el = frameEls.current.get(key);
-    const prev = layersRef.current.find((l) => l.shown && l.key !== key);
-    const prevEl = prev ? frameEls.current.get(prev.key) : undefined;
-    try {
-      const win = prevEl?.contentWindow;
-      if (win && el?.contentWindow) el.contentWindow.scrollTo(win.scrollX, win.scrollY);
-    } catch {
-      // srcdoc is same-origin so this is allowed; ignore if a browser ever blocks it.
-    }
-    setUpdating(false);
-    setLayers((prevLayers) => prevLayers.map((l) => (l.key === key ? { ...l, shown: true } : l)));
-    window.setTimeout(() => {
-      setLayers((prevLayers) =>
-        prevLayers.some((l) => l.key === key) ? prevLayers.filter((l) => l.key === key) : prevLayers,
-      );
-    }, FADE_MS);
-  };
-
-  // Render the current draft: POST it and stack the returned HTML as a new layer.
-  // A null/empty draft clears to the placeholder without a request.
-  const render = useRef<() => void>(() => {});
-  render.current = () => {
-    const schema = getPageDraft();
-    if (!hasContent(schema)) {
-      setLayers([]);
-      frameEls.current.clear();
-      setError(null);
-      setUpdating(false);
-      lastHtml.current = null;
-      return;
-    }
-    const seq = ++reqSeq.current;
-    fetch(PREVIEW_URL, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      // The open translation, so internal hrefs preview with the same language
-      // prefix + alias the published translation renders (null = source/unborn).
-      // The open document (null id = a new draft): the server keeps its stored
-      // "No longer offered" sections in the preview, as Save will (0455 P0).
-      body: JSON.stringify({ schema, langcode: getPageLang(), doc: { kind: getPageKind(), id: getPageNode() } }),
-    })
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((text) => {
-        // Ignore a response a newer request has already superseded — that newer
-        // one is still in flight and owns clearing `updating`.
-        if (seq !== reqSeq.current) return;
-        setError(null);
-        // Identical markup → nothing visually changes → no new layer.
-        if (text === lastHtml.current) {
-          setUpdating(false);
-          return;
-        }
-        lastHtml.current = text;
-        const key = ++keySeq.current;
-        setLayers((prev) => [...prev, { key, html: text, shown: false }]);
-      })
-      .catch((e) => {
-        if (seq !== reqSeq.current) return;
-        setError(`Couldn’t render the preview: ${e instanceof Error ? e.message : e}`);
-        setUpdating(false);
-      });
-  };
-
-  // Debounced re-render on every draft change (studio edit or agent op).
+  // Whatever is in the store on mount, then its changes (studio edit or agent op).
   useEffect(() => {
-    let timer: number | undefined;
-    const schedule = () => {
-      // Flag immediately (before the debounce) so the affordance tracks intent,
-      // then coalesce the actual render. Only a draft with content renders: an
-      // emptied draft (entering the room, closing the page) clears to the
-      // browser without a request, so it never reads as "Updating preview…".
-      setUpdating(hasContent(getPageDraft()));
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => render.current(), DEBOUNCE_MS);
-    };
-    // Render whatever's already in the store on mount, then track changes.
-    render.current();
-    const unsub = subscribePageDraft(schedule);
-    return () => {
-      window.clearTimeout(timer);
-      unsub();
-    };
-  }, []);
+    render();
+    return subscribePageDraft(soon);
+  }, [render, soon]);
 
   // After a Publish the draft equals the saved page; re-render so the preview
   // stays authoritative (mirrors brand's reload contract).
-  useEffect(() => subscribePreviewReload(() => render.current()), []);
+  useEffect(() => subscribePreviewReload(render), [render]);
 
   // Repaint the selection outline live when it changes (click-to-focus). Paints
   // every mounted frame — harmless on the outgoing one mid-crossfade, and the
@@ -284,7 +194,7 @@ export function PagePreview({ lenses, lens, onLensChange, pins, onPin, focus }: 
   useEffect(
     () =>
       subscribeSelectedSection((id) => {
-        for (const el of frameEls.current.values()) paintSelection(el.contentDocument, id);
+        for (const el of frames.current.values()) paintSelection(el.contentDocument, id);
       }),
     [],
   );
@@ -294,7 +204,7 @@ export function PagePreview({ lenses, lens, onLensChange, pins, onPin, focus }: 
   const frontKey = [...layers].reverse().find((l) => l.shown)?.key ?? null;
   useEffect(() => {
     if (!focus || frontKey === null) return;
-    const doc = frameEls.current.get(frontKey)?.contentDocument;
+    const doc = frames.current.get(frontKey)?.contentDocument;
     sectionBox(doc, focus.section)?.scrollIntoView({ behavior: "smooth", block: "start" });
     // Only a new focus scrolls — a re-render carries the scroll over by itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -342,10 +252,11 @@ export function PagePreview({ lenses, lens, onLensChange, pins, onPin, focus }: 
     <div className="ain-preview" data-testid="studio-preview" data-studio="content">
       <PanelBar
         title={updating ? "Updating preview…" : "Live preview · unsaved draft"}
-        className={lenses?.length ? "ain-panelbar--lensed" : undefined}
+        className={cx(lenses?.length ? "ain-panelbar--lensed" : null, shared && "ain-panelbar--who")}
         actions={
-          lenses?.length || openUrl ? (
+          lenses?.length || openUrl || shared ? (
             <>
+              <WhoIsWriting />
               {lenses && lenses.length > 0 && (
                 <SegmentedControl
                   className="ain-preview__lenses"
@@ -376,13 +287,14 @@ export function PagePreview({ lenses, lens, onLensChange, pins, onPin, focus }: 
           ) : undefined
         }
       />
+      <WhoNews />
       <div
         className={`ain-preview__progress${updating ? " is-active" : ""}`}
         aria-hidden="true"
       />
       {error ? (
         <Notice tone="error" panel>{error}</Notice>
-      ) : layers.length === 0 && (isPageLoading() || (updating && hasContent(getPageDraft()))) ? (
+      ) : layers.length === 0 && (loading.current || (updating && hasContent(getPageDraft()))) ? (
         // A page is on its way (being fetched, or its first render requested):
         // the composing wireframe, not the listing or an empty placeholder.
         <ComposingState bare header className="ain-preview__composing-full" label="Rendering the page" />
@@ -426,10 +338,7 @@ export function PagePreview({ lenses, lens, onLensChange, pins, onPin, focus }: 
           {layers.map((layer) => (
             <iframe
               key={layer.key}
-              ref={(el) => {
-                if (el) frameEls.current.set(layer.key, el);
-                else frameEls.current.delete(layer.key);
-              }}
+              ref={frame(layer.key)}
               className={`ain-preview__frame${layer.shown ? " is-shown" : ""}`}
               title="Page preview"
               srcDoc={layer.html}
@@ -444,7 +353,7 @@ export function PagePreview({ lenses, lens, onLensChange, pins, onPin, focus }: 
                 paintSelection(doc, getSelectedSection());
                 injectPreviewScrollbar(doc);
                 neutralizePreviewTabbing(doc);
-                reveal.current(layer.key);
+                loaded(layer.key);
               }}
             />
           ))}
@@ -453,7 +362,7 @@ export function PagePreview({ lenses, lens, onLensChange, pins, onPin, focus }: 
             <ComposingState bare header className="ain-preview__composing" label="Rendering the page" />
           )}
           {!activeLens && pins && pins.length > 0 && frontKey !== null && (
-            <PreviewPins frame={frameEls.current.get(frontKey) ?? null} frameKey={frontKey} pins={pins} onPin={onPin} />
+            <PreviewPins frame={frames.current.get(frontKey) ?? null} frameKey={frontKey} pins={pins} onPin={onPin} />
           )}
           {activeLens && (
             <div className="ain-preview__lens" data-lens={activeLens.id}>

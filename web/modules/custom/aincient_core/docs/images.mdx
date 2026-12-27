@@ -8,21 +8,16 @@ Most sections take an image — the [`hero`](/components#opening-and-structure),
 the cards in a [`grid`](/components#layout). You add the image once; Atelier handles
 how it looks and loads everywhere it appears.
 
-{/* VIDEO PLACEHOLDER (hidden) — walkthrough pending; see docs/demo/video-index.md.
-    When filmed, restore the embed:
-    <Frame><iframe className="w-full aspect-video rounded-xl"
-      src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Atelier — Images"
-      frameborder="0" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-      allowfullscreen></iframe></Frame> */}
-
 ## Adding an image
 
 You have two ways, both in the [Pages room](/page-studio):
 
 <Steps>
   <Step title="Pick from your library">
-    When a section has an image, choose one from your media library or upload a new
-    file. The [preview](/page-studio) updates immediately.
+    When a section has an image, click its field to open your media library, search by name
+    or description, and choose one or upload a new file. The [preview](/page-studio) updates
+    immediately. The field's **⋯** menu replaces the image, edits it in the Library, or
+    removes it.
   </Step>
   <Step title="Ask the assistant">
     Describe what you want — "use the warehouse photo for the hero" — and the assistant
@@ -30,6 +25,10 @@ You have two ways, both in the [Pages room](/page-studio):
     **draft**; nothing changes on the live site until you **Publish**.
   </Step>
 </Steps>
+
+An image can be up to **20 MB**, enough for most phone photos. If a file is too large, Atelier says so
+before you wait for the upload. The file window offers only the types your site can read, so most phones
+convert their photos by themselves.
 
 <Note>
   Images follow the same promise as everything else in the room: the assistant
@@ -47,7 +46,10 @@ You never set sizes, crops, or formats. Once an image is in a section, Atelier:
 - **Adapts to the layout** — change a gallery from three columns to four, or rearrange
   the page, and each image resizes to its new place. It always fits its spot.
 - **Stays crisp on every screen** — high-resolution (retina) displays get a sharper
-  version; ordinary screens don't pay for pixels they can't show.
+  version; ordinary screens don't pay for pixels they can't show. A small picture is
+  never blown up past its own size to get there.
+- **Keeps the subject in frame** — when a section crops a picture, the crop is centred
+  on the picture's focus point, which you set in the [Library](/media-studio).
 - **Loads fast** — images are served in modern, compact formats and sized to the
   device, so pages stay quick.
 

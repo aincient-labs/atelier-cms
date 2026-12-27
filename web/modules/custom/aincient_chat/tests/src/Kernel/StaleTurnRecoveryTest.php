@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\aincient_chat\Kernel;
 
+use Drupal\Core\Database\Database;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\aincient_chat\Chat\StaleTurnRecovery;
 use Drupal\flowdrop_job\Constants\JobStatus;
@@ -86,7 +87,7 @@ final class StaleTurnRecoveryTest extends KernelTestBase {
     $session = $this->session(SessionStatus::Running, stale: TRUE);
     $this->pipeline($session->id(), PipelineStatus::Running, [JobStatus::Completed, JobStatus::Idle]);
 
-    $this->assertTrue($this->recovery()->recoverIfStale((string) $session->id()));
+    $this->assertTrue($this->recovery()->release((string) $session->id()));
     $this->assertSame(
       SessionStatus::Idle->value,
       $this->reload($session)->getStatus(),
@@ -105,7 +106,7 @@ final class StaleTurnRecoveryTest extends KernelTestBase {
     $session = $this->session(SessionStatus::Running, stale: TRUE);
     $this->pipeline($session->id(), PipelineStatus::Running, [JobStatus::Running]);
 
-    $this->assertFalse($this->recovery()->recoverIfStale((string) $session->id()));
+    $this->assertFalse($this->recovery()->release((string) $session->id()));
     $this->assertSame(SessionStatus::Running->value, $this->reload($session)->getStatus());
   }
 
@@ -116,7 +117,7 @@ final class StaleTurnRecoveryTest extends KernelTestBase {
     $session = $this->session(SessionStatus::Running, stale: TRUE);
     $this->pipeline($session->id(), PipelineStatus::Running, [JobStatus::Pending]);
 
-    $this->assertFalse($this->recovery()->recoverIfStale((string) $session->id()));
+    $this->assertFalse($this->recovery()->release((string) $session->id()));
     $this->assertSame(SessionStatus::Running->value, $this->reload($session)->getStatus());
   }
 
@@ -131,7 +132,7 @@ final class StaleTurnRecoveryTest extends KernelTestBase {
     $session = $this->session(SessionStatus::Running, stale: FALSE);
     $this->pipeline($session->id(), PipelineStatus::Running, [JobStatus::Idle]);
 
-    $this->assertFalse($this->recovery()->recoverIfStale((string) $session->id()));
+    $this->assertFalse($this->recovery()->release((string) $session->id()));
     $this->assertSame(SessionStatus::Running->value, $this->reload($session)->getStatus());
   }
 
@@ -144,7 +145,7 @@ final class StaleTurnRecoveryTest extends KernelTestBase {
   public function testLeavesAnAwaitingInputSessionAlone(): void {
     $session = $this->session(SessionStatus::AwaitingInput, stale: TRUE);
 
-    $this->assertFalse($this->recovery()->recoverIfStale((string) $session->id()));
+    $this->assertTrue($this->recovery()->release((string) $session->id()));
     $this->assertSame(SessionStatus::AwaitingInput->value, $this->reload($session)->getStatus());
   }
 
@@ -154,14 +155,47 @@ final class StaleTurnRecoveryTest extends KernelTestBase {
   public function testLeavesAnIdleSessionAlone(): void {
     $session = $this->session(SessionStatus::Idle, stale: TRUE);
 
-    $this->assertFalse($this->recovery()->recoverIfStale((string) $session->id()));
+    $this->assertTrue($this->recovery()->release((string) $session->id()));
   }
 
   /**
    * An unknown session id is a no-op, never an exception.
    */
   public function testUnknownSessionIsANoOp(): void {
-    $this->assertFalse($this->recovery()->recoverIfStale('404'));
+    $this->assertTrue($this->recovery()->release('404'));
+  }
+
+  /**
+   * A turn of the console that broke off is known at once, whatever its jobs
+   * say, and nothing of it is left running.
+   */
+  public function testReleasesATurnOfTheConsoleThatBrokeOff(): void {
+    $session = $this->session(SessionStatus::Running, stale: FALSE);
+    $id = (string) $session->id();
+    $this->pipeline($id, PipelineStatus::Running, [JobStatus::Completed, JobStatus::Running]);
+    $this->assertFalse($this->recovery()->release($id), 'Nobody says that it broke off.');
+
+    $this->recovery()->breakOff($id, NULL);
+    $this->assertSame(SessionStatus::Idle->value, $this->reload($session)->getStatus());
+    $manager = $this->container->get('entity_type.manager');
+    $jobs = array_map(static fn($job): string => $job->getStatus(), $manager->getStorage('flowdrop_job')->loadMultiple());
+    sort($jobs);
+    $this->assertSame(['cancelled', 'completed'], $jobs);
+    $this->assertSame(['cancelled'], array_values(array_map(static fn($p): string => $p->getStatus(), $manager->getStorage('flowdrop_pipeline')->loadMultiple())));
+  }
+
+  /**
+   * No request lives longer than the web server lets it: a thread stuck since
+   * an older version is usable again.
+   */
+  public function testAJobOlderThanAnyRequestIsDead(): void {
+    $session = $this->session(SessionStatus::Running, stale: TRUE);
+    $id = (string) $session->id();
+    $this->pipeline($id, PipelineStatus::Running, [JobStatus::Running]);
+    foreach ($this->container->get('entity_type.manager')->getStorage('flowdrop_job')->loadMultiple() as $job) {
+      $job->set('started', time() - 3600)->set('changed', time() - 3600)->save();
+    }
+    $this->assertTrue($this->recovery()->release($id));
   }
 
   /**

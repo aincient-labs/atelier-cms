@@ -13,6 +13,7 @@
    design-tokens.yml, not here. */
 @import "../../../../modules/custom/aincient_pages/build/tw-palette.generated.css";
 @import "../../../../modules/custom/aincient_pages/build/tokens.generated.css";
+@import "../../../../modules/custom/aincient_pages/build/brand-type.css";
 
 /* Base: readable defaults for Drupal-rendered markup (node content, forms,
    login) which carry no utility classes of their own. Keeps the theme usable,

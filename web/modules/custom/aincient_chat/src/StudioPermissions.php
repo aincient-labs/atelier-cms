@@ -38,7 +38,7 @@ final class StudioPermissions implements ContainerInjectionInterface {
   /**
    * Builds the per-studio access permissions.
    *
-   * @return array<string, array{title: \Drupal\Core\StringTranslation\TranslatableMarkup, description: \Drupal\Core\StringTranslation\TranslatableMarkup, restrict access: bool}>
+   * @return array<string, array{title: \Drupal\Core\StringTranslation\TranslatableMarkup, description: \Drupal\Core\StringTranslation\TranslatableMarkup, restrict access: bool, provider: string}>
    *   Keyed by permission name.
    */
   public function permissions(): array {
@@ -53,6 +53,9 @@ final class StudioPermissions implements ContainerInjectionInterface {
         'title' => $this->t('Use the @studio studio', ['@studio' => $studio->label()]),
         'description' => $this->t('Open the @studio workspace in the operator console. The studio switcher only shows studios the user can access; the matching save/load endpoints enforce the same permission.', ['@studio' => $studio->label()]),
         'restrict access' => TRUE,
+        // The studio's own module, so that the permission goes and comes back
+        // with it; without this core takes ours for all of them.
+        'provider' => $studio->getPluginDefinition()['provider'],
       ];
     }
     return $permissions;

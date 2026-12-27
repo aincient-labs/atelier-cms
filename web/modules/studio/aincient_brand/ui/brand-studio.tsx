@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -15,24 +15,28 @@ import {
   IconButton,
   Notice,
   StudioStatus,
+  FailedState,
   LoadingState,
+  useLoad,
   useRailInert,
   StudioGroup,
   ArrowUpIcon,
   CircleDotIcon,
   SegmentedControl,
+  Button,
+  words,
 } from "@console/kit";
 import {
   rememberThreadSeal,
   resetThreadMemory,
+  tellFailed,
   sealThread,
   setBrandOverride,
-  resetBrandOverrides,
   getBrandOverrides,
   subscribeBrandOverrides,
   setPendingFonts,
-  reloadBrandPreview,
-  clearBrandDraftHistory,
+  getBrandDraft,
+  setBrandDraft,
   setBrandRampContext,
   HandsOnMarker,
   apiUrl,
@@ -41,20 +45,52 @@ import {
   focusStudioField,
   requestedFieldAnchor,
   REVEAL_FIELD_EVENT,
-  setChromeDraft,
+  resetChromeDraft,
   getChromeDraft,
+  takeSavedChrome,
   subscribeChromeDraft,
   subscribeChromeReset,
   type ChromeDraft,
   seedChromeDraft,
-  cloneChromeDraft,
-  titleCase,
   type ChromeManifest,
   type RegistrySetting,
+  brandGoingLive,
+  changeBrand,
+  brandProgress,
+  brandRoom,
+  canWriteShared,
+  closeBrand,
+  discardBrand,
+  DraftGate,
+  DraftRoomContext,
+  getSavedBrand,
+  GoingLiveDialog,
+  openBrand,
+  publishBrand,
+  SharedDraftNotices,
+  StudioMessages,
+  notThrough,
+  sharedDraftLine,
+  SharedRecordError,
+  startNewBrand,
+  DiscardWithOthers,
+  subscribeSavedBrand,
+  updatedNotice,
+  useLockedDraftCount,
+  useSharedDraft,
+  viewEarlierVersions,
+  viewLockedDrafts,
+  withBrand,
+  type BrandDocument,
+  type BrandGoingLive,
+  FrozenNote,
+  ask,
 } from "@console/sdk";
+import { AA_NORMAL, contrastRatio, refTarget, toHexDisplay, wcagLevel } from "./colour";
 import { useConsoleChat } from "@console/aui";
 import { emitBrandStatus, subscribeBrandStatus } from "./brand-status-state";
 import { getSurfaceDarkness, subscribeSurfaceDarkness, type SurfaceDarkness } from "./logo-pick";
+import { RawValue } from "./raw-value";
 import { setLocalFontHrefs } from "./brand-preview";
 
 /** One token, as returned by /atelier/brand/manifest. */
@@ -126,7 +162,7 @@ type Manifest = {
   referable: Record<string, string[]>;
   /** Curated popular font pairings for the typography quick-picker. */
   font_pairings: FontPairing[];
-  /** Same-origin stylesheet per curated family (family => URL); the console CSP blocks Google Fonts. */
+  /** Same-origin stylesheet per font on this site (family => URL). */
   font_hrefs?: Record<string, string>;
   /** High-level preset groups (font pairing, roundness, depth, …) the rail
    *  leads with — each option expands to a coherent token bundle. */
@@ -221,13 +257,6 @@ const COLOR_LEAD_PAIRS: { surface: string; on: string; label: string }[] = [
   { surface: "neutral_surface", on: "neutral_ink", label: "Page background & ink" },
 ];
 
-/** A component key as a sub-heading: "site-header" → "Site header". */
-function componentLabel(key: string | null): string {
-  if (!key) return "Other";
-  const spaced = key.replace(/[-_]/g, " ");
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
-}
-
 /** Partition component-tier tokens by their `component`, first-seen order kept. */
 function byComponent(items: TokenDef[]): { component: string | null; items: TokenDef[] }[] {
   const order: (string | null)[] = [];
@@ -240,100 +269,6 @@ function byComponent(items: TokenDef[]): { component: string | null; items: Toke
     map.get(t.component)!.push(t);
   }
   return order.map((component) => ({ component, items: map.get(component)! }));
-}
-
-/** Match `var(--name)` (ignoring any fallback) and return the referenced name. */
-function refTarget(value: string): string | null {
-  const m = /^var\(\s*--([a-z0-9-]+)\s*(?:,[^)]*)?\)$/i.exec(value.trim());
-  return m ? m[1] : null;
-}
-
-/** WCAG AA for normal body text — the threshold a surface/on pair must clear. */
-const AA_NORMAL = 4.5;
-
-const srgbToLinear = (c: number): number =>
-  c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-
-/** OKLCH → linear sRGB (Björn Ottosson's matrices), clamped to 0..1. */
-function oklchToLinear(L: number, C: number, h: number): [number, number, number] {
-  const hr = (h * Math.PI) / 180;
-  const a = C * Math.cos(hr);
-  const b = C * Math.sin(hr);
-  const l_ = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
-  const m_ = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
-  const s_ = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  const clamp = (x: number) => Math.max(0, Math.min(1, x));
-  return [
-    clamp(4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_),
-    clamp(-1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_),
-    clamp(-0.0041960863 * l_ - 0.7034186147 * m_ + 1.707614701 * s_),
-  ];
-}
-
-/** Parse a concrete colour literal (#hex, rgb(), oklch()) to linear sRGB, or null.
- *  Mirrors src/ColorContrast.php so the studio badge matches the server check. */
-function colorToLinear(value: string): [number, number, number] | null {
-  const v = value.trim();
-  let m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v);
-  if (m) {
-    let hex = m[1];
-    if (hex.length === 3) hex = hex.split("").map((c) => c + c).join("");
-    return [0, 2, 4].map((i) => srgbToLinear(parseInt(hex.slice(i, i + 2), 16) / 255)) as [number, number, number];
-  }
-  m = /^rgba?\(([^)]+)\)$/i.exec(v);
-  if (m) {
-    const parts = m[1].trim().split(/[\s,/]+/).slice(0, 3);
-    if (parts.length < 3) return null;
-    const chan = (p: string) => {
-      const n = parseFloat(p);
-      return Number.isNaN(n) ? null : p.endsWith("%") ? n / 100 : n / 255;
-    };
-    const rgb = parts.map(chan);
-    return rgb.some((c) => c === null) ? null : (rgb.map((c) => srgbToLinear(c as number)) as [number, number, number]);
-  }
-  m = /^oklch\(([^)]+)\)$/i.exec(v);
-  if (m) {
-    const parts = m[1].replace(/\/.*$/, "").trim().split(/[\s,]+/).slice(0, 3);
-    if (parts.length < 3) return null;
-    const L = parts[0].endsWith("%") ? parseFloat(parts[0]) / 100 : parseFloat(parts[0]);
-    const C = parseFloat(parts[1]);
-    const h = parseFloat(parts[2]);
-    if ([L, C, h].some((n) => Number.isNaN(n))) return null;
-    return oklchToLinear(L, C, h);
-  }
-  return null;
-}
-
-const luminance = ([r, g, b]: [number, number, number]): number =>
-  0.2126 * r + 0.7152 * g + 0.0722 * b;
-
-/** WCAG contrast ratio between two colour LITERALS, or null if either won't parse. */
-function contrastRatio(aLit: string, bLit: string): number | null {
-  const a = colorToLinear(aLit);
-  const b = colorToLinear(bLit);
-  if (!a || !b) return null;
-  const la = luminance(a);
-  const lb = luminance(b);
-  const hi = Math.max(la, lb);
-  const lo = Math.min(la, lb);
-  return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
-}
-
-/** The WCAG conformance a ratio earns for normal body text — the plain-language
- *  verdict shown beside the pair preview (so "8.9:1" reads as "AAA", not a number
- *  the user has to grade themselves). 3:1 only clears AA for *large* text. */
-function wcagLevel(ratio: number): { tag: string; passes: boolean } {
-  if (ratio >= 7) return { tag: "AAA", passes: true };
-  if (ratio >= AA_NORMAL) return { tag: "AA", passes: true };
-  if (ratio >= 3) return { tag: "Large", passes: false };
-  return { tag: "Fail", passes: false };
-}
-
-/** Render the save endpoint's `rejected` token-name list as readable labels. */
-function labelList(rejected: unknown, tokens: TokenDef[] | null): string {
-  if (!Array.isArray(rejected) || rejected.length === 0) return "";
-  const byName = new Map((tokens ?? []).map((t) => [t.name, t.label]));
-  return rejected.map((n) => byName.get(String(n)) ?? String(n)).join(", ");
 }
 
 /**
@@ -351,10 +286,8 @@ function labelList(rejected: unknown, tokens: TokenDef[] | null): string {
  * reach the live site: the agent only ever previews (there is no server-side
  * "set brand" tool). Discard drops the draft and reverts to the saved brand.
  */
-const SAVE_URL = apiUrl("/brand/save");
-/** The Identity half persists its slice through the shared chrome endpoints. */
-const CHROME_MANIFEST_URL = apiUrl("/chrome/manifest");
-const CHROME_SAVE_URL = apiUrl("/chrome/save");
+/** The header and footer as saved, with the choices of the logo settings. */
+const savedChrome = (): Promise<ChromeManifest> => ask<ChromeManifest>(apiUrl("/chrome/manifest"));
 
 /** The identity fields whose changes count toward this surface's dirty badge. */
 const IDENTITY_GUIDELINE_KEYS = [
@@ -402,22 +335,40 @@ function countIdentityDirty(base: ChromeDraft, draft: ChromeDraft): number {
   return n;
 }
 
+/** The brand is one shared draft (0671): everybody in here works on the same one. */
 export function IdentityStudio({ onClose }: { onClose: () => void }) {
+  return (
+    <DraftRoomContext.Provider value={brandRoom}>
+      <IdentityRail onClose={onClose} />
+    </DraftRoomContext.Provider>
+  );
+}
+
+function IdentityRail({ onClose }: { onClose: () => void }) {
   // Off-screen sheet (≤1099px, closed) → out of the tab order (audit N1).
   const railInert = useRailInert();
   const { closeSheets } = useStudioUI();
   // Read only to resolve the active thread's backend id when a Publish seals the
   // conversation (auto-archives it; see the publish handler).
   const runtime = useConsoleChat();
-  const [manifest, setManifest] = useState<Manifest | null>(null);
+  // The saved brand, read again whenever somebody published.
+  const manifest = useSyncExternalStore(subscribeSavedBrand, getSavedBrand) as (Manifest & { saved: { document: BrandDocument } }) | null;
   const [error, setError] = useState<string | null>(null);
-  // Working value per css-var (the draft). Seeded from the saved baseline with
-  // any picker-staged overrides layered on, so staged picks are publishable.
-  const [values, setValues] = useState<Record<string, string>>({});
-  // The saved value per css-var — what the draft is diffed against for dirty.
-  const [baseline, setBaseline] = useState<Record<string, string>>({});
+  // The saved value per css-var: what the draft is diffed against for dirty.
+  const baseline = useMemo(() => Object.fromEntries((manifest?.tokens ?? []).map((t) => [t.css_var, t.current])), [manifest]);
+  // The draft: the saved values under what differs. Never kept here as well, so
+  // a value somebody took back is gone from the rail too.
+  const overrides = useSyncExternalStore(subscribeBrandOverrides, getBrandOverrides);
+  const values = useMemo<Record<string, string>>(() => ({ ...baseline, ...overrides }), [baseline, overrides]);
   const [publishing, setPublishing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // Fonts that did not arrive with the last Publish here, in sentences.
+  const [fontsMissing, setFontsMissing] = useState<string[]>([]);
+  const [recordError, setRecordError] = useState<SharedRecordError | null>(null);
+  const shared = useSharedDraft();
+  const lockedDrafts = useLockedDraftCount();
+  // Before the draft is there (or at the question about it), and while only somebody else may write.
+  const readOnly = shared === null || !canWriteShared(shared);
   // The saved design-intent status (stage + lock). Seeded from the manifest and
   // written IMMEDIATELY on toggle (out-of-band from the token draft/Publish
   // cycle) so the persisted config stays the single source of truth the agent
@@ -440,50 +391,17 @@ export function IdentityStudio({ onClose }: { onClose: () => void }) {
   );
 
   // ── The Identity slice (DECISIONS 0372) ──────────────────────────────────
-  // Identity absorbed the brand IDENTITY (name/tagline/voice/imagery/footer note)
-  // + the WHOLE logo (image · favicon · position · size) from the old Globals
-  // studio. It persists through the shared chrome endpoints, so this studio's
-  // Publish is COMPOUND: brand/save (tokens) + chrome/save (this slice). The
-  // draft rides the shared chrome store (agent mirror parity); we render + count
-  // + publish only the identity/logo fields, never the menus/routing/settings the
-  // other two surfaces own.
+  // Name, voice, footer note and the whole logo. They ride the shared chrome
+  // store, whose brand part the brand's draft keeps up to date; the menus,
+  // routing and settings in it belong to the other two studios.
   const [chromeManifest, setChromeManifest] = useState<ChromeManifest | null>(null);
-  const [idBase, setIdBase] = useState<ChromeDraft | null>(null);
-  const [idDraft, setIdDraft] = useState<ChromeDraft | null>(null);
-  const lastPushedChrome = useRef<ChromeDraft | null>(null);
+  const idDraft = useSyncExternalStore(subscribeChromeDraft, getChromeDraft);
+  const idBase = useMemo(
+    () => (chromeManifest && manifest ? withBrand(seedChromeDraft(chromeManifest), manifest.saved.document) : null),
+    [chromeManifest, manifest],
+  );
 
-  const pushChrome = useCallback((next: ChromeDraft) => {
-    lastPushedChrome.current = next;
-    setChromeDraft(next);
-  }, []);
-
-  useEffect(() => {
-    let live = true;
-    fetch(CHROME_MANIFEST_URL, { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((data: ChromeManifest) => {
-        if (!live) return;
-        const seed = seedChromeDraft(data);
-        setChromeManifest(data);
-        setIdBase(seed);
-        const existing = getChromeDraft();
-        if (existing) {
-          setIdDraft(existing);
-          lastPushedChrome.current = existing;
-        } else {
-          const working = cloneChromeDraft(seed);
-          setIdDraft(working);
-          pushChrome(working);
-        }
-      })
-      .catch(() => {
-        // The chrome half is best-effort: a manifest failure leaves the token
-        // rail fully usable; the identity card just doesn't render.
-      });
-    return () => {
-      live = false;
-    };
-  }, [pushChrome]);
+  const chrome = useLoad(savedChrome, setChromeManifest, []);
 
   // Land the operator ON a requested field (Phase 3 deep-link `?field=identity.logo`).
   useEffect(() => {
@@ -497,112 +415,37 @@ export function IdentityStudio({ onClose }: { onClose: () => void }) {
     [idBase, idDraft],
   );
 
-  const updateIdentity = useCallback(
-    (next: ChromeDraft) => {
-      setIdDraft(next);
-      pushChrome(next);
-    },
-    [pushChrome],
-  );
+  const updateIdentity = (part: Parameters<typeof changeBrand>[0]) => {
+    changeBrand(part);
+    setNotice(null);
+    setError(null);
+  };
+  const setGuideline = (key: (typeof IDENTITY_GUIDELINE_KEYS)[number], value: string) => updateIdentity({ identity: { [key]: value } });
+  const setIdentityField = (key: "footer_note" | "logo" | "logo_dark" | "favicon") => (value: string) => updateIdentity({ identity: { [key]: value } });
+  const setLogoLayout = (section: "header" | "footer", key: string, value: string) => updateIdentity({ layout: { [section]: { [key]: value } } });
 
-  const setGuideline = useCallback(
-    (key: (typeof IDENTITY_GUIDELINE_KEYS)[number], value: string) => {
-      if (!idDraft) return;
-      const next = cloneChromeDraft(idDraft);
-      next.identity.guidelines[key] = value;
-      updateIdentity(next);
-    },
-    [idDraft, updateIdentity],
-  );
-
-  const setFooterNote = useCallback(
-    (value: string) => {
-      if (!idDraft) return;
-      const next = cloneChromeDraft(idDraft);
-      next.identity.footer_note = value;
-      updateIdentity(next);
-    },
-    [idDraft, updateIdentity],
-  );
-
-  const setLogoToken = useCallback(
-    (token: string) => {
-      if (!idDraft) return;
-      const next = cloneChromeDraft(idDraft);
-      next.identity.logo = token;
-      updateIdentity(next);
-    },
-    [idDraft, updateIdentity],
-  );
-
-  const setLogoDarkToken = useCallback(
-    (token: string) => {
-      if (!idDraft) return;
-      const next = cloneChromeDraft(idDraft);
-      next.identity.logo_dark = token;
-      updateIdentity(next);
-    },
-    [idDraft, updateIdentity],
-  );
-
-  const setFaviconToken = useCallback(
-    (token: string) => {
-      if (!idDraft) return;
-      const next = cloneChromeDraft(idDraft);
-      next.identity.favicon = token;
-      updateIdentity(next);
-    },
-    [idDraft, updateIdentity],
-  );
-
-  const setLogoLayout = useCallback(
-    (section: "header" | "footer", key: string, value: string) => {
-      if (!idDraft) return;
-      const next = cloneChromeDraft(idDraft);
-      next.chrome[section] = { ...next.chrome[section], [key]: value };
-      updateIdentity(next);
-    },
-    [idDraft, updateIdentity],
-  );
-
-  // Fetch the manifest and reset the baseline to its saved values. The working
-  // draft is the baseline with the current preview overrides layered on (so a
-  // colour the quick picker staged before the studio opened shows up here too).
-  const load = useCallback(() => {
-    return fetch(apiUrl("/brand/manifest"), { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((data: Manifest) => {
-        const saved = Object.fromEntries(data.tokens.map((t) => [t.css_var, t.current]));
-        setManifest(data);
-        // step_token's ramps: the Tier-0 palette + the saved values it starts from.
-        setBrandRampContext({ palette: data.palette ?? [], saved });
-        setBaseline(saved);
-        setValues({ ...saved, ...getBrandOverrides() });
-        // Status persists out-of-band from tokens, so re-seed it from the saved
-        // manifest on every (re)load — it's always the live value. Broadcast so
-        // the agent's proposal card (a separate tree) shares the baseline.
-        if (data.status) {
-          setStatus(data.status);
-          emitBrandStatus(data.status);
-        }
-        return saved;
-      });
+  const mounted = useRef(false);
+  // Join the brand's shared draft for as long as the studio is open.
+  const { missing } = useLoad(openBrand, () => undefined, []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      closeBrand();
+    };
   }, []);
 
   useEffect(() => {
-    let live = true;
-    load().catch((e) => live && setError(String(e)));
-    return () => {
-      live = false;
-    };
-  }, [load]);
-
-  // A pick made in the quick picker while the studio is open arrives as an
-  // override; fold it into the draft so the rail + dirty count track it.
-  useEffect(
-    () => subscribeBrandOverrides((ov) => setValues((v) => ({ ...v, ...ov }))),
-    [],
-  );
+    if (!manifest) return;
+    // step_token's ramps: the Tier-0 palette + the saved values it starts from.
+    setBrandRampContext({ palette: manifest.palette ?? [], saved: baseline });
+    // The status is saved apart from the draft, so the saved one always counts.
+    // Broadcast so the agent's proposal card (a separate tree) shares it.
+    if (manifest.status) {
+      setStatus(manifest.status);
+      emitBrandStatus(manifest.status);
+    }
+  }, [manifest, baseline]);
 
   // Adopt a status change applied elsewhere (the agent's HITL proposal card) so
   // the rail control + badge reflect it live without a reload.
@@ -614,7 +457,7 @@ export function IdentityStudio({ onClose }: { onClose: () => void }) {
 
   // The draft diff: tokens whose working value differs from the saved baseline.
   const changed = useMemo(
-    () => (tokens ?? []).filter((t) => (values[t.css_var] ?? "") !== (baseline[t.css_var] ?? "")),
+    () => (tokens ?? []).filter((t) => (values[t.css_var] || t.default) !== (baseline[t.css_var] || t.default)),
     [tokens, values, baseline],
   );
   // The two palette font-family tokens (by css_var) a pairing drives, if present.
@@ -670,130 +513,61 @@ export function IdentityStudio({ onClose }: { onClose: () => void }) {
     setPendingFonts(fontsDirty ? desiredFonts : null);
   }, [manifest, fontsDirty, desiredFonts]);
 
-  // The Identity half of the compound Publish: persist the identity slice + the
-  // logo layout knobs through the shared chrome endpoint. Only this surface's
-  // keys are sent — the chrome save merges by provided key, so the menus/routing/
-  // settings the other surfaces own are never touched. Re-seeds from the saved
-  // response so the studio opens clean.
-  const publishIdentity = useCallback(async () => {
-    if (!idDraft) return;
-    const body = {
-      identity: {
-        guidelines: idDraft.identity.guidelines,
-        footer_note: idDraft.identity.footer_note,
-        logo: idDraft.identity.logo,
-        logo_dark: idDraft.identity.logo_dark ?? "",
-        favicon: idDraft.identity.favicon,
-      },
-      chrome: {
-        header: {
-          logo_position: idDraft.chrome.header?.logo_position,
-          logo_size: idDraft.chrome.header?.logo_size,
-          logo_variant: idDraft.chrome.header?.logo_variant,
-        },
-        footer: {
-          logo_size: idDraft.chrome.footer?.logo_size,
-          logo_variant: idDraft.chrome.footer?.logo_variant,
-        },
-      },
-    };
-    const res = await fetch(CHROME_SAVE_URL, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`);
-    const seed = seedChromeDraft(data);
-    const working = cloneChromeDraft(seed);
-    setIdBase(seed);
-    setIdDraft(working);
-    pushChrome(working);
-  }, [idDraft, pushChrome]);
-
-  // The single compound Publish: one button, both writes — brand tokens
-  // (brand/save) AND the identity slice (chrome/save). Enabled when EITHER half
-  // is dirty; each half is skipped when clean so a lone identity edit doesn't
-  // POST an empty token diff. A clean, complete publish seals the thread once.
-  const publish = useCallback(async () => {
-    const tokenDirty = changed.length > 0 || fontsDirty;
-    const idDirty = identityDirty > 0;
-    if (!tokenDirty && !idDirty) return;
-    setPublishing(true);
+  // The step before Publish: what changes on the site, who changed it, and yes
+  // or not yet. What is asked about is what goes live; anything newer asks again.
+  const [asking, setAsking] = useState<{ list: BrandGoingLive | null; again: boolean } | null>(null);
+  // Counts the questions, so that a list read for a closed one is dropped.
+  const question = useRef(0);
+  useEffect(() => () => void question.current++, []);
+  const fail = (what: string, e: unknown) => {
+    if (e instanceof SharedRecordError) setRecordError(e);
+    else setError(`Couldn’t ${what}: ${e instanceof Error ? e.message : e}`);
+  };
+  const askFirst = async (again = false): Promise<void> => {
+    const mine = ++question.current;
     setError(null);
+    setFontsMissing([]);
     setNotice(null);
-    let rejected = "";
-    let contrastNote = "";
+    setRecordError(null);
+    setAsking({ list: null, again });
     try {
-      if (tokenDirty) {
-        const body = {
-          tokens: Object.fromEntries(
-            changed.map((t) => [t.name, values[t.css_var] ?? ""]),
-          ),
-          ...(fontsDirty ? { fonts: desiredFonts } : {}),
-        };
-        const res = await fetch(SAVE_URL, {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-        const result = await res.json().catch(() => null);
-        if (!res.ok) {
-          // 422 = every change was rejected (nothing valid to publish). Name the
-          // offending tokens rather than a bare status code.
-          const bad = labelList(result?.rejected, tokens);
-          throw new Error(bad ? `invalid values for ${bad}` : (result?.error ?? `HTTP ${res.status}`));
-        }
-        // Valid tokens (and fonts) are now saved → that becomes the new baseline.
-        setPendingFonts(null);
-        const saved = await load();
-        // Drop every preview override that now equals the saved brand (it just
-        // published) so the draft no longer reports a published value as unsaved.
-        for (const [cssVar, value] of Object.entries(getBrandOverrides())) {
-          if ((saved[cssVar] ?? "") === value) setBrandOverride(cssVar, "");
-        }
-        reloadBrandPreview();
-        // Published: undo must never resurrect a pre-Publish draft.
-        clearBrandDraftHistory();
-        rejected = labelList(result?.rejected, tokens);
-        const lowContrast = Array.isArray(result?.contrast_warnings) ? result.contrast_warnings.length : 0;
-        contrastNote = lowContrast
-          ? ` · ${lowContrast} low-contrast pair${lowContrast === 1 ? "" : "s"}`
-          : "";
-      }
-
-      // The identity slice — after the tokens so a token rejection surfaces first.
-      if (idDirty) {
-        await publishIdentity();
-      }
-
-      if (rejected) {
-        // Partial token publish — the rest is live, but say what was refused (and
-        // why it's still dirty) instead of silently dropping it.
-        setError(`Published the rest — couldn’t apply ${rejected} (invalid value). Fix or discard.`);
-      } else {
-        setNotice(`Identity published${contrastNote}`);
-        // A clean, site-wide publish is the conversation's "done" beat (DECISIONS
-        // 0093) — SEAL the thread (read-only + auto-archived). Skipped on a partial
-        // (rejected) token publish. Only when there's a backend thread to lock.
-        const sealedId = runtime.activeThread().remoteId;
-        if (sealedId) {
-          try {
-            await sealThread(sealedId, true);
-            rememberThreadSeal(sealedId, true);
-          } catch {
-            // Publish already landed; a failed seal just leaves the thread live.
-          }
+      const list = await brandGoingLive();
+      if (mine === question.current) setAsking({ list, again });
+    } catch (e) {
+      if (mine !== question.current) return;
+      setAsking(null);
+      fail("compare with the live brand", e);
+    }
+  };
+  const notYet = () => {
+    question.current++;
+    setAsking(null);
+  };
+  const publish = async (list: BrandGoingLive): Promise<void> => {
+    notYet();
+    setPublishing(true);
+    try {
+      // Read now: whoever leaves meanwhile has another conversation open.
+      const sealedId = runtime.activeThread().remoteId;
+      setFontsMissing(await publishBrand(list.shown));
+      setNotice("Identity published");
+      // A site-wide publish is the conversation's "done" beat (DECISIONS 0093):
+      // SEAL the thread (read-only + auto-archived), when there is one.
+      if (sealedId) {
+        try {
+          await sealThread(sealedId, true);
+          rememberThreadSeal(sealedId, true);
+        } catch {
+          // Publish already landed; a failed seal just leaves the thread live.
         }
       }
     } catch (e) {
-      setError(`Couldn’t publish: ${e instanceof Error ? e.message : e}`);
+      if (e instanceof SharedRecordError && e.notAsShown) return void askFirst(true);
+      fail("publish", e);
     } finally {
       setPublishing(false);
     }
-  }, [changed, values, fontsDirty, desiredFonts, load, tokens, runtime, identityDirty, publishIdentity]);
+  };
 
   // Resolve any token value to a literal (oklch/hex/…) by walking var() chains
   // through the working values + the Tier 0 palette. This is what lets swatches
@@ -817,87 +591,72 @@ export function IdentityStudio({ onClose }: { onClose: () => void }) {
   }, [tokens, palette, values]);
 
   const change = useCallback((cssVar: string, value: string) => {
-    setValues((v) => ({ ...v, [cssVar]: value }));
-    setBrandOverride(cssVar, value);
+    if (!mounted.current) return;
+    // An emptied field stays empty while the person types on; it is the shipped value.
+    if (value === "") setBrandDraft({ ...getBrandDraft(), tokens: { ...getBrandOverrides(), [cssVar]: "" } });
+    else setBrandOverride(cssVar, value);
     setNotice(null);
     // A fresh edit clears any stale reject/publish message so it doesn't linger.
     setError(null);
   }, []);
 
-  // Revert ONE field to the saved brand: snap its working value back to the
-  // baseline and drop its preview override (clearing the override lets the
-  // preview fall back to the saved value — exactly what discard does, scoped to
-  // a single token). The fonts effect re-derives from `values`, so reverting a
-  // font-family token clears any now-unneeded pending web font automatically.
+  // Revert ONE field to the saved brand: without its override the rail and the
+  // preview show the saved value.
   const revert = useCallback((cssVar: string) => {
-    setValues((v) => ({ ...v, [cssVar]: baseline[cssVar] ?? "" }));
     setBrandOverride(cssVar, "");
     setNotice(null);
     setError(null);
-  }, [baseline]);
+  }, []);
 
-  // Drop the whole draft: clear preview overrides + pending fonts, snap the
-  // working values back to the saved baseline, then EXPLICITLY CLEAR the thread's
-  // agent memory and start a fresh thread.
+  // Discard takes the whole draft back to the saved brand. When somebody else's
+  // work is in it too, that is not this person's to throw away: then it is "start
+  // new", which locks the draft and keeps it (0672).
   //
-  // The client override store is only *half* the draft. The conversation itself
-  // holds the other half: the proposed change (e.g. "primary → navy") lives on
-  // in the persisted thread buffer and is replayed into the orchestrator every
-  // turn, so a later relative request ("make primary lighter") still anchors on
-  // the discarded navy from memory — even though the preview + per-turn
-  // live_preview_state have snapped back to the saved brand. Clearing only the
-  // client store leaves that stale anchor in place (DECISIONS 0234).
-  //
-  // We now wipe that buffer structurally through the backend (`resetThreadMemory`
-  // → POST /thread/{id}/reset) rather than relying on a fresh thread as an
-  // implicit clear: the reset is the mechanism, the fresh thread is just the
-  // clean slate the operator sees. So the next turn anchors on the SAVED brand
-  // (`brand_state` brief) regardless of how the room resolves its active thread.
-  const discard = () => {
-    resetBrandOverrides();
-    // Discarded: undo must never resurrect the thrown-away draft.
-    clearBrandDraftHistory();
-    setValues({ ...baseline });
-    // Snap the identity half back to its saved baseline too (the compound draft).
-    if (idBase) {
-      const seed = cloneChromeDraft(idBase);
-      setIdDraft(seed);
-      pushChrome(seed);
-    }
+  // The conversation holds the other half of a draft: a proposed change ("primary
+  // → navy") lives on in the thread's memory and a later "make primary lighter"
+  // would still start from it. So the memory is cleared on the server and a fresh
+  // thread starts (DECISIONS 0234).
+  const [othersIn, setOthersIn] = useState<Awaited<ReturnType<typeof brandProgress>> | null>(null);
+  const [discarding, setDiscarding] = useState(false);
+  const discarded = () => {
+    setOthersIn(null);
     setNotice(null);
     setError(null);
-    // The live thread's backend id comes from the assistant-ui runtime (the same
-    // source the URL `?thr=` and the seal path read) — NOT the nav machine, which
-    // treats the browse-like brand room as unhomed (context.threadId is null here).
+    setRecordError(null);
     const threadId = runtime.activeThread().remoteId;
-    if (threadId) {
-      void resetThreadMemory(threadId);
-    }
+    if (threadId) resetThreadMemory(threadId).catch(tellFailed("The changes are dropped, but the conversation about them could not be cleared. Go on in the new one."));
     consoleNav.newThread();
   };
+  const discard = async (): Promise<void> => {
+    setDiscarding(true);
+    try {
+      const found = await brandProgress();
+      // Left meanwhile: another studio's conversation is not this one's to clear.
+      if (!mounted.current) return;
+      if (found.ask) return setOthersIn(found);
+      discardBrand();
+      discarded();
+    } catch (e) {
+      setError(`Couldn’t check whether somebody else’s work is in the draft, so nothing was discarded: ${e instanceof Error ? e.message : e}`);
+    } finally {
+      setDiscarding(false);
+    }
+  };
 
-  // Mirror an agent's chrome-draft writes into the identity card (parity with the
-  // other chrome rails), and route its reset op back to the identity baseline.
-  // Ignore our own pushes (lastPushedChrome).
-  useEffect(() => {
-    const unsubDraft = subscribeChromeDraft((incoming) => {
-      if (incoming && incoming !== lastPushedChrome.current) {
-        lastPushedChrome.current = incoming;
-        setIdDraft(incoming);
-      }
-    });
-    const unsubReset = subscribeChromeReset(() => {
-      if (idBase) {
-        const seed = cloneChromeDraft(idBase);
-        setIdDraft(seed);
-        pushChrome(seed);
-      }
-    });
-    return () => {
-      unsubDraft();
-      unsubReset();
-    };
-  }, [idBase, pushChrome]);
+  // An agent's reset of the header and footer, to what is saved now: Navigation may
+  // have published since this opened. The brand's part of it stays as the draft has
+  // it: other people's work is in there.
+  useEffect(
+    () =>
+      subscribeChromeReset(() => {
+        resetChromeDraft();
+        savedChrome().then(
+          (saved) => void (mounted.current && takeSavedChrome(saved)),
+          (e) => fail("load the saved navigation", e),
+        );
+      }),
+    [],
+  );
 
   // Toggle the design-intent status. Writes IMMEDIATELY (a MODE, not draft
   // content — never rides Publish); optimistic with a revert on failure. A
@@ -909,14 +668,7 @@ export function IdentityStudio({ onClose }: { onClose: () => void }) {
       setStatusSaving(true);
       setError(null);
       try {
-        const res = await fetch(STATUS_URL, {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(patch),
-        });
-        const result = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(result?.error ?? `HTTP ${res.status}`);
+        const result = await ask<{ status?: BrandStatus }>(STATUS_URL, { json: patch });
         // Trust the server's echoed status (it coerces an unknown stage), and
         // broadcast so a proposal card in the transcript reflects the change.
         if (result?.status) {
@@ -989,8 +741,7 @@ export function IdentityStudio({ onClose }: { onClose: () => void }) {
   // Load every pairing's web fonts into the CONSOLE document (once), so the
   // font-pairing gallery previews each option in its real typeface rather than a
   // system fallback. The console CSP allows stylesheets and fonts from 'self'
-  // only, so these are the bundled same-origin files (manifest `font_hrefs`) —
-  // a Google Fonts link here was blocked and every option showed one face.
+  // only, so these are the bundled files (manifest `font_hrefs`).
   useEffect(() => {
     setLocalFontHrefs(manifest?.font_hrefs);
     const pairing = manifest?.presets?.find((g) => g.id === "pairing");
@@ -1024,6 +775,7 @@ export function IdentityStudio({ onClose }: { onClose: () => void }) {
   // The compound dirty count: brand token edits + identity-slice edits. One
   // button publishes both, so both feed the badge and the disabled gate.
   const totalDirty = dirty + identityDirty;
+  const line = shared && (shared.status === "saved" ? "shared, not live yet" : sharedDraftLine(shared, totalDirty > 0, false));
 
   return (
     <div className="ain-studio__rail" data-testid="studio-rail" inert={railInert} data-studio="design_system">
@@ -1035,9 +787,10 @@ export function IdentityStudio({ onClose }: { onClose: () => void }) {
         <DraftActions
           dirty={totalDirty}
           publishing={publishing}
-          onDiscard={discard}
-          onPublish={() => void publish()}
-          discardTitle="Discard draft — revert the preview to the saved brand and start a fresh chat"
+          disabled={discarding || readOnly}
+          onDiscard={() => void discard()}
+          onPublish={() => void askFirst()}
+          discardTitle="Discard draft: back to the saved brand, with a fresh chat"
           publishTitle="Publish the draft to the live site"
         />
         <IconButton className="ain-topbar__leave" onClick={onClose} label="Close Identity" title="Leave Identity">
@@ -1047,9 +800,16 @@ export function IdentityStudio({ onClose }: { onClose: () => void }) {
       <PanelBar
         title="Identity"
         actions={
-          <IconButton className="ain-studio__sheetclose" onClick={closeSheets} label="Hide editor" title="Hide editor">
-            <XIcon />
-          </IconButton>
+          <>
+            {shared && (
+              <Button size="sm" variant="quiet" onClick={viewEarlierVersions} title="Look at the brand as it was, and put it into the draft">
+                Earlier versions…
+              </Button>
+            )}
+            <IconButton className="ain-studio__sheetclose" onClick={closeSheets} label="Hide editor" title="Hide editor">
+              <XIcon />
+            </IconButton>
+          </>
         }
       />
 
@@ -1057,37 +817,82 @@ export function IdentityStudio({ onClose }: { onClose: () => void }) {
           from the token draft. Sets how much freedom the brand agent has. */}
       {manifest && <StatusControl status={status} saving={statusSaving} onChange={updateStatus} />}
 
+      <DraftGate onLeave={onClose} />
+      <SharedDraftNotices
+        recordError={recordError}
+        onUpdated={(dropped) => {
+          setRecordError(null);
+          setNotice(updatedNotice(dropped, "brand"));
+        }}
+      />
+      {lockedDrafts > 0 && (
+        <div className="ain-studio__modbar">
+          <span className="ain-studio__modnote">
+            {lockedDrafts === 1 ? "An earlier, locked draft holds" : `${lockedDrafts} earlier, locked drafts hold`} changes that never went live.
+          </span>
+          <Button size="sm" onClick={() => viewLockedDrafts()}>
+            View
+          </Button>
+        </div>
+      )}
+
       {/* The draft state: nothing is live until Publish. */}
       <StudioStatus
+        attention={shared?.status === "retrying"}
         dirty={
           totalDirty > 0 && (
             <>
-              {totalDirty} unsaved change{totalDirty === 1 ? "" : "s"} · preview only
+              {totalDirty} unpublished change{totalDirty === 1 ? "" : "s"}
+              {line && <> · {line}</>}
               {fontsDirty && <> · fonts apply on publish</>}
               {/* fonts now render in the preview too; they still only persist on publish */}
             </>
           )
         }
-        saved={notice}
+        saved={notice === "Identity published" ? <>{notice}<FrozenNote /></> : notice}
       >
-        Matches the saved identity
+        {manifest && "Matches the saved identity"}
       </StudioStatus>
 
-      {error && <Notice tone="error" panel>{error}</Notice>}
-      {!manifest && !error && <LoadingState variant="fields" label="Loading the identity" />}
+      <GoingLiveDialog
+        asking={asking !== null}
+        docNoun="brand"
+        verb="Publish"
+        live
+        list={asking?.list ?? null}
+        waiting={notThrough(shared)}
+        advice={asking?.list?.advice}
+        again={asking?.again ?? false}
+        onYes={() => asking?.list && void publish(asking.list)}
+        onClose={notYet}
+      />
+      {othersIn && <DiscardWithOthers found={othersIn} onBack={() => setOthersIn(null)} onStart={(reason) => startNewBrand(reason).then(() => void (mounted.current && discarded()))} />}
 
-      <div className="ain-studio__groups">
+      {error && <StudioMessages><Notice tone="error" panel>{error}</Notice></StudioMessages>}
+      {fontsMissing.length > 0 && (
+        <StudioMessages>
+          <Notice tone="warning">
+            Published, but {fontsMissing.length === 1 ? "a font is" : "some fonts are"} missing. {fontsMissing.join(" ")} Visitors see another font
+            meanwhile. Check the name, or try again in Settings.
+          </Notice>
+        </StudioMessages>
+      )}
+      {!manifest && missing && <FailedState {...missing}>The brand could not be loaded.</FailedState>}
+      {!manifest && !missing && <LoadingState variant="fields" label="Loading the identity" />}
+
+      <fieldset className="ain-studio__groups" disabled={readOnly}>
         {/* The identity slice — the brand's concrete content + the whole logo.
-            Published together with the tokens by the one compound Publish. */}
+            One draft and one Publish with the tokens. */}
+        {manifest && !chromeManifest && chrome.missing && <FailedState {...chrome.missing}>Name, logo and voice could not be loaded.</FailedState>}
         {chromeManifest && idDraft && (
           <IdentityCard
             manifest={chromeManifest}
             draft={idDraft}
             onGuideline={setGuideline}
-            onFooterNote={setFooterNote}
-            onLogo={setLogoToken}
-            onLogoDark={setLogoDarkToken}
-            onFavicon={setFaviconToken}
+            onFooterNote={setIdentityField("footer_note")}
+            onLogo={setIdentityField("logo")}
+            onLogoDark={setIdentityField("logo_dark")}
+            onFavicon={setIdentityField("favicon")}
             onLogoLayout={setLogoLayout}
           />
         )}
@@ -1125,7 +930,7 @@ export function IdentityStudio({ onClose }: { onClose: () => void }) {
             if (opts.components) {
               return byComponent(visible).map(({ component, items: subItems }) => (
                 <div className="ain-studio__subgroup" key={component ?? "other"}>
-                  <h4 className="ain-studio__subtitle">{componentLabel(component)}</h4>
+                  <h4 className="ain-studio__subtitle">{component ? words(component) : "Other"}</h4>
                   {subItems.map(one)}
                 </div>
               ));
@@ -1257,7 +1062,7 @@ export function IdentityStudio({ onClose }: { onClose: () => void }) {
             );
           });
         })()}
-      </div>
+      </fieldset>
     </div>
   );
 }
@@ -1336,7 +1141,7 @@ function LogoLayoutControl({
       >
         {(def.enum ?? []).map((opt) => (
           <option key={opt} value={opt}>
-            {optionLabels?.[opt] ?? titleCase(opt)}
+            {optionLabels?.[opt] ?? words(opt)}
           </option>
         ))}
       </select>
@@ -2150,14 +1955,7 @@ function ColorControl({ token, value, tokens, palette, referable, resolve, popAl
                     value={hexish(current)}
                     onChange={(e) => onChange(token.css_var, e.target.value)}
                   />
-                  <input
-                    type="text"
-                    className="ain-field__input"
-                    value={targetVar ? "" : value}
-                    placeholder="oklch(…) / #hex"
-                    spellCheck={false}
-                    onChange={(e) => onChange(token.css_var, e.target.value)}
-                  />
+                  <RawValue value={value} shown={targetVar ? "" : value} placeholder="oklch(…) / #hex" onDone={(text) => onChange(token.css_var, text)} />
                 </div>
               </div>
             )}
@@ -2223,14 +2021,11 @@ function ScaleControl({ token, value, tokens, referable, resolve, fontOptions, o
       )}
       {raw && (
         <span className="ain-field__inputrow">
-          <input
-            type="text"
-            className="ain-field__input"
+          <RawValue
             style={isFont ? { fontFamily: value || token.default } : undefined}
-            value={targetVar ? "" : value}
+            value={value} shown={targetVar ? "" : value}
             placeholder={token.default}
-            spellCheck={false}
-            onChange={(e) => onChange(token.css_var, e.target.value)}
+            onDone={(text) => onChange(token.css_var, text)}
           />
           {isFont && fontOptions.length > 0 && (
             <FontPicker
@@ -2365,25 +2160,4 @@ function chipLabel(c: TokenDef): string {
 /** Native <input type=color> needs #rrggbb; fall back to a neutral grey. */
 function hexish(value: string): string {
   return /^#[0-9a-fA-F]{6}$/.test(value.trim()) ? value.trim() : "#888888";
-}
-
-/**
- * A colour literal as an UPPERCASE hex for display, or null if it won't parse.
- * The rail speaks human first (study 02, Plate 12): "#C21543", never
- * "oklch(0.52 0.22 15)" — the machine syntax stays in the picker's Custom
- * field and the tooltip.
- */
-function toHexDisplay(value: string): string | null {
-  const v = value.trim();
-  if (/^#[0-9a-fA-F]{6}$/.test(v)) return v.toUpperCase();
-  const linear = colorToLinear(v);
-  if (!linear) return null;
-  const gamma = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
-  return (
-    "#" +
-    linear
-      .map((c) => Math.round(Math.max(0, Math.min(1, gamma(c))) * 255).toString(16).padStart(2, "0"))
-      .join("")
-      .toUpperCase()
-  );
 }

@@ -1,0 +1,7 @@
+name: Fine
+props:
+  type: object
+  properties:
+    heading:
+      type: string
+      title: Heading

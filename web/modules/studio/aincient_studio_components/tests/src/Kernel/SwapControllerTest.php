@@ -47,7 +47,7 @@ final class SwapControllerTest extends KernelTestBase {
     $this->installEntitySchema('node');
     $this->installEntitySchema('content_moderation_state');
     $this->installSchema('node', ['node_access']);
-    $this->installSchema('aincient_pages', ['aincient_edit_lock']);
+    $this->installSchema('aincient_core', ['aincient_draft_document', 'aincient_draft', 'aincient_draft_version', 'aincient_channel', 'aincient_op', 'aincient_draft_actor']);
     $this->installConfig(['system', 'workflows', 'content_moderation', 'aincient_pages']);
     if (NodeType::load('aincient_page') === NULL) {
       NodeType::create(['type' => 'aincient_page', 'name' => 'Page', 'new_revision' => TRUE])->save();

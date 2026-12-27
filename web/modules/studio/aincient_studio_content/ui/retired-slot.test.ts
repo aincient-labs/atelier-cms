@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { retiredReason, type RetiredSlotManifest } from "./retired-slot";
+import { notInstalled, retiredReason, type RetiredSlotManifest } from "./retired-slot";
 
 const manifest: RetiredSlotManifest = {
   sections: [
@@ -53,5 +53,18 @@ describe("retiredReason", () => {
     expect(retiredReason({ component: "hero", props: { tone: "loud" } }, manifest)).toBe(
       "Tone “loud” no longer offered",
     );
+  });
+});
+
+describe("notInstalled", () => {
+  it("is only true for a component the site does not have", () => {
+    expect(notInstalled({ component: "gone_pack:promo", props: {} }, manifest)).toBe(true);
+    expect(notInstalled({ component: "hero", props: {} }, manifest)).toBe(false);
+    expect(notInstalled({ component: "stats", props: {} }, manifest)).toBe(false);
+  });
+
+  it("says nothing before the manifest is there", () => {
+    expect(notInstalled({ component: "gone_pack:promo", props: {} }, null)).toBe(false);
+    expect(notInstalled({ component: "gone_pack:promo", props: {} }, {})).toBe(false);
   });
 });

@@ -5,13 +5,6 @@ description: "Take your whole site with you as plain files you can host anywhere
 
 Atelier can export your entire public site as a **static snapshot** — plain HTML, CSS, images, and assets you can host anywhere, with no running server needed.
 
-{/* VIDEO PLACEHOLDER (hidden) — walkthrough pending; see docs/demo/video-index.md.
-    When filmed, restore the embed:
-    <Frame><iframe className="w-full aspect-video rounded-xl"
-      src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Atelier — Export a static site"
-      frameborder="0" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-      allowfullscreen></iframe></Frame> */}
-
 ## What a static export is
 
 A static export is a self-contained copy of your published site as ordinary files. Drop the folder onto any static host — or a plain web server, or even a USB stick — and it just works. Nothing needs to keep running behind it.
@@ -27,6 +20,28 @@ When Atelier builds the snapshot, it:
   `vercel.json`, nginx and Apache snippets), plus a forwarding page at each old address.
 
 You can also **bundle your configuration and users** alongside the site, so the export carries not just the pages but the setup behind them.
+
+## In the desktop app
+
+In the Atelier Manager, open **Publish**. Your site has to be running; if it isn't, the panel offers **Start my website** first.
+
+1. **Where to save it** — choose a folder. The site is written to a folder named `aincient-site-export` inside it; nothing else there is touched.
+2. **Your website address** — where the site will live online, such as `https://fernway.example`, so links, social previews and the sitemap point at the right place. Leave it empty and they point at this computer: fine for a look around, not for going live.
+3. **More options** (optional) — also make a `.zip` you can share, include your settings in the zip, include the list of accounts (no passwords), or skip the link check to finish faster.
+4. Click **Export my site**.
+
+When it finishes you see **Your site is ready to publish**, with the folder's location, **Open the folder**, and three free hosts to put it online, easiest first.
+
+From the terminal, the same export is `atelier site export` — see [Host your exported site](/deploy).
+
+## What stays behind
+
+The export is your public pages, not Atelier itself. These stay with your running Atelier and are not in the folder:
+
+- **The console and the assistant** — you keep editing in Atelier and export again.
+- **Signing in** — there are no account pages in the export, so a link to the sign-in page leads nowhere on the new host.
+
+Atelier has no site search, and its sign-up band doesn't send anything yet (on your live site either), so an exported page works the same as the one you published.
 
 ## You own your data
 
