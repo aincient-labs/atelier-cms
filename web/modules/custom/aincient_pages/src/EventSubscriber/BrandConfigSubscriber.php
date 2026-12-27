@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_pages\EventSubscriber;
 
-use Drupal\aincient_pages\BrandFontVendor;
 use Drupal\aincient_pages\BrandRepository;
 use Drupal\aincient_pages\BrandRevisioner;
 use Drupal\Core\Config\ConfigCrudEvent;
@@ -29,7 +28,7 @@ final class BrandConfigSubscriber implements EventSubscriberInterface {
     private readonly BrandRevisioner $revisioner,
     private readonly Connection $database,
     private readonly LoggerInterface $logger,
-    private readonly BrandFontVendor $fontVendor,
+    private readonly BrandRepository $brand,
   ) {}
 
   /**
@@ -45,28 +44,50 @@ final class BrandConfigSubscriber implements EventSubscriberInterface {
       return;
     }
 
-    // Self-host delivery: vendor the chosen families to our origin so the public
-    // pages need no Google request. Best-effort + idempotent (a re-save of the
-    // same fonts is a no-op); a fetch failure just leaves the render path on the
-    // system-font fallback. This is the one outbound-HTTP step, and it lives on
-    // the save path (an admin action), never on render.
     $new = $config->get();
-    if (($new['font_delivery'] ?? BrandRepository::DELIVERY_GOOGLE) === BrandRepository::DELIVERY_SELFHOST) {
-      // Bundled curated-pairing families need no vendoring (0513); only the
-      // rest are fetched, keyed exactly as BrandRepository::webFont() asks.
-      $families = is_array($new['font_families'] ?? NULL) ? $new['font_families'] : [];
-      $rest = $families ? $this->fontVendor->bundled($families)['rest'] : [];
-      if ($rest) {
-        $this->fontVendor->ensure($rest);
-      }
+    $original = $config->getOriginal('', FALSE) ?: [];
+
+    // History first: the download below can take a while, or be cut off.
+    $this->record($original, $new);
+
+    // Inside a transaction others may wait for its locks: after it, and not at
+    // all when the save was taken back.
+    if ($this->database->inTransaction()) {
+      $this->database->transactionManager()->addPostTransactionCallback(function (bool $saved) use ($original): void {
+        if ($saved) {
+          $this->fetchFonts($original);
+        }
+      });
+      return;
     }
+    $this->fetchFonts($original);
+  }
+
+  /**
+   * Brings the fonts the brand now names onto this site (DECISIONS 0663).
+   *
+   * The one step that makes requests, so it follows the save, never a render.
+   * A failure is recorded and shown in Settings; it never blocks the save.
+   */
+  private function fetchFonts(array $original): void {
+    try {
+      $this->brand->fetchFonts($original);
+    }
+    catch (\Throwable $e) {
+      $this->logger->error('Could not fetch the brand fonts: @msg', ['@msg' => $e->getMessage()]);
+    }
+  }
+
+  /**
+   * Records the saved brand in its history.
+   */
+  private function record(array $original, array $new): void {
     // The history table may not exist yet (e.g. before update hooks run, or in
     // unrelated kernel tests that don't install this entity) — skip cleanly.
     if (!$this->database->schema()->tableExists(BrandRevisioner::ENTITY_TYPE)) {
       return;
     }
 
-    $original = $config->getOriginal('', FALSE) ?: [];
     $summary = $this->summarise($original, $new);
     if ($summary === '') {
       // Nothing meaningful changed (e.g. a re-save of identical data).
@@ -98,7 +119,7 @@ final class BrandConfigSubscriber implements EventSubscriberInterface {
     $changedTokens = $this->changedKeys($old['tokens'] ?? [], $newTokens);
     if ($changedTokens) {
       $parts[] = count($changedTokens) === 1
-        ? $changedTokens[0] . ' → ' . $newTokens[$changedTokens[0]]
+        ? $changedTokens[0] . ' → ' . ($newTokens[$changedTokens[0]] ?? 'shipped value')
         : count($changedTokens) . ' tokens';
     }
 

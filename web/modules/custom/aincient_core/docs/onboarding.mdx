@@ -5,13 +5,6 @@ description: "Connect your AI providers and bind a model to each role so every r
 
 The first-run wizard connects your AI providers and picks the models Atelier uses, so a fresh install is ready to work in a couple of minutes.
 
-{/* VIDEO PLACEHOLDER (hidden) — walkthrough pending; see docs/demo/video-index.md.
-    When filmed, restore the embed:
-    <Frame><iframe className="w-full aspect-video rounded-xl"
-      src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Atelier — Connect AI & choose models"
-      frameborder="0" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-      allowfullscreen></iframe></Frame> */}
-
 A fresh install ships keyless, so the wizard runs automatically the first time you open the console. It has two steps.
 
 ## 1. Connect your AI
@@ -46,6 +39,8 @@ Give it the service's root address — `https://api.deepseek.com`, or wherever y
 <Note>
 A self-hosted proxy usually runs on the same machine as Atelier — and inside the container, `localhost` is the container. Use `http://host.docker.internal:<port>` to reach a server on the host.
 </Note>
+
+If the endpoint is a proxy that fronts an image model — LiteLLM or OpenRouter serving `gemini-2.5-flash-image`, for example — that model is offered for **image generation** too, straight from the proxy's model list. Editing an existing image isn't offered through a proxy; describe the change and Atelier draws a fresh picture instead.
 
 (OpenAI and Mistral don't need this row — they have their own above, and Atelier speaks each vendor's native API rather than the compatibility shim.)
 

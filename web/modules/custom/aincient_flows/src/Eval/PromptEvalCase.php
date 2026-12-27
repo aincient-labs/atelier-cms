@@ -14,7 +14,8 @@ use Symfony\Component\Yaml\Yaml;
  * Cases are YAML under `aincient_flows/evals/prompts/<suite>/NN-name.yml`:
  *
  * - `verifier` ({@see \Drupal\aincient_chat\Chat\DocsAnswerVerifier}):
- *   `evidence` (the docs text a turn retrieved) + `answer` (the draft reply).
+ *   `evidence` (the docs text a turn retrieved) + `answer` (the draft reply),
+ *   and `tools` (what the turn's other tools returned) where it has any.
  * - `namer` ({@see \Drupal\aincient_chat\Chat\ThreadNamer}): `user` (the first
  *   message) + `assistant` (the first reply).
  *
@@ -27,6 +28,9 @@ final class PromptEvalCase {
     'verifier' => ['evidence', 'answer'],
     'namer' => ['user', 'assistant'],
   ];
+
+  /** Suite => input keys a case may leave out. */
+  private const OPTIONAL = ['verifier' => ['tools']];
 
   /**
    * @param array<string, string> $input
@@ -56,7 +60,8 @@ final class PromptEvalCase {
     if ($name === '') {
       throw new \InvalidArgumentException("$where: name is required.");
     }
-    $known = array_merge(['name', 'expect'], self::SUITES[$suite]);
+    $optional = self::OPTIONAL[$suite] ?? [];
+    $known = array_merge(['name', 'expect'], self::SUITES[$suite], $optional);
     if ($extra = array_diff(array_keys($raw), $known)) {
       throw new \InvalidArgumentException("$where: unknown key(s) " . implode(', ', $extra) . '.');
     }
@@ -67,6 +72,9 @@ final class PromptEvalCase {
         throw new \InvalidArgumentException("$where: $key is required.");
       }
       $input[$key] = $value;
+    }
+    foreach ($optional as $key) {
+      $input[$key] = trim((string) ($raw[$key] ?? ''));
     }
     $expect = $raw['expect'] ?? NULL;
     if (!is_array($expect) || $expect === []) {

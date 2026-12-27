@@ -31,6 +31,7 @@ import {
 } from "@console/sdk";
 import { ChromePreviewCard, applyOps } from "./chrome-preview-tool";
 import { GlobalsStudio } from "./globals-studio";
+import { SettingsStudio } from "./settings-studio";
 
 const item = (page: number, title: string, children: StructureItem[] = []): StructureItem => {
   const seg = title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
@@ -47,7 +48,7 @@ const manifest = (): ChromeManifest => ({
     favicon: "",
     site: { mail: "", front: "", page_403: "", page_404: "" },
   },
-  privacy: { font_delivery: "local", options: ["local"], banner_active: false },
+  privacy: { fonts: [], banner_active: false },
   menus: { main: [], footer: [] },
   structure: {
     nested: true,
@@ -75,7 +76,7 @@ beforeEach(() => {
             ? { error: null, moves: [{ page: 3, langcode: "en", title: "About", from: "/about", to: "/services/about" }] }
             : { error: `no route for ${path}` };
       const ok = path === "/chrome/manifest" || path === "/structure/preview";
-      return { ok, status: ok ? 200 : 404, json: async () => json, text: async () => "" } as unknown as Response;
+      return new Response(JSON.stringify(json), { status: ok ? 200 : 404 });
     }),
   );
 });
@@ -85,6 +86,74 @@ afterEach(() => {
   resetChromeDraft();
   vi.unstubAllGlobals();
   document.getElementById("ain-studio-actions")?.remove();
+});
+
+describe("chrome_preview before any studio read the saved chrome", () => {
+  const saved = () => {
+    const m = manifest();
+    m.menus.main = [{ id: 5, title: "Home", url: "/", enabled: true, children: [] }];
+    m.identity.site.front = "entity:node:1";
+    m.identity.guidelines.name = "Acme";
+    return m;
+  };
+  const answer = (ok: boolean) => vi.stubGlobal("fetch", vi.fn(async () => new Response(ok ? JSON.stringify(saved()) : "", { status: ok ? 200 : 503 })));
+
+  it("keeps the menus, special pages and names of the site, for every edit in order", async () => {
+    answer(true);
+    render(<ChromePreviewCard toolCallId="cold-1" payload={{ layout: { header: { nav_alignment: "center" } } }} />);
+    render(<ChromePreviewCard toolCallId="cold-2" payload={{ layout: { header: { nav_alignment: "right" } }, structure: { langcode: "en", placements: [{ page: 3, parent: 2 }] } }} />);
+    await waitFor(() => expect(getChromeDraft()?.chrome.header.nav_alignment).toBe("right"));
+    const draft = getChromeDraft()!;
+    expect(draft.menus.main.map((l) => l.title)).toEqual(["Home"]);
+    expect([draft.identity.site.front, draft.identity.guidelines.name]).toEqual(["entity:node:1", "Acme"]);
+    expect(pages()).toEqual([[1, []], [2, [21, 3]]]);
+  });
+
+  it("changes nothing and says so when the saved chrome cannot be read", async () => {
+    answer(false);
+    render(<ChromePreviewCard toolCallId="cold-3" payload={{ layout: { header: { nav_alignment: "center" } } }} />);
+    await waitFor(() => expect(screen.getByText(/could not be loaded/)).toBeTruthy());
+    expect(screen.queryByText(/Applied to preview/)).toBeNull();
+    expect(getChromeDraft()).toBeNull();
+  });
+
+  it.each([["Navigation", GlobalsStudio], ["Settings", SettingsStudio]])("goes back to it while %s is still reading it", async (_, Studio) => {
+    // The studio asks first and is answered last.
+    const answers: (() => void)[] = [];
+    vi.stubGlobal("fetch", vi.fn(() => new Promise((r) => answers.push(() => r(new Response(JSON.stringify(saved())))))));
+    const draft = seedChromeDraft(saved());
+    draft.identity.guidelines.name = "Changed";
+    setChromeDraft(draft);
+    render(<Studio onClose={() => {}} />);
+    render(<ChromePreviewCard toolCallId={`busy-${_}`} payload={{ reset: true }} />);
+    await act(async () => answers.forEach((go) => go()));
+    await waitFor(() => expect(getChromeDraft()?.identity.guidelines.name).toBe("Acme"));
+  });
+
+  it("a card of an old conversation changes nothing", () => {
+    setChromeDraft(seedChromeDraft(manifest()));
+    render(<ChromePreviewCard toolCallId="old-1" payload={{ layout: { header: { nav_alignment: "center" } }, __historical: true }} />);
+    expect(getChromeDraft()?.chrome.header).toEqual({});
+    expect(screen.getByText(/no longer active/)).toBeTruthy();
+  });
+
+  it("a card shown again while it waits hears how it ended", async () => {
+    let fail!: () => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise((_, no) => (fail = () => no(new TypeError("offline"))))));
+    const card = () => render(<ChromePreviewCard toolCallId="again" payload={{ layout: { header: { nav_alignment: "center" } } }} />);
+    card().unmount();
+    card();
+    await act(async () => fail());
+    await waitFor(() => expect(screen.getByText(/could not be loaded/)).toBeTruthy());
+  });
+
+  it("goes back to the saved chrome also when no studio is open to do it", () => {
+    const draft = seedChromeDraft(saved());
+    draft.identity.guidelines.name = "Changed";
+    setChromeDraft(draft);
+    render(<ChromePreviewCard toolCallId="cold-4" payload={{ reset: true }} />);
+    expect(getChromeDraft()).toBeNull();
+  });
 });
 
 describe("chrome_preview structure placements", () => {

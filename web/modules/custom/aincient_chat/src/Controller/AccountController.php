@@ -6,6 +6,7 @@ namespace Drupal\aincient_chat\Controller;
 
 use Drupal\aincient_chat\Account\ViewerCard;
 use Drupal\aincient_core\File\ImageUploadValidator;
+use Drupal\aincient_core\File\UploadRefusedException;
 use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
 use Drupal\Core\Datetime\TimeZoneFormHelper;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
@@ -81,7 +82,6 @@ final class AccountController implements ContainerInjectionInterface {
       'avatarUrl' => $this->viewerCard->avatarUrl($account),
       // Region-grouped { region: { zone: label } | label } for the <select>.
       'timezones' => $this->timezoneOptions(),
-      'avatarExtensions' => $this->avatarExtensions($account),
       // Whether editing the protected fields (email/password) demands the
       // current password. False for an admin (who may reset without it), so the
       // pane hides the field — mirroring AccountForm.
@@ -189,12 +189,12 @@ final class AccountController implements ContainerInjectionInterface {
     }
     $upload = $request->files->get('file');
     if ($upload === NULL) {
-      return new JsonResponse(['error' => 'Expected a multipart "file" upload.'], 400);
+      return new JsonResponse(['error' => ImageUploadValidator::noFile($request, maxFilesizeSetting: ViewerCard::photoSettings($account)[1])], 400);
     }
     try {
       $file = $this->saveAvatarFile($account, $upload);
     }
-    catch (\RuntimeException $e) {
+    catch (UploadRefusedException $e) {
       return new JsonResponse(['errors' => ['avatar' => $e->getMessage()]], 422);
     }
     $account->set('user_picture', ['target_id' => $file->id()]);
@@ -271,17 +271,6 @@ final class AccountController implements ContainerInjectionInterface {
   }
 
   /**
-   * The allowed avatar extensions, from the field's own settings.
-   */
-  private function avatarExtensions(UserInterface $account): string {
-    if (!$account->hasField('user_picture')) {
-      return '';
-    }
-    $settings = $account->get('user_picture')->getSettings();
-    return (string) ($settings['file_extensions'] ?? 'png gif jpg jpeg');
-  }
-
-  /**
    * Validates + persists an uploaded avatar.
    *
    * Validation, the pixel-bomb guard and re-encoding all live in the shared
@@ -292,11 +281,7 @@ final class AccountController implements ContainerInjectionInterface {
    */
   private function saveAvatarFile(UserInterface $account, UploadedFile $upload): FileInterface {
     $settings = $account->get('user_picture')->getSettings();
-    $valid = $this->imageValidator->validate(
-      $upload,
-      (string) ($settings['file_extensions'] ?? 'png gif jpg jpeg webp'),
-      $settings['max_filesize'] ?? NULL,
-    );
+    $valid = $this->imageValidator->validate($upload, ...ViewerCard::photoSettings($account));
 
     $scheme = (string) ($settings['uri_scheme'] ?? 'public');
     $directory = $scheme . '://' . $this->token->replace((string) ($settings['file_directory'] ?? ''));

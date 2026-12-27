@@ -17,8 +17,8 @@ use Drupal\node\NodeInterface;
  * Two kinds of section an owner cannot see from the page itself:
  *
  * - GONE: its component no longer exists on the site (a pack was removed, or
- *   a name stored as `unresolved:`). It does not render, and the next save of
- *   the page drops it — so this is the last place it is visible.
+ *   a name stored as `unresolved:`). It does not render; the page keeps it
+ *   until somebody removes or replaces it (0645).
  * - TO SWITCH: it holds the older one of a same-name pair (0539). The page
  *   refuses section edits until the owner agrees to switch them.
  *
@@ -86,7 +86,9 @@ final class ComponentsCheck implements CheckInterface {
         'components.gone',
         self::WARN,
         $count === 1 ? '1 section uses a component this site no longer has' : sprintf('%d sections use components this site no longer has', $count),
-        sprintf('%s. %s not show on the page, and the next edit to this page removes %s. If a component pack was removed, put it back first to keep %s.', $names, $count === 1 ? 'It does' : 'They do', $count === 1 ? 'it' : 'them', $count === 1 ? 'it' : 'them'),
+        $count === 1
+          ? sprintf('%s. It does not show on the page, but its content is kept. Put the component pack back to show it again, or replace or remove the section.', $names)
+          : sprintf('%s. They do not show on the page, but their content is kept. Put the component pack back to show them again, or replace or remove the sections.', $names),
         'Sections',
         'structure',
       );

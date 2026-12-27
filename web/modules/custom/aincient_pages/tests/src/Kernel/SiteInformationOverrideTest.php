@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\aincient_pages\Kernel;
 
+use Drupal\Core\Cache\CacheBackendInterface;
+use Drupal\Core\DependencyInjection\ContainerBuilder;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\node\Entity\Node;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Symfony\Component\HttpFoundation\Request;
 
 /**
  * Tests SiteInformationOverrider: identity layered over system.site at read
@@ -35,6 +38,14 @@ final class SiteInformationOverrideTest extends KernelTestBase {
     'mail' => 'shipped@example.com',
     'page' => ['403' => '', '404' => '', 'front' => '/node'],
   ];
+
+  /**
+   * The real route provider: the test base's stand-in has no route cache key.
+   */
+  public function register(ContainerBuilder $container): void {
+    parent::register($container);
+    $container->setDefinition('router.route_provider', $container->getDefinition('test.router.route_provider')->setPublic(TRUE));
+  }
 
   protected function setUp(): void {
     parent::setUp();
@@ -101,6 +112,41 @@ final class SiteInformationOverrideTest extends KernelTestBase {
     $this->assertSame('/node/' . $node->id(), $this->effective()->get('page.404'));
     // The untouched slot keeps its shipped default.
     $this->assertSame('', $this->effective()->get('page.403'));
+  }
+
+  /**
+   * A visit to `/` that was under way while the front page changed.
+   *
+   * It remembers the old page as the answer for `/` after the change has cleared
+   * that memory. The next visitor must still get the new front page (they were
+   * sent to the old one's address until the next router rebuild).
+   */
+  public function testAVisitDuringTheChangeDoesNotBringTheOldFrontPageBack(): void {
+    $this->container->get('router.builder')->rebuild();
+    $old = $this->makePage();
+    $new = $this->makePage();
+    $this->identity()->updateSite(['front' => 'entity:node:' . $old->id()]);
+    $this->assertSame('/node/' . $old->id(), $this->frontPath());
+
+    $cache = $this->container->get('cache.data');
+    $stored = (new \ReflectionProperty($cache, 'cache'))->getValue($cache);
+    $late = array_filter($stored, static fn (string $cid): bool => str_starts_with($cid, 'route:') && str_ends_with($cid, ':/'), ARRAY_FILTER_USE_KEY);
+    $this->assertNotEmpty($late);
+
+    $this->identity()->updateSite(['front' => 'entity:node:' . $new->id()]);
+    foreach ($late as $cid => $item) {
+      $cache->set($cid, unserialize($item->data), CacheBackendInterface::CACHE_PERMANENT, $item->tags);
+    }
+
+    $this->assertSame('/node/' . $new->id(), $this->frontPath());
+  }
+
+  /** The page a request for `/` is matched to. */
+  private function frontPath(): string {
+    $request = Request::create('/');
+    $request->setSession($this->container->get('session'));
+    $this->container->get('http_kernel')->handle($request);
+    return $this->container->get('path.current')->getPath($request);
   }
 
   public function testNonNodeTokensAreRejected(): void {

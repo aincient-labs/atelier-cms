@@ -61,7 +61,7 @@ trait EditorialWorkflowTestTrait {
       'create_new_draft' => ['Create new draft', ['draft', 'published'], 'draft'],
       'submit_for_review' => ['Submit for review', ['draft', 'needs_review'], 'needs_review'],
       'approve' => ['Approve', ['needs_review'], 'published'],
-      'reject' => ['Reject', ['needs_review'], 'draft'],
+      'reject' => ['Take back to draft', ['needs_review'], 'draft'],
       'publish' => ['Publish', ['draft'], 'published'],
       'archive' => ['Archive', ['published'], 'archived'],
       'restore' => ['Restore', ['archived'], 'draft'],

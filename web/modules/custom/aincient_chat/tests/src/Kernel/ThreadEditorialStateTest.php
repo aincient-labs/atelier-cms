@@ -4,16 +4,21 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\aincient_chat\Kernel;
 
+use Drupal\aincient_chat\Chat\FlowDropDispatcher;
 use Drupal\aincient_chat\Chat\SessionThreadStore;
+use Drupal\aincient_chat\Controller\ChatController;
 use Drupal\aincient_pages\PageStore;
 use Drupal\field\Entity\FieldConfig;
 use Drupal\field\Entity\FieldStorageConfig;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\language\Entity\ConfigurableLanguage;
+use Drupal\media\Entity\Media;
+use Drupal\media\Entity\MediaType;
 use Drupal\node\Entity\NodeType;
 use Drupal\Tests\aincient_pages\Kernel\EditorialWorkflowTestTrait;
 use Drupal\Tests\user\Traits\UserCreationTrait;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Symfony\Component\HttpFoundation\Request;
 
 /**
  * The sidebar's thread list carries each thread's page state per language.
@@ -62,6 +67,7 @@ final class ThreadEditorialStateTest extends KernelTestBase {
     $this->installEntitySchema('flowdrop_workflow');
     $this->installEntitySchema('flowdrop_session');
     $this->installEntitySchema('flowdrop_session_message');
+    $this->installEntitySchema('flowdrop_memory_record');
     $this->installSchema('node', ['node_access']);
     $this->installConfig(['language', 'content_translation']);
 
@@ -203,6 +209,136 @@ final class ThreadEditorialStateTest extends KernelTestBase {
 
     $this->assertSame('published', $this->stateOf('thr_en')['state']);
     $this->assertSame(['state' => 'draft', 'label' => 'Draft', 'live' => FALSE], $this->stateOf('thr_de'));
+  }
+
+  /**
+   * The first save ties the conversation to its page, once, and only the
+   * owner's conversation to a page they may edit.
+   */
+  public function testTheFirstSaveHomesTheThread(): void {
+    $controller = ChatController::create($this->container);
+    $home = static fn(string $thread, mixed $nid): array => json_decode((string) $controller->homeThread($thread, Request::create('/', 'POST', content: (string) json_encode(['nid' => $nid, 'langcode' => NULL])))->getContent(), TRUE);
+    $first = $this->pages()->store($this->schema('First'));
+    $second = $this->pages()->store($this->schema('Second'));
+    $this->thread('thr_new');
+
+    $this->assertSame('No such page or block.', $home('thr_new', 999)['error']);
+    $this->assertSame('No such page or block.', $home('thr_new', ['x'])['error']);
+    $this->assertSame(['nid' => (int) $first, 'langcode' => NULL], $home('thr_new', (int) $first)['workingNode']);
+    $this->assertSame('draft', $this->stateOf('thr_new')['state']);
+    $this->assertSame((int) $first, $home('thr_new', (int) $second)['workingNode']['nid']);
+
+    // Somebody else, who may edit the page, but whose thread it is not.
+    $this->setUpCurrentUser(['uid' => 3], ['access content', 'edit any aincient_page content', 'view any unpublished content', 'use aincient_editorial transition create_new_draft']);
+    $this->assertSame(['thread_id' => 'thr_new', 'workingNode' => NULL], $home('thr_new', (int) $second));
+    // Somebody who may not edit it.
+    $this->setUpCurrentUser(['uid' => 4], ['access content']);
+    $this->assertSame('No such page or block.', $home('thr_new', (int) $first)['error']);
+  }
+
+  /**
+   * A reusable block is a media item, whose number may be some page's too: a
+   * thread on one names the block, however it was tied to it, never that page.
+   */
+  public function testAThreadOnABlockSaysSo(): void {
+    $this->container->get('module_installer')->install(['media']);
+    $this->container = \Drupal::getContainer();
+    $this->assertNotNull(MediaType::load('block'), 'Shipped by aincient_pages.');
+    $page = $this->pages()->store($this->schema('Page'));
+    $block = Media::create(['mid' => (int) $page, 'bundle' => 'block', 'name' => 'Banner', 'uid' => $this->uid]);
+    $block->save();
+    $this->assertSame((int) $page, (int) $block->id());
+
+    $this->thread('thr_home');
+    $this->thread('thr_chat');
+    $this->threads()->setWorkingNode('thr_chat', $this->uid, (int) $block->id(), '', 'block');
+    $this->thread('thr_page', $page);
+    $home = fn(): int => ChatController::create($this->container)->homeThread('thr_home', Request::create('/', 'POST', content: (string) json_encode(['nid' => (int) $block->id(), 'doc' => 'block'])))->getStatusCode();
+    $this->assertSame(404, $home(), 'Not theirs to edit.');
+    user_role_grant_permissions($this->container->get('current_user')->getRoles(TRUE)[0], ['edit any block media']);
+    $this->container->get('entity_type.manager')->getAccessControlHandler('media')->resetCache();
+    $this->assertSame(200, $home());
+
+    $rows = array_column($this->threads()->listThreads($this->uid), NULL, 'remoteId');
+    foreach (['thr_home', 'thr_chat'] as $id) {
+      $this->assertSame(['nid' => (int) $page, 'langcode' => NULL, 'doc' => 'block', 'title' => 'Banner'], $rows[$id]['workingNode']);
+      $this->assertNull($rows[$id]['editorialState'], 'Not the state of the page with that number.');
+    }
+    $this->assertSame('Page', $rows['thr_page']['workingNode']['title']);
+    $this->assertSame('draft', $rows['thr_page']['editorialState']['state']);
+  }
+
+  /**
+   * A page saved while the agent is still at work stays tied to its thread: the
+   * turn, which read the thread at its start, writes nothing older over it.
+   */
+  public function testTheEndOfATurnKeepsWhatWasWrittenMeanwhile(): void {
+    $page = (int) $this->pages()->store($this->schema('Saved'));
+    $writers = [
+      'thr_kind' => fn(string $id) => $this->threads()->setComposes($id, $this->uid, 'block'),
+      'thr_title' => fn(string $id) => $this->threads()->setTitle($id, $this->uid, 'A name'),
+      'thr_cards' => function (string $id): void {
+        $sessions = $this->container->get('entity_type.manager')->getStorage('flowdrop_session')->loadByProperties(['name' => 'console:' . $id]);
+        $session = (int) reset($sessions)->id();
+        $message = $this->container->get('entity_type.manager')->getStorage('flowdrop_session_message')->create(['session_id' => $session, 'role' => 'assistant', 'content' => 'Done', 'sequence_number' => 1]);
+        $message->save();
+        $dispatcher = (new \ReflectionClass(FlowDropDispatcher::class))->newInstanceWithoutConstructor();
+        (new \ReflectionMethod($dispatcher, 'persistTurnWidgets'))->invoke($dispatcher, $session, [['widget' => 'page_preview', 'payload' => [], 'summary' => '', 'id' => 'n:0']], [(string) $message->id()]);
+      },
+    ];
+    foreach ($writers as $id => $write) {
+      $this->thread($id);
+      // The turn has it in memory; the save comes in from another request.
+      $this->threads()->workingNode($id, $this->uid);
+      $updated = \Drupal::database()->update('flowdrop_session')->fields(['metadata' => json_encode(['ain_working_node' => ['nid' => $page, 'langcode' => NULL]])])->condition('name', "console:$id")->execute();
+      $this->assertSame(1, $updated);
+      // As a save there does; what this request holds in memory stays.
+      \Drupal::cache('entity')->deleteAll();
+      $write($id);
+      $this->container->get('entity_type.manager')->getStorage('flowdrop_session')->resetCache();
+      $this->assertSame($page, $this->threads()->workingNode($id, $this->uid)['nid'] ?? NULL, $id);
+    }
+  }
+
+  /**
+   * The same for FlowDrop, which holds the session through the whole turn and
+   * saves it at the end: a page's tie and a seal written meanwhile stay, and so
+   * does what FlowDrop itself wrote.
+   */
+  public function testFlowDropsOwnSaveKeepsWhatTheConsoleWrote(): void {
+    $page = (int) $this->pages()->store($this->schema('Saved'));
+    $this->thread('thr_turn');
+    $this->threads()->setTitle('thr_turn', $this->uid, 'Old name');
+    $storage = $this->container->get('entity_type.manager')->getStorage('flowdrop_session');
+    $sessions = $storage->loadByProperties(['name' => 'console:thr_turn']);
+    $held = reset($sessions);
+
+    $this->assertSame(1, $this->threads()->setWorkingNode('thr_turn', $this->uid, $page));
+    $this->threads()->setTitle('thr_turn', $this->uid, 'New name');
+    $this->threads()->lock('thr_turn', $this->uid, TRUE);
+    $held->setMetadata($held->getMetadata() + ['theirs' => 1])->setStatus('completed')->save();
+
+    $this->assertSame($page, $this->threads()->workingNode('thr_turn', $this->uid)['nid'] ?? NULL);
+    $this->assertSame('New name', $this->threads()->title('thr_turn', $this->uid));
+    $this->assertTrue($this->threads()->isLocked('thr_turn', $this->uid));
+    $saved = $storage->loadUnchanged($held->id());
+    $this->assertSame(1, $saved->getMetadata()['theirs']);
+    $this->assertSame('completed', $saved->getStatus());
+  }
+
+  /**
+   * What a thread composes that nobody saved yet; the last turn counts.
+   */
+  public function testAThreadRemembersThatItComposesABlock(): void {
+    $composes = fn(): ?string => $this->threads()->listThreads($this->uid)[0]['composes'];
+    $this->thread('thr_new');
+    $this->assertNull($composes());
+    $this->threads()->setComposes('thr_new', $this->uid, 'block');
+    $this->assertSame('block', $composes());
+    $this->threads()->setComposes('thr_new', 99, 'page');
+    $this->assertSame('block', $composes());
+    $this->threads()->setComposes('thr_new', $this->uid, 'page');
+    $this->assertSame('page', $composes());
   }
 
   /**

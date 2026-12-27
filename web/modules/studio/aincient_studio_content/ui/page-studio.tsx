@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   CheckIcon,
@@ -11,6 +11,8 @@ import {
   ArrowUpIcon,
   ArrowDownIcon,
   MoreHorizontalIcon,
+  Menu,
+  MenuItem,
   AlertCircleIcon,
   StudioActionsPortal,
   useStudioUI,
@@ -23,11 +25,16 @@ import {
   StudioGroup,
   Notice,
   StudioStatus,
+  FailedState,
   LoadingState,
+  useLoad,
   ComponentIcon,
   useRailInert,
   NewTabMark,
   SegmentedControl,
+  Field,
+  Select,
+  words,
 } from "@console/kit";
 import {
   offerWrapup,
@@ -35,6 +42,7 @@ import {
   getPageDraft,
   setPageDraft,
   subscribePageDraft,
+  samePage,
   subscribePageLoad,
   getPageBaseline,
   subscribePageBaseline,
@@ -46,80 +54,113 @@ import {
   getPageLang,
   getPageMode,
   getPageTranslations,
+  keepOpenDoc,
   loadPageIntoStudio,
   loadBlockIntoStudio,
   isComposingDraft,
   setTranslationMode,
   reloadPreview,
   getPageKind,
+  openPageInPlace,
   getModeration,
   subscribeModeration,
   saveDraft,
   publishDoc,
+  goingLive,
   runTransition,
   RevisionConflictError,
-  LockConflictError,
+  SharedRecordError,
+  SharedDraftNotices,
+  StudioMessages,
+  useDiscardDraft,
+  useRevertField,
+  DraftGate,
+  useDraftGate,
+  useLockedDraftCount,
+  viewEarlierVersions,
+  viewLockedDrafts,
+  useSharedDraft,
+  canWriteShared,
+  sharedDraftLine,
+  sharedEditsStuck,
+  watchOpenDoc,
   EMPTY_PAGE,
   type PageSchema,
   type PageSection,
   type StudioKind,
   type Moderation,
   type Transition,
-  subscribeLock,
-  lockState,
-  acquireLock,
-  type LockHolder,
   consoleNav,
   setPageDirty,
   useFacet,
   setFacet,
   resetFacet,
-  consoleBase,
   apiUrl,
-  pageDeepLink,
   isStudioAccessible,
+  FrozenNote,
+  sameValue,
+  componentName,
+  learnCatalogue,
   PageLifecycleBar,
+  type Outcome,
+  type Shown,
   transitionNotice,
+  updatedNotice,
   fetchAuditSummary,
   type AuditSummary,
-  activeStudioKey,
   openBlock,
   groupByProvider,
-  studioName,
+  ask,
 } from "@console/sdk";
 import { useConsoleChat } from "@console/aui";
 import { SeoMetaGroup } from "./seo-meta-group";
 import { TeaserGroup } from "./teaser-group";
 import { BlogGroup } from "./blog-group";
 import { moveItem } from "./move-item";
+import { ChoiceButtons, SwatchButtons, fitsButtons, type Choice } from "./choice-control";
+import { TextControl, type FieldText } from "./text-control";
 import { duplicateSection as duplicateInList } from "./duplicate-section";
-import { canAddRow, isOnWithDefault, listText, newRow, propShown, rowUid } from "./row-fields";
-import { retiredReason } from "./retired-slot";
+import { canAddRow, changeList, isOnWithDefault, listText, newRow, propShown, newProps, copyProps, shownValue, rowKey, rowTitle, rowUid, withProp } from "./row-fields";
+import { RowThumb } from "./row-thumb";
+import { notInstalled, retiredReason } from "./retired-slot";
 import { AddToMenuRow } from "./add-to-menu";
-import { lockBannerText } from "./lock-banner";
 
 /** One site language (GET /atelier/page/manifest → translation.languages). */
 type Lang = { id: string; label: string; default: boolean };
 
 /** The structural prop names that travel with the slot (shared across languages).
- *  Mirrors PageSchemaCodec::STRUCTURAL_PROPS — a symmetric translation inherits
- *  these from the source, so the studio locks them when editing one. */
+ *  — the studio locks them on a symmetric translation. */
 const STRUCTURAL_PROPS = new Set(["anchor", "tone", "card_tone", "variant", "columns"]);
 
-/** The universal `anchor` prop (PageStore::clampProps accepts it on every
+/** The section's looks: shown after its content, under Appearance. */
+const APPEARANCE_PROPS = new Set([...STRUCTURAL_PROPS, "fit", "size", "height"]);
+
+/** All of PageSchemaCodec::STRUCTURAL_PROPS: a symmetric translation inherits
+ *  these from the source, so the studio locks them when editing one. */
+const SOURCE_PROPS = new Set([...STRUCTURAL_PROPS, "ref", "mode", "source", "sort", "limit", "per_page"]);
+
+/** The universal `anchor` prop (PageContent::clampProps accepts it on every
  *  top-level section, so no component declares it) — appended to each section
- *  card's Appearance group as a plain text field. The meaning comes from the
- *  manifest's prop_vocab so the studio and the agent describe it identically. */
+ *  card's Appearance group as a plain text field. */
 const ANCHOR_PROP = "anchor";
 
 /** One prop of a section, as returned by /atelier/page/manifest. */
-type PropDef = {
+type PropDef = Partial<FieldText> & {
   name: string;
+  /** The assistant's wording for this prop — never shown (DECISIONS 0667). */
   meaning: string;
+  /** A rows prop's add button ("Add feature"). */
+  add?: string;
+  /** Label, help and control of each field in a row. */
+  fields?: Record<string, FieldText>;
   /** Enumerated values (tone/variant/columns) — render a select. */
   enum?: string[];
-  /** The select's empty choice label (default "(default)"); Card tone says "Automatic". */
+  /** The select's empty choice, only where it gives what no other choice does. */
   empty_label?: string;
+  /** What the prop comes out as while it is not set. */
+  default?: string;
+  /** What a new section is saved with, where that is not the default (fit). */
+  initial?: string;
   /** A repeatable row shape, e.g. "[{value,label}]" — render a rows editor. */
   shape?: string;
   /** Row fields of `shape` that hold a list of strings (pricing `features`) —
@@ -135,8 +176,8 @@ type PropDef = {
   max_rows?: number;
   /** Values a new row starts with (slides: overlay on). */
   row_defaults?: Record<string, unknown>;
-  /** The variants this prop shows on (D-04: hero image = split only). */
-  variants?: string[];
+  /** Shown only while each of these props has one of these values. */
+  show_when?: Record<string, string[]>;
   /** This prop holds an image (a media:<id> token) — render a media picker. */
   image?: boolean;
   /** This prop holds a link target (a URL, a path, or a page reference token) —
@@ -146,10 +187,10 @@ type PropDef = {
   embed?: boolean;
   /** This prop holds a global-block id — render a block picker. */
   block?: boolean;
-  /** This prop holds long-form text (Markdown source) — render a textarea. */
-  multiline?: boolean;
   /** This prop is a typed boolean — render a checkbox, not a text input. */
   boolean?: boolean;
+  /** This prop is a list of strings — render one per line, store an array. */
+  list?: boolean;
   /** This prop is a nested panels list (accordion) — two levels deep, so it
    *  gets a dedicated panels editor (label + open + per-block component picker
    *  and props sub-form) instead of the flat rows editor. */
@@ -162,6 +203,8 @@ type PropDef = {
  *  (provenance grouping; ''/aincient_pages = built-in). */
 type SectionDef = {
   component: string;
+  /** Its name for people ("CTA Band"). */
+  title?: string;
   use: string;
   props: PropDef[];
   icon?: string;
@@ -171,6 +214,7 @@ type SectionDef = {
 
 type Manifest = {
   sections: SectionDef[];
+  layout?: SectionDef[];
   /** Reference placeables (embed / block) — merged into the editable palette. */
   reference?: SectionDef[];
   /** Components this kind no longer offers but existing slots may still use
@@ -184,6 +228,10 @@ type Manifest = {
   /** The un-narrowed (discovered) per-component variant enums. */
   discovered_variants?: Record<string, string[]>;
   prop_vocab: Record<string, string>;
+  /** Form entries of the props every section takes undeclared (`anchor`). */
+  universal_fields?: Record<string, FieldText>;
+  /** What each background looks like on this site: `tone` / `card_tone` → tone → hex. */
+  tone_colors?: Record<string, Record<string, string>>;
   /** Prop / row-field names that hold an image (render a media picker). */
   image_props: string[];
   /** Prop / row-field names that hold a link target (render the URL｜Page control). */
@@ -213,40 +261,28 @@ function slotUid(): string {
   return Array.from(buf, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Order-insensitive deep equality for prop values (strings, numbers, repeatable
- *  row arrays). Used by the per-field diff so a row whose keys serialise in a
- *  different order than the saved baseline isn't reported as a phantom change. */
-function deepEq(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  if (Array.isArray(a)) {
-    const bb = b as unknown[];
-    return a.length === bb.length && a.every((x, i) => deepEq(x, bb[i]));
-  }
-  const ao = a as Record<string, unknown>;
-  const bo = b as Record<string, unknown>;
-  const ak = Object.keys(ao);
-  return ak.length === Object.keys(bo).length && ak.every((k) => k in bo && deepEq(ao[k], bo[k]));
-}
+/** The room of a page that its first save just made, unless the person opened
+ *  another one by the time the save was done. */
+const adoptSavedPage = (node: string, doc: "page" | "block", langcode: string | null): void =>
+  consoleNav.adoptAtRest(() => (getPageNode() === node ? { kind: "node", doc, nid: Number(node), langcode } : null));
+
+/** What a section is known by while the page is edited: its place says nothing,
+ *  somebody else may add or move sections meanwhile. */
+const sectionKey = (section: PageSection, index: number): string => section.id || `#${index}`;
+/** The insertion point after the last section. */
+const AT_END = "";
 
 /** Per-section dirty verdict relative to the saved baseline, aligned to the
  *  draft's section order: `changed` names the props whose value differs. A
  *  section with no saved counterpart (added this session) diffs against empty,
  *  so each populated prop simply lands in `changed` — the same count-badge +
  *  per-field-marker path a modified section takes (no separate "new" state). */
-type SectionDiff = { changed: Set<string> };
+type SectionDiff = { changed: Set<string>; saved: Record<string, unknown> };
 
 /** The field names inside a repeatable shape: "[{icon,title,body}]" → [icon,title,body]. */
 function shapeFields(shape: string): string[] {
   const m = /\{([^}]*)\}/.exec(shape);
   return m ? m[1].split(",").map((s) => s.trim()).filter(Boolean) : [];
-}
-
-/** Title-case a snake/identifier for a human label ("cta_label" → "Cta label"). */
-function humanize(name: string): string {
-  const s = name.replace(/_/g, " ");
-  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 /* Placeable icons: the kit's ComponentIcon (inline SVG per built-in, a generic
@@ -272,10 +308,14 @@ function summarize(section: PageSection, props: PropDef[]): string {
   const rows = props.find((p) => (p.shape || p.panels) && Array.isArray(section.props[p.name]));
   if (rows) {
     const n = (section.props[rows.name] as unknown[]).length;
-    if (n) return `${n} ${humanize(rows.name).toLowerCase()}`;
+    if (n) return `${n} ${(rows.label ?? words(rows.name)).toLowerCase()}`;
   }
   return "";
 }
+
+/** Whether the editor around it is read-only: a disabled fieldset turns off form
+ *  controls, not a drag. */
+const isOff = (el: Element): boolean => el.closest("fieldset:disabled") !== null;
 
 /**
  * The page studio rail: a structured section editor over the working draft.
@@ -312,7 +352,9 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
   // picker can switch the studio into block-authoring). Mirrored from the store.
   const [kind, setKind] = useState<StudioKind>(() => getPageKind());
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ text: string; url?: string } | null>(null);
+  // `state`: the page's when it was said. Once somebody moved the page on, it is over.
+  const [notice, setNotice] = useState<{ text: string; url?: string; live?: boolean; state: string } | null>(null);
+  const say = useCallback((what: { text: string; url?: string; live?: boolean }) => setNotice({ ...what, state: getModeration().state }), []);
   // `publishing` doubles as the generic "a write is in flight" flag — it disables
   // every action (save / publish / transition) while one runs.
   const [publishing, setPublishing] = useState(false);
@@ -331,15 +373,13 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
   // save/publish would clobber newer work. Holds the server's current head vid;
   // the only way forward is Reload latest (rebase) — never a blind retry.
   const [conflict, setConflict] = useState<{ currentVid: number | null } | null>(null);
-  // The single-writer editor lock (page-lock.ts): who holds the pen for this
-  // page. When another session holds it (a second tab or another user), the
-  // studio shows a take-over banner and writes are fenced server-side. Mirrored
-  // from the lock store so the banner reacts to acquire / lost / release.
-  const [lockHeldBy, setLockHeldBy] = useState<LockHolder | null>(() => {
-    const s = lockState();
-    return s.token === null ? s.holder : null;
-  });
-  const [takingOver, setTakingOver] = useState(false);
+  // The page's shared draft (docs/shared-drafts.md); null where there is none:
+  // the feature is off, a block, a page not created yet.
+  const shared = useSharedDraft();
+  // Other people's work is in the draft, and the person has yet to say what to do.
+  const gated = useDraftGate() !== null;
+  const lockedCount = useLockedDraftCount();
+  const [recordError, setRecordError] = useState<SharedRecordError | null>(null);
   // Open when a discard would clear the whole page (no published baseline yet),
   // so the user confirms before the agent's/their work disappears.
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
@@ -354,38 +394,23 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
   const [mode, setMode] = useState<string | null>(() => getPageMode());
   const [translations, setTranslations] = useState<string[]>(() => getPageTranslations());
   const [switchingLang, setSwitchingLang] = useState(false);
+  // A staged layout change (translations) awaiting the same confirm.
+  const [pendingMode, setPendingMode] = useState<"asymmetric" | "symmetric" | null>(null);
+  // While it runs nothing can be typed: the page is read again after it.
+  const [changingMode, setChangingMode] = useState(false);
   // A staged language switch awaiting a dirty confirm. `{ to }` wraps the target
   // so the source (to: null) is distinguishable from "nothing pending" (null).
   const [pendingLang, setPendingLang] = useState<{ to: string | null } | null>(null);
-  // Which section cards are expanded (by index). The rail opens as a scannable
-  // outline — every section collapsed to a one-line summary — and a card opens
-  // for editing on click. Add auto-expands the new card; reorder/remove keep the
-  // open flag pinned to its content by re-indexing the set alongside the move.
-  const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
-  // Which insertion point is showing the component picker (the index a new
-  // section would land at: 0 = top, n = after section n-1, sections.length =
-  // end). null = no picker open. Only one is open at a time.
-  const [insertAt, setInsertAt] = useState<number | null>(null);
+  // Which section cards are expanded, by section ({@link sectionKey}): somebody
+  // else may add or move sections meanwhile. The rail opens as a scannable
+  // outline; a card opens for editing on click. Add auto-expands the new card.
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  // Where the component picker is open: before this section, or at AT_END.
+  // null = no picker open. Only one is open at a time.
+  const [insertAt, setInsertAt] = useState<string | null>(null);
   // Which section's Replace picker is open (a kept, no-longer-offered slot is
   // converted in place). Mutually exclusive with `insertAt` — one picker at a time.
-  const [replaceAt, setReplaceAt] = useState<number | null>(null);
-  const openInsert = useCallback((at: number) => {
-    setReplaceAt(null);
-    setInsertAt(at);
-  }, []);
-  const openReplace = useCallback((at: number) => {
-    setInsertAt(null);
-    setReplaceAt(at);
-  }, []);
-  const toggleSection = useCallback(
-    (index: number) =>
-      setExpanded((prev) => {
-        const next = new Set(prev);
-        next.has(index) ? next.delete(index) : next.add(index);
-        return next;
-      }),
-    [],
-  );
+  const [replaceAt, setReplaceAt] = useState<string | null>(null);
   // The rail root — scopes the click-to-focus scroll query to THIS studio's cards.
   const railRef = useRef<HTMLDivElement>(null);
 
@@ -417,8 +442,11 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
         setNotice(null);
         setError(null);
         setConfirmingDiscard(false);
+        setPendingLang(null);
+        setPendingMode(null);
         // A fresh load lands on a fresh revision → any stale-write conflict clears.
         setConflict(null);
+        setRecordError(null);
         // A different document's slot ids don't apply — drop any preview selection.
         setSelectedSection(null);
         // A freshly loaded page always opens on its body facet.
@@ -435,9 +463,8 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
     () =>
       subscribeSelectedSection((id) => {
         if (!id) return;
-        const index = (getPageDraft()?.sections ?? []).findIndex((s) => s.id === id);
-        if (index < 0) return;
-        setExpanded((prev) => (prev.has(index) ? prev : new Set(prev).add(index)));
+        if (!(getPageDraft()?.sections ?? []).some((s) => s.id === id)) return;
+        setExpanded((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
         requestAnimationFrame(() => {
           railRef.current
             ?.querySelector(`[data-ain-sec-id="${CSS.escape(id)}"]`)
@@ -450,44 +477,38 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
   // Mirror the shared editorial-state envelope (load / New / every write updates
   // it in the store; we re-render the action set + badge from it).
   useEffect(() => subscribeModeration(() => setModerationState(getModeration())), []);
-  // Track the editor lock: surface the holder whenever we DON'T hold the token
-  // (another session took the pen, or we lost it on a fenced write); clear the
-  // banner once we hold it again.
-  useEffect(
-    () =>
-      subscribeLock(() => {
-        const s = lockState();
-        setLockHeldBy(s.token === null ? s.holder : null);
-      }),
-    [],
-  );
-
   // Load the section/prop catalog the editor renders from. Per-kind (W6): a
   // page's type is fixed at birth, so ONE fetch per studio load with the
   // current draft's type is right — the server compiles that kind's effective
   // palette (an unknown kind degrades to landing, same as sending none).
-  useEffect(() => {
-    let live = true;
-    const draftKind = (getPageDraft()?.type ?? "").trim();
-    const url = draftKind ? `${MANIFEST_URL}?kind=${encodeURIComponent(draftKind)}` : MANIFEST_URL;
-    fetch(url, { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((data: Manifest) => live && setManifest(data))
-      .catch((e) => live && setError(String(e)));
-    return () => {
-      live = false;
-    };
-  }, []);
+  const { missing } = useLoad(
+    () => {
+      const draftKind = (getPageDraft()?.type ?? "").trim();
+      return ask<Manifest>(draftKind ? `${MANIFEST_URL}?kind=${encodeURIComponent(draftKind)}` : MANIFEST_URL);
+    },
+    (data) => {
+      learnCatalogue(data);
+      setManifest(data);
+    },
+    [],
+  );
 
   const sections = draft.sections ?? [];
-  const dirty = snapshot(draft) !== baseline;
+  const baselineSchema = useMemo(() => JSON.parse(baseline) as PageSchema, [baseline]);
+  // Read back from the server a page has its keys in another order.
+  const dirty = snapshot(draft) !== baseline && !samePage(draft, baselineSchema);
   // Publish the dirty verdict to the shell so a thread switch can guard against
   // dropping these unsaved edits (the switch fires outside the studio — see
   // page-dirty.ts). Reset to false on unmount so a stale `true` can't block a
   // later, unrelated switch.
+  // On a shared draft edits are on the server already: only those that did not
+  // get there are lost by leaving.
+  const wouldLose = shared ? sharedEditsStuck() : dirty;
   useEffect(() => {
-    setPageDirty(dirty);
-  }, [dirty]);
+    setPageDirty(wouldLose);
+    // Saved meanwhile: the question about the layout has no reason any more.
+    if (!wouldLose) setPendingMode(null);
+  }, [wouldLose]);
   useEffect(() => () => setPageDirty(false), []);
   // Publishable once there's something to render (a bare empty draft isn't).
   const hasContent = draft.type === "blog" || sections.length > 0;
@@ -505,19 +526,9 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
   // (review / archived / another author's draft / no perm) OR the conversation is
   // wrapped up — two orthogonal axes that both freeze editing. A new draft is
   // always editable (canEdit:true) until it exists.
-  // Another session holds the pen (the take-over banner is showing). Freeze the
-  // editor here too: without this the form + composer stay live, so a user can
-  // pile up edits that are silently discarded the instant they take over (which
-  // rebases onto the server's latest). The conflict banner is the explanation;
-  // this makes the server-side fence visible before a write, not after a 409.
-  const lockHeldElsewhere = lockHeldBy !== null;
-  const readOnly = !moderation.canEdit || sealed || lockHeldElsewhere;
-  // Friendly "held since" clock for the lock banner, so a take-over is an
-  // informed decision (who holds the pen, and how long they've had it) rather
-  // than a blind steal. acquired_at is a Unix timestamp in seconds.
-  const lockSince = lockHeldBy
-    ? new Date(lockHeldBy.acquired_at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-    : null;
+  const closed = !moderation.canEdit || sealed || shared?.status === "stopped" || gated || changingMode;
+  // Somebody else's pen is tied, or this person only watches (0658).
+  const readOnly = closed || !canWriteShared(shared);
   // A live (published default) page carries a newer, not-yet-live revision — what
   // you're editing isn't what's live. After Save draft the latest revision's own
   // state is `draft`, so this keys off hasPendingDraft (the live default is still
@@ -539,7 +550,7 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
         ? `Archived — not on the live site. Restore it to bring it back.`
         : moderation.state === "needs_review"
           ? moderation.canEdit
-            ? "In review — approve to publish, or reject to send it back to draft."
+            ? "In review — approve to publish, or take it back to draft to change it."
             : "In review — waiting for approval before it goes live."
           : !moderation.canEdit
             ? `You don’t have access to edit this ${docNoun} right now.`
@@ -565,8 +576,12 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
 
   // Every edit writes the whole schema back to the store; the subscription above
   // then flows it into local state and the preview re-renders. One write path.
-  const commit = useCallback((next: PageSchema) => {
-    setPageDraft(next);
+  // An edit is a change to the page as it is NOW, never to the one rendered: a
+  // handler may run late (an upload), after somebody else's edits came in.
+  const commit = useCallback((edit: (now: PageSchema) => PageSchema) => {
+    const now = getPageDraft() ?? EMPTY_PAGE;
+    const next = edit(now);
+    if (next !== now) setPageDraft(next);
     setNotice(null);
     setError(null);
     // Any edit while a clear-confirm is pending makes it stale — dismiss it.
@@ -604,37 +619,61 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
   const blockComponents = useMemo(() => manifest?.accordion_blocks ?? [], [manifest]);
   const blockDefs = useCallback((component: string) => propDefs.get(component) ?? [], [propDefs]);
 
-  const setMeta = (patch: Partial<PageSchema>) => commit({ ...draft, ...patch });
+  const setMeta = (patch: Partial<PageSchema>) => commit((now) => ({ ...now, ...patch }));
+
+  // The section at a rendered position, wherever it is by the time of the edit.
+  const keyAt = (index: number): string => (sections[index] ? sectionKey(sections[index], index) : AT_END);
+  const editSections = (edit: (now: PageSection[]) => PageSection[]) =>
+    commit((now) => {
+      const before = now.sections ?? [];
+      const after = edit(before);
+      return after === before ? now : { ...now, sections: after };
+    });
+  const indexOf = (list: PageSection[], key: string): number => list.findIndex((s, i) => sectionKey(s, i) === key);
+  const closePickers = () => {
+    setInsertAt(null);
+    setReplaceAt(null);
+  };
+  const openInsert = (at: number) => {
+    setReplaceAt(null);
+    setInsertAt(keyAt(at));
+  };
+  const openReplace = (at: number) => {
+    setInsertAt(null);
+    setReplaceAt(keyAt(at));
+  };
+  const toggleSection = (index: number) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      const key = keyAt(index);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const expand = (key: string) => setExpanded((prev) => new Set(prev).add(key));
 
   const setSectionProp = (index: number, prop: string, value: unknown) => {
-    const next = sections.map((s, i) => {
-      if (i !== index) return s;
-      const props = { ...s.props };
-      if (value === "" || value === undefined || value === null) delete props[prop];
-      else props[prop] = value;
-      return { ...s, props };
+    const key = keyAt(index);
+    editSections((now) => {
+      const at = indexOf(now, key);
+      return at < 0 ? now : now.map((s, i) => (i === at ? { ...s, props: withProp(s.props, prop, value) } : s));
     });
-    commit({ ...draft, sections: next });
   };
 
   // Insert a section at `at` (default end), from a searchable insertion-point
-  // picker. The new card opens for editing; open flags at/after the insert shift
-  // up one so they stay pinned to their content, and the picker closes.
+  // picker. The new card opens for editing, and the picker closes.
   const addSection = (component: string, at: number = sections.length) => {
     if (layoutLocked) return;
-    const index = Math.max(0, Math.min(at, sections.length));
     // Stamp a stable id now (the server preserves it) so the per-field diff can
     // match this section to its saved baseline after a Publish/reload.
-    const next = [...sections.slice(0, index), { id: slotUid(), component, props: {} }, ...sections.slice(index)];
-    setExpanded((prev) => {
-      const set = new Set<number>();
-      for (const i of prev) set.add(i >= index ? i + 1 : i);
-      set.add(index);
-      return set;
+    const id = slotUid();
+    const before = keyAt(at);
+    expand(id);
+    closePickers();
+    editSections((now) => {
+      const i = indexOf(now, before);
+      const index = i < 0 ? now.length : i;
+      return [...now.slice(0, index), { id, component, props: newProps(blockDefs(component)) }, ...now.slice(index)];
     });
-    setInsertAt(null);
-    setReplaceAt(null);
-    commit({ ...draft, sections: next });
   };
 
   // Replace a section in place (the kept, no-longer-offered slot's Replace
@@ -642,86 +681,56 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
   // defaults exactly as a fresh add does. The card stays open for editing.
   const replaceSection = (index: number, component: string) => {
     if (layoutLocked || index < 0 || index >= sections.length) return;
-    const next = sections.map((s, i) => (i === index ? { id: s.id || slotUid(), component, props: {} } : s));
+    const key = keyAt(index);
+    const id = sections[index].id || slotUid();
     setReplaceAt(null);
-    setExpanded((prev) => new Set(prev).add(index));
-    commit({ ...draft, sections: next });
+    expand(id);
+    editSections((now) => {
+      const at = indexOf(now, key);
+      return at < 0 ? now : now.map((s, i) => (i === at ? { id, component, props: newProps(blockDefs(component)) } : s));
+    });
   };
 
   const removeSection = (index: number) => {
     if (layoutLocked) return;
-    setInsertAt(null);
-    setReplaceAt(null);
-    // Drop the removed index and shift every higher open flag down one.
-    setExpanded((prev) => {
-      const next = new Set<number>();
-      for (const i of prev) if (i < index) next.add(i); else if (i > index) next.add(i - 1);
-      return next;
-    });
-    commit({ ...draft, sections: sections.filter((_, i) => i !== index) });
+    const key = keyAt(index);
+    closePickers();
+    editSections((now) => now.filter((s, i) => sectionKey(s, i) !== key));
   };
 
   // Duplicate (atelier-cms#54): the copy lands under the original and opens
-  // for editing; open flags below it shift down one.
+  // for editing.
   const duplicateSection = (index: number) => {
     if (layoutLocked) return;
-    const next = duplicateInList(sections, index, slotUid());
-    if (next === sections) return;
-    setInsertAt(null);
-    setReplaceAt(null);
-    setExpanded((prev) => {
-      const set = new Set<number>();
-      for (const i of prev) set.add(i > index ? i + 1 : i);
-      set.add(index + 1);
-      return set;
-    });
-    commit({ ...draft, sections: next });
+    const key = keyAt(index);
+    const id = slotUid();
+    closePickers();
+    expand(id);
+    editSections((now) =>
+      duplicateInList(now, indexOf(now, key), id).map((s) =>
+        s.id === id ? { ...s, props: copyProps(s.props, blockDefs(s.component)) } : s,
+      ),
+    );
   };
 
   const moveSection = (index: number, delta: number) => {
     if (layoutLocked) return;
-    setInsertAt(null);
-    setReplaceAt(null);
-    const to = index + delta;
-    if (to < 0 || to >= sections.length) return;
-    // Adjacent move: moveItem by ±1 is the swap.
-    const next = moveItem(sections, index, to);
-    // Swap the two cards' open flags so a card stays open as it moves.
-    setExpanded((prev) => {
-      const set = new Set(prev);
-      const had = set.has(index);
-      set.has(to) ? set.add(index) : set.delete(index);
-      had ? set.add(to) : set.delete(to);
-      return set;
+    const key = keyAt(index);
+    closePickers();
+    editSections((now) => {
+      const from = indexOf(now, key);
+      return moveItem(now, from, from + delta);
     });
-    commit({ ...draft, sections: next });
   };
 
   // Drag-reorder (study 02, Plate 11): the grip drags, any row is a drop
-  // target. The in-flight source index lives in a ref — no re-render needed
-  // until the drop commits the splice.
-  const dragFrom = useRef<number | null>(null);
-  const moveSectionTo = (from: number, to: number) => {
-    if (layoutLocked || from === to || from < 0 || from >= sections.length) return;
-    if (to < 0 || to >= sections.length) return;
-    setInsertAt(null);
-    setReplaceAt(null);
-    const next = moveItem(sections, from, to);
-    // Remap the open flags so each card's expansion follows it across the splice.
-    setExpanded((prev) => {
-      const set = new Set<number>();
-      for (const i of prev) {
-        if (i === from) {
-          set.add(to);
-          continue;
-        }
-        let ni = i > from ? i - 1 : i;
-        if (ni >= to) ni += 1;
-        set.add(ni);
-      }
-      return set;
-    });
-    commit({ ...draft, sections: next });
+  // target. The section in flight lives in a ref — no re-render needed until
+  // the drop commits the splice.
+  const dragFrom = useRef<string | null>(null);
+  const moveSectionTo = (from: string, to: string) => {
+    if (layoutLocked) return;
+    closePickers();
+    editSections((now) => moveItem(now, indexOf(now, from), indexOf(now, to)));
   };
 
   // The langcode a write targets (null = the source). Pages and blocks both
@@ -749,36 +758,20 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
   // One catch for every write: a 409 raises the stale-write conflict banner (the
   // only safe path is Reload latest — never a blind retry); anything else is a
   // plain error line with the verb that failed.
-  const failWrite = useCallback((verb: string, e: unknown) => {
-    if (e instanceof LockConflictError) {
-      // Lost the pen mid-write — page-lock already recorded the holder, so the
-      // take-over banner surfaces it. No generic error line (the banner is the UI).
+  const failWrite = useCallback((verb: string, e: unknown, here: () => boolean) => {
+    if (!here()) {
+      // The banners are about the open document; this was another one.
+      setError(`Couldn’t ${verb} (the page you left): ${e instanceof Error ? e.message : e}`);
       return;
     }
-    if (e instanceof RevisionConflictError) {
+    if (e instanceof SharedRecordError) {
+      setRecordError(e);
+    } else if (e instanceof RevisionConflictError) {
       setConflict({ currentVid: e.currentVid });
     } else {
       setError(`Couldn’t ${verb}: ${e instanceof Error ? e.message : e}`);
     }
   }, []);
-
-  // Explicitly take over the editor lock (a deliberate, non-silent seize — the
-  // only way past a held/lost lock). Force-acquire mints a fresh token (staling
-  // the prior holder's), then rebase onto the latest revision so our edits sit on
-  // top of whatever they saved. Page kind only (blocks aren't lock-scoped in v1).
-  const takeOverLock = useCallback(async () => {
-    if (nodeId === null || isBlock) return;
-    setTakingOver(true);
-    setError(null);
-    try {
-      await acquireLock(nodeId, writeLang, activeStudioKey(), { force: true });
-      await loadPageIntoStudio(nodeId, writeLang);
-    } catch (e) {
-      setError(`Couldn’t take over: ${e instanceof Error ? e.message : e}`);
-    } finally {
-      setTakingOver(false);
-    }
-  }, [nodeId, isBlock, writeLang]);
 
   // The "View page ↗" ref a wrap-up celebration links to: a page carries its live
   // url + node, a block has no standalone page so it links nowhere.
@@ -793,92 +786,139 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
     [isBlock, nodeId],
   );
 
+  // A save that threw may have found the page made by an earlier one, whose
+  // answer was lost: from then on this is that page.
+  const adoptMade = useCallback(
+    (here: () => boolean) => {
+      const node = getPageNode();
+      if (nodeId !== null || node === null || !here()) return;
+      setNodeIdState(node);
+      adoptSavedPage(node, kind, writeLang);
+    },
+    [nodeId, kind, writeLang],
+  );
+
   // Save draft — the decoupled "Update": persist a forward revision WITHOUT going
   // live. Leaves the conversation running (no wrap-up); a published page keeps its
   // live copy and gains a pending draft.
   const saveDraftAction = useCallback(async () => {
+    const here = watchOpenDoc();
     setPublishing(true);
     setError(null);
+    setRecordError(null);
     setNotice(null);
     try {
       const wasNew = nodeId === null;
       const result = await saveDraft(draft, kind, nodeId, writeLang);
+      if (!here()) return;
       absorbWrite(result);
       // A brand-new page just gained a node identity in place — adopt the node
       // room so the machine + URL leave /content/new for /content/node/<nid>
       // WITHOUT switching the conversation or reloading the doc we already hold
       // (mirrors commitPublish's first-mint adopt).
       if (wasNew && result?.node_id) {
-        consoleNav.adoptRoom({ kind: "node", doc: kind, nid: Number(result.node_id), langcode: writeLang });
+        adoptSavedPage(String(result.node_id), kind, writeLang);
       }
-      setNotice({ text: "Draft saved", url: typeof result?.url === "string" ? (result.url as string) : undefined });
+      say({ text: "Draft saved", url: typeof result?.url === "string" ? (result.url as string) : undefined });
     } catch (e) {
-      failWrite("save the draft", e);
+      adoptMade(here);
+      failWrite("save the draft", e, here);
     } finally {
       setPublishing(false);
     }
-  }, [draft, kind, nodeId, writeLang, absorbWrite, failWrite]);
+  }, [draft, kind, nodeId, writeLang, absorbWrite, failWrite, adoptMade]);
 
   // Publish — the one-click save+go-live. A brand-new page is created as a draft
   // first (so /publish has a node id), then published. Publishing is the genuine
   // terminal "done" beat → it offers the wrap-up (DECISIONS 0093, refined by 0094:
   // only publish/approve, not save-draft or submit-for-review).
-  const commitPublish = useCallback(async () => {
+  const compare = useCallback(
+    async (opts: { saved: boolean }) => {
+      const here = watchOpenDoc();
+      setError(null);
+      setRecordError(null);
+      try {
+        const list = await goingLive(opts);
+        return here() ? list : null;
+      } catch (e) {
+        failWrite("compare with the live version", e, here);
+        return null;
+      }
+    },
+    [failWrite],
+  );
+
+  const commitPublish = useCallback(async (shown: Shown): Promise<Outcome> => {
+    const here = watchOpenDoc();
     setPublishing(true);
     setError(null);
+    setRecordError(null);
     setNotice(null);
     try {
       let node = nodeId;
       if (node === null) {
-        const created = await saveDraft(draft, kind, null, writeLang);
+        const created = await saveDraft(draft, kind, null, writeLang, shown);
         node = created?.node_id ? String(created.node_id) : null;
         if (node === null) throw new Error("the page could not be created");
+        if (!here()) throw new Error("it was saved as a draft, not published.");
         setNodeIdState(node);
         setPageNode(node);
         // The draft just gained a node identity in place — adopt the node room so
         // the machine + URL catch up WITHOUT switching the conversation we're
         // publishing from or reloading the doc we already hold.
-        consoleNav.adoptRoom({ kind: "node", doc: kind, nid: Number(node), langcode: writeLang });
+        adoptSavedPage(node, kind, writeLang);
       }
-      const result = await publishDoc(draft, kind, node, writeLang);
+      // A new one goes live as it was just saved, nothing added since.
+      const result = await publishDoc(nodeId === null ? null : draft, kind, node, writeLang, shown);
+      if (!here()) return;
       absorbWrite(result);
       const what = lang ? `${langLabel} translation` : isBlock ? "Block" : "Page";
-      setNotice({ text: `${what} published`, url: typeof result?.url === "string" ? (result.url as string) : undefined });
+      say({ text: `${what} published`, live: true, url: typeof result?.url === "string" ? (result.url as string) : undefined });
       offerWrapup(runtime.activeThread().remoteId, wrapupRef(result));
     } catch (e) {
-      failWrite("publish", e);
+      adoptMade(here);
+      if (here() && e instanceof SharedRecordError && e.notAsShown) return "changed";
+      failWrite("publish", e, here);
     } finally {
       setPublishing(false);
     }
-  }, [draft, kind, nodeId, writeLang, isBlock, lang, langLabel, absorbWrite, failWrite, wrapupRef, runtime]);
+  }, [draft, kind, nodeId, writeLang, isBlock, lang, langLabel, absorbWrite, failWrite, adoptMade, wrapupRef, runtime]);
 
   // A pure editorial transition (the shipped ones or a site's own). One that
   // moves the page forward carries the unsaved edits — the lifecycle bar says so
   // with `saveFirst` (page-lifecycle.ts) — so the next person sees them. Landing
   // live (Approve, a fast-track) wraps up too.
   const commitTransition = useCallback(
-    async (t: Transition, { saveFirst }: { saveFirst: boolean }) => {
+    async (t: Transition, { saveFirst, shown }: { saveFirst: boolean; shown?: Shown }): Promise<Outcome> => {
       if (nodeId === null) return;
+      const here = watchOpenDoc();
       setPublishing(true);
       setError(null);
+      setRecordError(null);
       setNotice(null);
       try {
+        let vid = shown?.vid;
         if (saveFirst) {
-          absorbWrite(await saveDraft(draft, kind, nodeId, writeLang));
+          const saved = await saveDraft(draft, kind, nodeId, writeLang, shown);
+          if (!here()) throw new Error("it was saved, but not moved on.");
+          absorbWrite(saved);
+          vid = (saved.recorded_vid as number | null | undefined) ?? undefined;
         }
-        const result = await runTransition(t.id, kind, nodeId);
+        const result = await runTransition(t.id, kind, nodeId, vid);
+        if (!here()) return;
         reloadPreview();
         if (t.to_published) {
           const what = isBlock ? "Block" : "Page";
-          setNotice({ text: `${what} published`, url: typeof result?.url === "string" ? (result.url as string) : undefined });
+          say({ text: `${what} published`, live: true, url: typeof result?.url === "string" ? (result.url as string) : undefined });
         } else {
-          setNotice({ text: transitionNotice(t) });
+          say({ text: transitionNotice(t) });
         }
         if (t.to_published) {
           offerWrapup(runtime.activeThread().remoteId, wrapupRef(result));
         }
       } catch (e) {
-        failWrite(t.label.toLowerCase(), e);
+        if (here() && e instanceof SharedRecordError && e.notAsShown) return "changed";
+        failWrite(t.label.toLowerCase(), e, here);
       } finally {
         setPublishing(false);
       }
@@ -908,14 +948,14 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
       onClose();
       return;
     }
-    if (dirty) {
+    if (wouldLose) {
       setConfirmingBack(true);
       return;
     }
     // Node → list is a real room move: the machine switches to the list room's
     // thread and closes the doc (releasing its lock) via commitSwitch.
     consoleNav.enterRoom({ kind: "list" });
-  }, [onClose, dirty]);
+  }, [onClose, wouldLose]);
 
   // Load a language into the studio (null = the source/default). The default
   // option maps to null so the source is never treated as a locked translation.
@@ -926,10 +966,20 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
     (target: string | null) => {
       if (!nodeId) return;
       void (isBlock ? loadBlockIntoStudio(nodeId, target) : loadPageIntoStudio(nodeId, target))
-        .then(() =>
-          consoleNav.adoptRoom({ kind: "node", doc: isBlock ? "block" : "page", nid: Number(nodeId), langcode: target }),
-        )
-        .catch((e) => setError(`Couldn’t switch language: ${e instanceof Error ? e.message : e}`));
+        .then(() => {
+          // The page's draft may open late: the person may be elsewhere by now,
+          // or on the way there.
+          consoleNav.adoptAtRest(() =>
+            getPageNode() !== nodeId || getPageLang() !== target
+              ? null
+              : { kind: "node", doc: isBlock ? "block" : "page", nid: Number(nodeId), langcode: target },
+          );
+        })
+        .catch((e) => {
+          // The page stays open in the language it is in.
+          keepOpenDoc();
+          setError(`Couldn’t switch language: ${e instanceof Error ? e.message : e}`);
+        });
     },
     [nodeId, isBlock],
   );
@@ -940,25 +990,33 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
     (target: string | null) => {
       setSwitchingLang(false);
       if (target === lang || !nodeId) return;
-      if (dirty) {
+      if (wouldLose) {
         setPendingLang({ to: target });
         return;
       }
       loadLang(target);
     },
-    [lang, nodeId, dirty, loadLang],
+    [lang, nodeId, wouldLose, loadLang],
   );
 
   // Flip the current translation's layout mode (copy-on-write diverge / converge),
   // then it reloads with the new structure + mode.
+  // Unsaved edits would go with that, so it asks first.
   const flipMode = useCallback(
-    (next: "asymmetric" | "symmetric") => {
+    (next: "asymmetric" | "symmetric", discard = false) => {
+      setPendingMode(null);
       if (!nodeId || !lang) return;
+      if (wouldLose && !discard) {
+        setPendingMode(next);
+        return;
+      }
+      setChangingMode(true);
       void setTranslationMode(nodeId, lang, next)
         .then(() => setMode(getPageMode()))
-        .catch((e) => setError(`Couldn’t change layout mode: ${e instanceof Error ? e.message : e}`));
+        .catch((e) => setError(`Couldn’t change layout mode: ${e instanceof Error ? e.message : e}`))
+        .finally(() => setChangingMode(false));
     },
-    [nodeId, lang],
+    [nodeId, lang, wouldLose],
   );
 
   const confirmLangSwitch = useCallback(() => {
@@ -969,7 +1027,6 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
 
   // What Discard restores: the last published page, or the empty page if this
   // session never published.
-  const baselineSchema = useMemo(() => JSON.parse(baseline) as PageSchema, [baseline]);
   const baselineHasContent =
     baselineSchema.type === "blog" || (baselineSchema.sections?.length ?? 0) > 0;
 
@@ -985,30 +1042,53 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
     const baseById = new Map<string, PageSection>();
     for (const s of baselineSchema.sections ?? []) if (s.id) baseById.set(s.id, s);
     return (draft.sections ?? []).map((s) => {
-      const baseProps = (s.id ? baseById.get(s.id) : undefined)?.props ?? {};
+      const base = s.id ? baseById.get(s.id) : undefined;
+      // What a new section starts with is not an edit.
+      const baseProps = base?.props ?? newProps(blockDefs(s.component));
       const changed = new Set<string>();
-      for (const key of new Set([...Object.keys(baseProps), ...Object.keys(s.props ?? {})])) {
-        if (!deepEq(baseProps[key], s.props?.[key])) changed.add(key);
+      for (const key of new Set([...Object.keys(base?.props ?? {}), ...Object.keys(s.props ?? {})])) {
+        if (!sameValue(baseProps[key], s.props?.[key])) changed.add(key);
       }
-      return { changed };
+      return { changed, saved: baseProps };
     });
-  }, [draft, baselineSchema]);
+  }, [draft, baselineSchema, blockDefs]);
 
   // Revert one field to its saved value (the page parallel of Brand's per-token
   // revert): snap just that prop — or the title — back to the baseline, leaving
   // every other edit intact. setSectionProp deletes on an empty/undefined value,
   // so reverting a prop the baseline never had simply drops it. Plain closures
   // (like setMeta/setSectionProp) so they always see the current draft.
-  const revertTitle = () => setMeta({ title: baselineSchema.title ?? "" });
+  // Where somebody else worked in the field too, it asks first.
+  // Said about a state that is over: a choice that was made, a page that was
+  // changed since it was saved.
+  const choosing = shared?.code === "choose";
+  useEffect(() => {
+    if (!choosing) setError(null);
+  }, [choosing]);
+  useEffect(() => {
+    if (dirty) setNotice(null);
+  }, [dirty]);
+  const { revert: revertField, dialog: revertDialog } = useRevertField(setError);
+  const revertTitle = () => {
+    const title = baselineSchema.title ?? "";
+    revertField(kind === "block" ? "Block name" : "Title", { ...draft, title }, () => setMeta({ title }));
+  };
   const revertSectionProp = (index: number, prop: string) => {
     const sec = sections[index];
     const base = sec?.id ? (baselineSchema.sections ?? []).find((b) => b.id === sec.id) : undefined;
-    setSectionProp(index, prop, base?.props?.[prop]);
+    const defs = blockDefs(sec?.component ?? "");
+    const value = (base?.props ?? newProps(defs))[prop];
+    const key = keyAt(index);
+    const back = (now: PageSection[]): PageSection[] => {
+      const at = indexOf(now, key);
+      return at < 0 ? now : now.map((s, i) => (i === at ? { ...s, props: withProp(s.props, prop, value) } : s));
+    };
+    revertField(defs.find((d) => d.name === prop)?.label ?? words(prop), { ...draft, sections: back(sections) }, () => editSections(back));
   };
 
   // The single revert path: restore the baseline and clear the confirm.
   const doDiscard = () => {
-    commit(baselineSchema);
+    setPageDraft(baselineSchema, { discard: true });
     setConfirmingDiscard(false);
     setNotice(null);
     setError(null);
@@ -1017,16 +1097,23 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
   // Discard reverts to the last published page. When nothing's published the
   // baseline is empty, so a discard would wipe the whole (likely agent-built)
   // preview — confirm first in that case; a plain revert needs no confirmation.
+  // In a shared draft it asks whose work would go (0672).
+  const { ask: askDiscard, dialog: discardDialog } = useDiscardDraft({ onDiscard: doDiscard, onError: setError, onStarted: () => setNotice(null) });
   const discard = () => {
-    if (baselineHasContent) doDiscard();
+    if (shared) askDiscard();
+    else if (baselineHasContent) doDiscard();
     else setConfirmingDiscard(true);
   };
+
+  const allOpen = sections.every((s, i) => expanded.has(sectionKey(s, i)));
 
   // Components offered in the "add section" picker — the merged palette.
   const available = palette;
 
   return (
     <div className="ain-studio__rail" ref={railRef} data-testid="studio-rail" inert={railInert} data-studio="content">
+      {discardDialog}
+      {revertDialog}
       {/* Discard / Publish / leave pin to the top bar (reachable when the rail
           collapses to a sheet). The language switcher and "Open…" stay in the
           rail head — their popovers anchor to the rail. */}
@@ -1038,16 +1125,23 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
           <PageLifecycleBar
             moderation={moderation}
             docNoun={docNoun}
+            doc={`${kind}:${nodeId ?? "new"}:${lang ?? ""}`}
             isNew={isNew}
             dirty={dirty}
+            dirtyLabel={shared ? "new changes" : undefined}
             busy={publishing}
-            canWrite={!readOnly}
+            canWrite={!closed}
+            paused={!closed && readOnly}
             hasContent={hasContent}
             note={legibility}
             onDiscard={discard}
+            lockedDrafts={{ count: lockedCount, view: () => viewLockedDrafts() }}
+            onEarlier={shared ? viewEarlierVersions : undefined}
+            saveTitle={shared ? "Add these changes to the page’s versions — not live yet" : undefined}
             onSaveDraft={() => void saveDraftAction()}
-            onPublish={() => void commitPublish()}
-            onTransition={(t, opts) => void commitTransition(t, opts)}
+            compare={compare}
+            onPublish={commitPublish}
+            onTransition={commitTransition}
           />
         )}
         <IconButton
@@ -1097,9 +1191,13 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
           fight the listing and read as out-of-sync. Hide the whole editor body and
           point the user at the list instead; picking/New re-renders this with a doc. */}
       {atListing ? (
-        <p className="ain-studio__hint">
-          Pick a {isBlock ? "block" : "page"} from the list to edit it here — or start a new one.
-        </p>
+        <>
+          {/* What did not get in from a page just left. */}
+          <SharedDraftNotices recordError={null} onUpdated={() => undefined} />
+          <p className="ain-studio__hint">
+            Pick a {isBlock ? "block" : "page"} from the list to edit it here — or start a new one.
+          </p>
+        </>
       ) : (
       <>
       {/* The legibility line (DECISIONS 0094): why editing is blocked, or how
@@ -1115,7 +1213,7 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
           a rail row, not a top-bar button: it changes nothing, it opens another
           studio. Page-only; hidden when Checks is switched off (0440). */}
       {kind === "page" && nodeId && isStudioAccessible("checks") && (
-        <ChecksRow nodeId={nodeId} lang={writeLang} dirty={dirty} savedVid={moderation.baseVid} />
+        <ChecksRow nodeId={nodeId} lang={writeLang} dirty={dirty} savedVid={moderation.baseVid} busy={changingMode} />
       )}
 
       {/* "Add to menu" (atelier-cms#35): stages a link to this page in the
@@ -1130,12 +1228,25 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
         />
       )}
 
+      <DraftGate onLeave={() => consoleNav.enterRoom({ kind: "list" })} />
+      <SharedDraftNotices
+        recordError={recordError}
+        onUpdated={(dropped) => {
+          setRecordError(null);
+          say({ text: updatedNotice(dropped) });
+        }}
+      />
+
       {/* Stale-write conflict (HTTP 409): the page advanced under us. The only safe
           move is to take the latest revision (rebase) — never a blind retry. */}
+      <StudioMessages>
       {conflict && (
         <div className="ain-studio__conflict" role="alert">
           <span className="ain-studio__conflictmsg">
-            This {docNoun} changed since you opened it — saving would overwrite newer work.
+            {shared
+              ? "Somebody else saved this page just now, so nothing went live. Load their version, have a look, then try again."
+              : `This ${docNoun} changed since you opened it — saving would overwrite newer work.`}
+            {wouldLose && " Your unsaved changes will be lost when you reload."}
           </span>
           <div className="ain-studio__confirmbtns">
             <Button variant="primary" onClick={reloadLatest}>
@@ -1147,26 +1258,8 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
           </div>
         </div>
       )}
-
-      {/* Single-writer lock (Plan A / DECISIONS 0099): another session holds the
-          pen for this page. Writes are fenced server-side; the only way forward
-          is an explicit take-over (never a silent steal). */}
-      {lockHeldBy && !isBlock && (
-        <div className="ain-studio__conflict" role="alert">
-          <span className="ain-studio__conflictmsg">
-            {lockBannerText(lockHeldBy, lockSince, studioName)}
-          </span>
-          <div className="ain-studio__confirmbtns">
-            <Button
-              variant="primary"
-              onClick={() => void takeOverLock()}
-              disabled={takingOver}
-            >
-              {takingOver ? "Taking over…" : "Take over"}
-            </Button>
-          </div>
-        </div>
-      )}
+      {error && <Notice tone="error" panel>{error}</Notice>}
+      </StudioMessages>
 
       {switchingLang && (
         <div className="ain-pagepick" role="listbox" aria-label="Choose editing language">
@@ -1213,6 +1306,24 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
         </div>
       )}
 
+      {pendingMode && nodeId && (
+        <div className="ain-studio__confirm" role="alertdialog" aria-label="Confirm layout change">
+          <span className="ain-studio__confirmmsg">
+            Change the layout? Your last changes are not shared yet, and may not fit the other one.
+          </span>
+          <div className="ain-studio__confirmbtns">
+            <Button onClick={() => setPendingMode(null)}>
+              Cancel
+            </Button>
+            <Button variant="danger" disabled={publishing || readOnly} onClick={() => flipMode(pendingMode, true)}>
+              Change layout anyway
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Asked by buttons in the top bar. */}
+      <StudioMessages>
       {confirmingBack && (
         <div className="ain-studio__confirm" role="alertdialog" aria-label="Confirm back to list">
           <span className="ain-studio__confirmmsg">
@@ -1244,17 +1355,19 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
             <Button onClick={() => setConfirmingDiscard(false)}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={doDiscard}>
+            <Button variant="danger" onClick={doDiscard} disabled={readOnly}>
               Clear
             </Button>
           </div>
         </div>
       )}
+      </StudioMessages>
 
       <StudioStatus
-        dirty={dirty && <>{sections.length} section{sections.length === 1 ? "" : "s"} · unsaved · preview only</>}
+        attention={shared?.status === "retrying"}
+        dirty={shared ? shared.status === "retrying" && sharedDraftLine(shared, dirty) : dirty && <>{sections.length} section{sections.length === 1 ? "" : "s"} · unsaved · preview only</>}
         saved={
-          notice && (
+          notice?.state === moderation.state && (
             <>
               {notice.text}
               {notice.url && (
@@ -1266,11 +1379,12 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
                   </a>
                 </>
               )}
+              {notice.live && <FrozenNote />}
             </>
           )
         }
       >
-        {hasContent ? "Matches the saved page" : "Empty page — add a section or ask the assistant"}
+        {(shared && sharedDraftLine(shared, dirty)) || (hasContent ? "Matches the saved page" : "Empty page — add a section or ask the assistant")}
       </StudioStatus>
 
       {lang && mode && (
@@ -1284,7 +1398,7 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
                 <Button
                   onClick={() => flipMode("asymmetric")}
                   disabled={publishing || readOnly}
-                  title="Give this language its own layout (it will stop following the source)"
+                  title="Give this language its own layout (it will stop following the source). Visitors see it after Publish."
                 >
                   Make layout independent
                 </Button>
@@ -1298,7 +1412,7 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
               <Button
                 onClick={() => flipMode("symmetric")}
                 disabled={publishing || readOnly}
-                title="Re-inherit the source layout (keeps your translated copy)"
+                title="Re-inherit the source layout (keeps your translated copy). Visitors see it after Publish."
               >
                 Re-inherit source layout
               </Button>
@@ -1307,8 +1421,8 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
         </div>
       )}
 
-      {error && <Notice tone="error" panel>{error}</Notice>}
-      {!manifest && !error && <LoadingState variant="fields" label="Loading the page" />}
+      {!manifest && missing && <FailedState {...missing}>The sections and fields could not be loaded.</FailedState>}
+      {!manifest && !missing && <LoadingState variant="fields" label="Loading the page" />}
 
       {/* Presence facet (pages only): the teaser-card + SEO/metadata editors over
           draft.teaser / draft.meta, disabled read-only like the body rail. The
@@ -1344,6 +1458,7 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
                 className="ain-field__input"
                 value={String(draft.title ?? "")}
                 onChange={(e) => setMeta({ title: e.target.value })}
+                maxLength={255}
                 placeholder={kind === "block" ? "Untitled block" : "Untitled page"}
                 spellCheck={false}
               />
@@ -1386,14 +1501,14 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
                   className="ain-btn ain-studio__allbtn"
                   onClick={() =>
                     setExpanded((prev) =>
-                      prev.size === sections.length
+                      sections.every((s, i) => prev.has(sectionKey(s, i)))
                         ? new Set()
-                        : new Set(sections.map((_, i) => i)),
+                        : new Set(sections.map(sectionKey)),
                     )
                   }
-                  title={expanded.size === sections.length ? "Collapse every section" : "Expand every section"}
+                  title={allOpen ? "Collapse every section" : "Expand every section"}
                 >
-                  {expanded.size === sections.length ? "Collapse all" : "Expand all"}
+                  {allOpen ? "Collapse all" : "Expand all"}
                 </button>
               )
             }
@@ -1411,7 +1526,7 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
                 {!layoutLocked && sections.length === 0 && (
                   <InsertPoint
                     index={0}
-                    active={insertAt === 0}
+                    active={insertAt === AT_END}
                     prominent
                     available={available}
                     onOpen={openInsert}
@@ -1423,9 +1538,10 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
                     content at rest, controls (grip + ⋯) on hover. Insert pickers
                     appear only where a row's ⋯ menu asked for one. */}
                 <div className="ain-content-secstack">
+                  <ToneColors.Provider value={manifest?.tone_colors ?? {}}>
                   {sections.map((section, index) => (
-                    <Fragment key={index}>
-                      {!layoutLocked && insertAt === index && (
+                    <Fragment key={sectionKey(section, index)}>
+                      {!layoutLocked && insertAt === sectionKey(section, index) && (
                         <InsertPoint
                           index={index}
                           active
@@ -1440,12 +1556,12 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
                         index={index}
                         count={sections.length}
                         props={propDefs.get(section.component) ?? []}
-                        anchorMeaning={manifest?.prop_vocab?.anchor ?? "In-page link target (a slug, reachable as #slug)."}
+                        anchorField={manifest?.universal_fields?.[ANCHOR_PROP]}
                         imageProps={imageProps}
                         linkProps={linkProps}
                         blockComponents={blockComponents}
                         blockDefs={blockDefs}
-                        open={expanded.has(index)}
+                        open={expanded.has(sectionKey(section, index))}
                         onToggle={toggleSection}
                         onProp={setSectionProp}
                         onRemove={removeSection}
@@ -1453,16 +1569,17 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
                         onMove={moveSection}
                         onInsert={openInsert}
                         onReplace={openReplace}
-                        replacing={!layoutLocked && replaceAt === index}
+                        replacing={!layoutLocked && replaceAt === sectionKey(section, index)}
                         available={available}
                         onReplacePick={replaceSection}
                         onReplaceClose={() => setReplaceAt(null)}
                         retired={retiredReason(section, manifest)}
+                        missing={notInstalled(section, manifest)}
                         onDragStart={(i) => {
-                          dragFrom.current = i;
+                          dragFrom.current = keyAt(i);
                         }}
                         onDropOn={(i) => {
-                          if (dragFrom.current !== null) moveSectionTo(dragFrom.current, i);
+                          if (dragFrom.current !== null) moveSectionTo(dragFrom.current, keyAt(i));
                           dragFrom.current = null;
                         }}
                         locked={layoutLocked}
@@ -1471,11 +1588,12 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
                       />
                     </Fragment>
                   ))}
+                  </ToneColors.Provider>
                 </div>
                 {/* One quiet append affordance closes the stack (the per-gap "+"
                     wedges are retired — insert-between lives in each row's ⋯). */}
                 {!layoutLocked && sections.length > 0 && (
-                  insertAt === sections.length ? (
+                  insertAt === AT_END ? (
                     <InsertPoint
                       index={sections.length}
                       active
@@ -1591,7 +1709,7 @@ function ComponentPicker({
   const q = query.trim().toLowerCase();
   const shown = q
     ? available.filter(
-        (s) => humanize(s.component).toLowerCase().includes(q) || s.use.toLowerCase().includes(q),
+        (s) => componentName(s.component).toLowerCase().includes(q) || s.use.toLowerCase().includes(q),
       )
     : available;
 
@@ -1641,7 +1759,7 @@ function ComponentPicker({
                   <span className="ain-content-picker__ico" aria-hidden="true"><ComponentIcon name={s.component} /></span>
                   <span className="ain-content-picker__text">
                     <span className="ain-content-picker__name">
-                      {humanize(s.component)}
+                      {componentName(s.component)}
                       {g.label !== null && (
                         <span className="ain-content-picker__prov" aria-hidden="true">{g.label}</span>
                       )}
@@ -1661,69 +1779,45 @@ function ComponentPicker({
 /* ------------------------------------------------------------------- row menu */
 
 /**
- * The hover ⋯ menu on a repeated rail row (study 02, Plate 11): reorder,
- * insert, and the destructive action live HERE — never as always-visible
- * per-row buttons (thirty visible controls is machinery, not an outline).
- * Uses the shared .ain-menu anatomy, fixed-positioned off the trigger.
+ * The ⋯ menu on a repeated rail row (study 02, Plate 11): reorder, insert, and
+ * the destructive action live HERE — never as always-visible per-row buttons
+ * (thirty visible controls is machinery, not an outline). The trigger shows on
+ * hover and on keyboard focus; for some of these actions it is the only way.
  */
-function RowMenu({
+export function RowMenu({
   label,
   items,
 }: {
   label: string;
-  items: { label: string; danger?: boolean; disabled?: boolean; onPick: () => void }[];
+  items: { label: string; danger?: boolean; disabled?: boolean; /** It opens a search field, which gets the focus. */ opens?: boolean; onPick: () => void }[];
 }) {
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  useEffect(() => {
-    if (!pos) return;
-    const close = () => setPos(null);
-    window.addEventListener("click", close);
-    window.addEventListener("resize", close);
-    return () => {
-      window.removeEventListener("click", close);
-      window.removeEventListener("resize", close);
-    };
-  }, [pos]);
+  // The menu holds the focus until it is gone, so what takes it opens after that.
+  const after = useRef<(() => void) | null>(null);
   return (
-    <>
-      <IconButton
-        type="button"
-        label={label} className="ain-content-section__more"
-        aria-haspopup="menu"
-        aria-expanded={!!pos}
-        data-open={pos ? "" : undefined}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (pos) {
-            setPos(null);
-            return;
-          }
-          const r = e.currentTarget.getBoundingClientRect();
-          setPos({ top: r.bottom + 4, left: r.right });
-        }}
-      >
-        <MoreHorizontalIcon />
-      </IconButton>
-      {pos && (
-        <div className="ain-menu" role="menu" style={{ top: pos.top, left: pos.left }}>
-          {items.map((it) => (
-            <button
-              key={it.label}
-              type="button"
-              role="menuitem"
-              className={`ain-btn ain-menu__item${it.danger ? " ain-menu__item--danger" : ""}`}
-              disabled={it.disabled}
-              onClick={() => {
-                setPos(null);
-                it.onPick();
-              }}
-            >
-              {it.label}
-            </button>
-          ))}
-        </div>
-      )}
-    </>
+    <Menu
+      label={label}
+      onCloseAutoFocus={(e) => {
+        if (!after.current) return;
+        e.preventDefault();
+        after.current();
+        after.current = null;
+      }}
+      trigger={
+        <IconButton type="button" label={label} className="ain-content-section__more">
+          <MoreHorizontalIcon />
+        </IconButton>
+      }
+    >
+      {items.map((it) => (
+        <MenuItem key={it.label} danger={it.danger} disabled={it.disabled} onSelect={() => {
+          // Opened again while it was still closing: only the last choice counts.
+          after.current = it.opens ? it.onPick : null;
+          if (!it.opens) it.onPick();
+        }}>
+          {it.label}
+        </MenuItem>
+      ))}
+    </Menu>
   );
 }
 
@@ -1751,19 +1845,20 @@ function SectionCard({
   onReplacePick,
   onReplaceClose,
   retired,
+  missing,
   onDragStart,
   onDropOn,
   locked,
   diff,
   onRevertProp,
-  anchorMeaning,
+  anchorField,
 }: {
   section: PageSection;
   index: number;
   count: number;
   props: PropDef[];
-  /** The `anchor` prop's meaning line (manifest prop_vocab) for the field hint. */
-  anchorMeaning: string;
+  /** The `anchor` prop's label and help (manifest universal_fields). */
+  anchorField?: FieldText;
   /** Row-field names that hold an image (render a media picker inside rows). */
   imageProps: Set<string>;
   /** Row-field names that hold a link target (render the URL｜Page control). */
@@ -1791,6 +1886,8 @@ function SectionCard({
   onReplaceClose: () => void;
   /** Why this kept slot is no longer offered (plain language), or null. */
   retired: string | null;
+  /** Its component is not installed: it can be moved, replaced or removed. */
+  missing: boolean;
   /** Grip drag lifecycle — the parent owns the reorder splice. */
   onDragStart: (index: number) => void;
   onDropOn: (index: number) => void;
@@ -1816,17 +1913,15 @@ function SectionCard({
   // The head badge: the count of changed props, so a collapsed card still
   // advertises unsaved edits inside it (the Brand-studio .ain-card__dirty idiom).
   const changed = diff?.changed ?? new Set<string>();
-  // Content props lead; the structural appearance knobs (tone/variant/columns)
-  // tuck into a hairline-led subgroup so the copy fields read first.
-  // A prop limited to some variants hides on the others (D-04: a Centered
-  // hero offers no image). Its stored value is kept, never shown.
-  const variantEnum = props.find((p) => p.name === "variant")?.enum;
-  const content = props.filter(
-    (p) => !STRUCTURAL_PROPS.has(p.name) && propShown(p.variants, section.props.variant, variantEnum),
-  );
-  const appearance = props.filter((p) => STRUCTURAL_PROPS.has(p.name));
+  // Content props lead; the looks (tone/variant/columns/fit) tuck into a
+  // hairline-led subgroup so the copy fields read first. A prop with no effect
+  // right now is hidden (a Text only hero offers no image), as is a menu with
+  // nothing to choose. The stored value is kept.
+  const shown = props.filter((p) => propShown(p, section.props, props) && hasChoice(p, offeredEnum(p)));
+  const content = shown.filter((p) => !APPEARANCE_PROPS.has(p.name));
+  const appearance = shown.filter((p) => APPEARANCE_PROPS.has(p.name));
   if (!appearance.some((p) => p.name === ANCHOR_PROP)) {
-    appearance.push({ name: ANCHOR_PROP, meaning: anchorMeaning });
+    appearance.push({ name: ANCHOR_PROP, meaning: "", ...anchorField });
   }
   const renderProp = (prop: PropDef) => (
     <PropControl
@@ -1841,12 +1936,13 @@ function SectionCard({
       onChange={(v) => onProp(index, prop.name, v)}
       // A symmetric translation inherits structural props from the source —
       // lock them here so an edit can't be silently dropped on save.
-      disabled={locked && STRUCTURAL_PROPS.has(prop.name)}
+      disabled={locked && SOURCE_PROPS.has(prop.name)}
       rowsLocked={locked}
       // Per-field dirty marker + revert. On a section with no saved counterpart
       // each populated prop reads as changed; reverting clears it (no baseline).
       dirty={changed.has(prop.name)}
       onRevert={() => onRevertProp(index, prop.name)}
+      saved={diff?.saved[prop.name]}
     />
   );
 
@@ -1872,6 +1968,7 @@ function SectionCard({
             aria-hidden
             title="Drag to reorder"
             onDragStart={(e) => {
+              if (isOff(e.currentTarget)) return e.preventDefault();
               e.dataTransfer.effectAllowed = "move";
               e.dataTransfer.setData("text/plain", String(index));
               onDragStart(index);
@@ -1889,7 +1986,7 @@ function SectionCard({
           title={open ? "Collapse section" : "Expand to edit"}
         >
           <span className="ain-content-section__cell">
-            <span className="ain-content-section__name">{humanize(section.component)}</span>
+            <span className="ain-content-section__name">{componentName(section.component)}</span>
             {/* The mono fact line: the section's content hint (the numbered
                 circles and per-type color icons are retired — an outline needs
                 names, not a rainbow legend). */}
@@ -1901,6 +1998,12 @@ function SectionCard({
           <span className="ain-content-section__retired" title={`${retired}. Kept on this page. It can’t be added again.`}>
             <AlertCircleIcon aria-hidden="true" />
             No longer offered
+          </span>
+        )}
+        {missing && (
+          <span className="ain-content-section__retired" title="Kept on this page, but visitors don’t see it.">
+            <AlertCircleIcon aria-hidden="true" />
+            Component not installed
           </span>
         )}
         {changed.size > 0 && (
@@ -1917,10 +2020,10 @@ function SectionCard({
             items={[
               { label: "Move up", disabled: index === 0, onPick: () => onMove(index, -1) },
               { label: "Move down", disabled: index === count - 1, onPick: () => onMove(index, 1) },
-              { label: "Insert section above", onPick: () => onInsert(index) },
-              { label: "Insert section below", onPick: () => onInsert(index + 1) },
-              ...(retired ? [] : [{ label: "Duplicate section", onPick: () => onDuplicate(index) }]),
-              ...(retired ? [{ label: "Replace section…", onPick: () => onReplace(index) }] : []),
+              { label: "Insert section above", opens: true, onPick: () => onInsert(index) },
+              { label: "Insert section below", opens: true, onPick: () => onInsert(index + 1) },
+              ...(retired || missing ? [] : [{ label: "Duplicate section", onPick: () => onDuplicate(index) }]),
+              ...(retired || missing ? [{ label: "Replace section…", opens: true, onPick: () => onReplace(index) }] : []),
               { label: "Remove section", danger: true, onPick: () => onRemove(index) },
             ]}
           />
@@ -1950,7 +2053,19 @@ function SectionCard({
               )}
             </div>
           )}
-          {content.length === 0 && appearance.length === 0 ? (
+          {missing ? (
+            <div className="ain-content-section__retirednote">
+              <p>
+                <strong>Component not installed.</strong> Visitors don’t see this section, and it can’t be edited. Its
+                content is kept and shows again when the component is back.
+              </p>
+              {!locked && (
+                <Button variant="secondary" size="sm" onClick={() => onReplace(index)}>
+                  Replace…
+                </Button>
+              )}
+            </div>
+          ) : content.length === 0 && appearance.length === 0 ? (
             <p className="ain-content-section__noprops">This section has no editable fields.</p>
           ) : (
             <>
@@ -1971,6 +2086,15 @@ function SectionCard({
 
 /* --------------------------------------------------------------- prop controls */
 
+/** Whether a menu has more than one outcome (the blog is the only source until
+ *  a site has another). Anything that is not a menu has. */
+function hasChoice(prop: PropDef, offered = prop.enum): boolean {
+  return !offered || offered.length > 1 || prop.empty_label !== undefined;
+}
+
+/** The manifest's `tone_colors`, for the background fields at any depth. */
+const ToneColors = createContext<Record<string, Record<string, string>>>({});
+
 function PropControl({
   prop,
   offered,
@@ -1984,6 +2108,7 @@ function PropControl({
   rowsLocked = false,
   dirty = false,
   onRevert,
+  saved,
 }: {
   prop: PropDef;
   /** The select's options when they differ from `prop.enum` (a kept slot's
@@ -2007,8 +2132,12 @@ function PropControl({
   dirty?: boolean;
   /** Revert just this prop to its saved value. */
   onRevert?: () => void;
+  /** Its saved value: tells which rows of a list changed. */
+  saved?: unknown;
 }) {
-  const fieldLabel = humanize(prop.name);
+  const toneColors = useContext(ToneColors);
+  const fieldLabel = prop.label ?? words(prop.name);
+  const help = disabled ? INHERITED_HINT : prop.help;
   // The per-field marker, rendered into whichever control this prop maps to.
   const revert = dirty && onRevert ? <FieldRevert label={fieldLabel.toLowerCase()} onRevert={onRevert} /> : null;
   // A nested panels list (accordion) → the dedicated panels editor (two levels
@@ -2042,6 +2171,7 @@ function PropControl({
         rowsLocked={rowsLocked}
         dirty={dirty}
         revert={revert}
+        saved={saved}
       />
     );
   }
@@ -2050,7 +2180,7 @@ function PropControl({
     return (
       <ReferenceField
         label={fieldLabel}
-        meaning={prop.meaning}
+        meaning={help}
         value={value}
         onChange={onChange}
         disabled={disabled}
@@ -2068,7 +2198,7 @@ function PropControl({
     return (
       <LinkField
         label={fieldLabel}
-        meaning={prop.meaning}
+        meaning={help}
         value={value}
         onChange={onChange}
         disabled={disabled}
@@ -2082,7 +2212,7 @@ function PropControl({
     return (
       <ReferenceField
         label={fieldLabel}
-        meaning={prop.meaning}
+        meaning={help}
         value={value}
         onChange={onChange}
         disabled={disabled}
@@ -2102,7 +2232,7 @@ function PropControl({
     return (
       <ReferenceField
         label={fieldLabel}
-        meaning={prop.meaning}
+        meaning={help}
         value={value}
         onChange={onChange}
         disabled={disabled}
@@ -2125,12 +2255,12 @@ function PropControl({
   // input (a typed string 500s the SDC's `type: boolean` prop). Stores a real
   // boolean; coerces any legacy string/number value when reflecting `checked`.
   if (prop.boolean) {
-    const on = value === true || value === "true" || value === 1 || value === "1";
+    const on = isOnWithDefault(value, prop.default);
     return (
       <label
         className="ain-field ain-field--check"
         data-dirty={dirty || undefined}
-        title={disabled ? `${prop.meaning} (inherited from the source layout)` : prop.meaning}
+        title={disabled ? INHERITED_HINT : undefined}
       >
         <input
           type="checkbox"
@@ -2146,54 +2276,61 @@ function PropControl({
       </label>
     );
   }
+  if (prop.enum) {
+    const now = prop.empty_label === undefined ? shownValue(value, prop) : String(value ?? "");
+    const colors = toneColors[prop.name];
+    const values = offered ?? prop.enum;
+    const choices: Choice[] = [
+      ...(prop.empty_label !== undefined ? [{ value: "", label: prop.empty_label }] : []),
+      ...values.map((opt) => ({ value: opt, label: prop.options?.[opt] ?? words(opt), color: colors?.[opt] })),
+    ];
+    // A stored choice that is no longer offered needs its note: keep the menu.
+    const Buttons = values.length > prop.enum.length ? null : colors ? SwatchButtons : fitsButtons(choices) ? ChoiceButtons : null;
+    if (Buttons) {
+      return (
+        <div className="ain-field" data-dirty={dirty || undefined}>
+          <span className="ain-field__label">
+            <span className="ain-field__labeltext">{fieldLabel}</span>
+            {revert}
+          </span>
+          <Buttons label={fieldLabel} choices={choices} value={now} onChange={onChange} disabled={disabled} />
+          {help && <span className="ain-field__hint">{help}</span>}
+        </div>
+      );
+    }
+  }
   return (
-    <label
-      className="ain-field"
-      data-dirty={dirty || undefined}
-      title={disabled ? `${prop.meaning} (inherited from the source layout)` : prop.meaning}
-    >
-      <span className="ain-field__label">
-        <span className="ain-field__labeltext">{fieldLabel}</span>
-        {revert}
-      </span>
+    <Field label={fieldLabel} hint={help} dirty={dirty} revert={revert}>
       {prop.enum ? (
-        <select
-          className="ain-field__input"
-          value={String(value ?? "")}
-          onChange={(e) => onChange(e.target.value)}
-          disabled={disabled}
-        >
-          {/* An empty option lets the renderer fall back to its default. */}
-          <option value="">{prop.empty_label ?? "(default)"}</option>
+        // An unset prop shows the choice it comes out as; opening stores nothing.
+        <Select value={prop.empty_label === undefined ? shownValue(value, prop) : String(value ?? "")} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
+          {prop.empty_label !== undefined && <option value="">{prop.empty_label}</option>}
           {(offered ?? prop.enum).map((opt) => (
             <option key={opt} value={opt}>
-              {prop.enum?.includes(opt) ? humanize(opt) : `${humanize(opt)} (no longer offered)`}
+              {prop.options?.[opt] ?? words(opt)}
+              {prop.enum?.includes(opt) ? "" : " (no longer offered)"}
             </option>
           ))}
-        </select>
-      ) : prop.multiline ? (
-        <textarea
-          className="ain-field__input ain-field__textarea"
-          value={String(value ?? "")}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={prop.meaning}
-          spellCheck={false}
-          disabled={disabled}
-          rows={8}
-        />
+        </Select>
       ) : (
-        <input
-          className="ain-field__input"
-          value={String(value ?? "")}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={prop.meaning}
-          spellCheck={false}
+        <TextControl
+          control={prop.control}
+          plain={prop.list}
+          value={prop.list ? listText(value) : value}
+          // Lines stay raw while typing; the server drops the empty ones.
+          onChange={(v) => onChange(prop.list && v !== "" ? String(v).split("\n") : v)}
           disabled={disabled}
+          min={prop.min}
+          max={prop.max}
+          decimal={prop.decimal}
         />
       )}
-    </label>
+    </Field>
   );
 }
+
+/** Under a field a symmetric translation takes from its source. */
+const INHERITED_HINT = "Set on the source page.";
 
 /** Why a symmetric translation can't add, remove or reorder rows (0568). */
 const ROWS_LOCKED_HINT =
@@ -2209,9 +2346,12 @@ function RowsControl({
   rowsLocked = false,
   dirty = false,
   revert,
+  saved,
 }: {
   prop: PropDef;
   value: Record<string, unknown>[];
+  /** The list as saved. */
+  saved?: unknown;
   /** Row-field names that hold an image (render a media picker for them). */
   imageProps: Set<string>;
   /** Row-field names that hold a link target (render the URL｜Page control). */
@@ -2228,27 +2368,55 @@ function RowsControl({
   const listFields = useMemo(() => new Set(prop.list_fields ?? []), [prop.list_fields]);
   const boolFields = useMemo(() => new Set(prop.boolean_fields ?? []), [prop.boolean_fields]);
   const enumFields = prop.enum_fields ?? {};
+  const labelOf = (field: string) => prop.fields?.[field]?.label ?? words(field);
+  // Long rows fold to their first words. One row, or a new one, starts open.
+  const folds = fields.length > 2 || fields.some((f) => prop.fields?.[f]?.control === "multiline");
+  const [openRows, setOpenRows] = useState<Set<string>>(() => new Set(value.length === 1 ? [rowKey(value[0], 0)] : []));
+  const toggleRow = (key: string) =>
+    setOpenRows((now) => {
+      const next = new Set(now);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const notWords = new Set([...imageProps, ...linkProps, ...boolFields, ...Object.keys(enumFields), ...fields.filter((f) => prop.fields?.[f]?.control === "icon")]);
+  const noun = prop.add ? words(prop.add.replace(/^Add /, "")) : "Row";
+  const picture = fields.find((f) => imageProps.has(f));
+  const savedRows = new Map((Array.isArray(saved) ? (saved as Record<string, unknown>[]) : []).map((row, i) => [rowKey(row, i), row]));
   const defaults = prop.row_defaults ?? {};
-  const setField = (rowIdx: number, field: string, fieldValue: unknown) => {
-    const next = value.map((row, i) => (i === rowIdx ? { ...row, [field]: fieldValue } : row));
-    onChange(next);
+  // Every edit is a change to the list as it is by then, to the row by its id.
+  const edit = (change: (now: Record<string, unknown>[]) => Record<string, unknown>[]) => onChange(changeList(change));
+  const setRow = (rowIdx: number, change: (row: Record<string, unknown>) => Record<string, unknown>) => {
+    const key = rowKey(value[rowIdx], rowIdx);
+    edit((now) => now.map((row, i) => (rowKey(row, i) === key ? change(row) : row)));
   };
-  const addRow = () => onChange([...value, newRow(fields, listFields, boolFields, defaults)]);
-  const removeRow = (rowIdx: number) => onChange(value.filter((_, i) => i !== rowIdx));
+  const setField = (rowIdx: number, field: string, fieldValue: unknown) =>
+    setRow(rowIdx, (row) => ({ ...row, [field]: fieldValue }));
+  const addRow = () => {
+    const row = newRow(fields, listFields, boolFields, defaults);
+    toggleRow(rowKey(row, 0));
+    edit((now) => [...now, row]);
+  };
+  const removeRow = (rowIdx: number) => {
+    const key = rowKey(value[rowIdx], rowIdx);
+    edit((now) => now.filter((row, i) => rowKey(row, i) !== key));
+  };
 
   // Reorder — the section stack's two paths, at row scale: a hover grip that
   // drags (any row is a drop target) and keyboard move up / move down buttons.
   // Same onChange → page-state draft path as an edit; nothing server-side.
   const rowsRef = useRef<HTMLDivElement>(null);
-  const dragRow = useRef<number | null>(null);
+  const dragRow = useRef<string | null>(null);
   // After a button move, focus follows the moved row (same control, or its
   // sibling when that one is now disabled at an end of the list).
   const pendingFocus = useRef<{ index: number; dir: "up" | "down" } | null>(null);
-  const moveRow = (from: number, to: number, dir?: "up" | "down") => {
-    const next = moveItem(value, from, to);
-    if (next === value) return;
+  const moveRow = (from: string, to: number, dir?: "up" | "down") => {
+    const target = rowKey(value[to], to);
+    if (from === target) return;
     if (dir) pendingFocus.current = { index: to, dir };
-    onChange(next);
+    edit((now) => {
+      const at = (key: string) => now.findIndex((row, i) => rowKey(row, i) === key);
+      return moveItem(now, at(from), at(target));
+    });
   };
   useEffect(() => {
     const p = pendingFocus.current;
@@ -2263,14 +2431,53 @@ function RowsControl({
   return (
     <div className="ain-field" data-dirty={dirty || undefined}>
       <span className="ain-field__label">
-        <span className="ain-field__labeltext">{humanize(prop.name)}</span>
+        <span className="ain-field__labeltext">{prop.label ?? words(prop.name)}</span>
         {revert}
       </span>
       <div className="ain-rows" ref={rowsRef}>
-        {value.map((row, rowIdx) => (
+        {value.map((row, rowIdx) => {
+          const key = rowKey(row, rowIdx);
+          const open = !folds || openRows.has(key);
+          const title = folds ? rowTitle(row, fields, notWords, noun, rowIdx) : "";
+          const remove = (
+              <IconButton
+                label="Remove row" className="ain-row__del"
+                onClick={() => removeRow(rowIdx)}
+              >
+                <XIcon />
+              </IconButton>
+          );
+          const actions = !rowsLocked && (
+            <div className="ain-content-row__actions">
+              {!folds && remove}
+              {value.length > 1 && (
+                <>
+                  <IconButton
+                    label="Move row up" className="ain-content-row__move"
+                    data-row-move="up"
+                    disabled={rowIdx === 0}
+                    onClick={() => moveRow(rowKey(row, rowIdx), rowIdx - 1, "up")}
+                  >
+                    <ArrowUpIcon />
+                  </IconButton>
+                  <IconButton
+                    label="Move row down" className="ain-content-row__move"
+                    data-row-move="down"
+                    disabled={rowIdx === value.length - 1}
+                    onClick={() => moveRow(rowKey(row, rowIdx), rowIdx + 1, "down")}
+                  >
+                    <ArrowDownIcon />
+                  </IconButton>
+                </>
+              )}
+              {folds && remove}
+            </div>
+          );
+          return (
           <div
             className="ain-row ain-content-row"
-            key={rowIdx}
+            data-folds={folds || undefined}
+            key={rowKey(row, rowIdx)}
             data-row-index={rowIdx}
             // Any row of THIS list is a drop target while one of its grips
             // drags; a drag from elsewhere (a section grip) bubbles on.
@@ -2293,9 +2500,10 @@ function RowsControl({
                 title="Drag to reorder"
                 onDragStart={(e) => {
                   e.stopPropagation();
+                  if (isOff(e.currentTarget)) return e.preventDefault();
                   e.dataTransfer.effectAllowed = "move";
                   e.dataTransfer.setData("text/plain", String(rowIdx));
-                  dragRow.current = rowIdx;
+                  dragRow.current = rowKey(row, rowIdx);
                 }}
                 onDragEnd={() => {
                   dragRow.current = null;
@@ -2304,12 +2512,24 @@ function RowsControl({
                 <GripIcon />
               </span>
             )}
+            {folds && (
+              <>
+                <button type="button" className="ain-btn ain-content-row__toggle" aria-expanded={open} onClick={() => toggleRow(key)}>
+                  <ChevronDownIcon className="ain-content-row__chev" />
+                  {picture !== undefined && <RowThumb token={String(row[picture] ?? "")} />}
+                  <span className="ain-content-row__title">{title}</span>
+                  {dirty && !sameValue(row, savedRows.get(key)) && <span className="ain-content-row__changed" role="img" aria-label="Changed" title="Changed" />}
+                </button>
+                {actions}
+              </>
+            )}
+            {open && (
             <div className="ain-row__fields">
               {fields.map((field) =>
                 imageProps.has(field) ? (
                   <ReferenceField
                     key={field}
-                    label={humanize(field)}
+                    label={labelOf(field)}
                     value={row[field]}
                     onChange={(v) => setField(rowIdx, field, v)}
                     types={["media"]}
@@ -2320,57 +2540,10 @@ function RowsControl({
                   // url) — the same URL｜Page control the top-level props get.
                   <LinkField
                     key={field}
-                    label={humanize(field)}
+                    label={labelOf(field)}
                     value={row[field]}
                     onChange={(v) => setField(rowIdx, field, v)}
                   />
-                ) : listFields.has(field) ? (
-                  // A list of strings (pricing `features`): one item per line.
-                  // Lines are kept raw while typing (a trailing empty line is
-                  // how a new item starts); the server drops empties on save.
-                  <label key={field} className="ain-field">
-                    <span className="ain-field__label">
-                      <span className="ain-field__labeltext">{humanize(field)}</span>
-                    </span>
-                    <textarea
-                      className="ain-field__input ain-field__textarea"
-                      value={listText(row[field])}
-                      onChange={(e) => setField(rowIdx, field, e.target.value.split("\n"))}
-                      placeholder="One per line"
-                      spellCheck={false}
-                      rows={4}
-                    />
-                  </label>
-                ) : enumFields[field] ? (
-                  // Fixed choices (slides `fit`): "" = worked out by the section.
-                  <label key={field} className="ain-field">
-                    <span className="ain-field__label">
-                      <span className="ain-field__labeltext">{humanize(field)}</span>
-                    </span>
-                    <select
-                      className="ain-field__input"
-                      value={String(row[field] ?? "")}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        if (v === "") {
-                          const next = value.map((r, i) => {
-                            if (i !== rowIdx) return r;
-                            const { [field]: _drop, ...rest } = r;
-                            return rest;
-                          });
-                          onChange(next);
-                        } else {
-                          setField(rowIdx, field, v);
-                        }
-                      }}
-                    >
-                      {enumFields[field].map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt === "" ? "Automatic" : humanize(opt)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
                 ) : boolFields.has(field) ? (
                   <label key={field} className="ain-field ain-field--check">
                     <input
@@ -2380,59 +2553,65 @@ function RowsControl({
                       onChange={(e) => setField(rowIdx, field, e.target.checked)}
                     />
                     <span className="ain-field__label">
-                      <span className="ain-field__labeltext">{humanize(field)}</span>
+                      <span className="ain-field__labeltext">{labelOf(field)}</span>
                     </span>
                   </label>
                 ) : (
-                  <input
-                    key={field}
-                    className="ain-field__input"
-                    value={String(row[field] ?? "")}
-                    onChange={(e) => setField(rowIdx, field, e.target.value)}
-                    placeholder={humanize(field)}
-                    spellCheck={false}
-                  />
+                  <Field key={field} label={labelOf(field)} hint={prop.fields?.[field]?.help}>
+                    {listFields.has(field) ? (
+                      // A list of strings (pricing `features`): one item per line.
+                      // Lines are kept raw while typing (a trailing empty line is
+                      // how a new item starts); the server drops empties on save.
+                      <TextControl
+                        control="multiline"
+                        plain
+                        value={listText(row[field])}
+                        onChange={(v) => setField(rowIdx, field, String(v).split("\n"))}
+                      />
+                    ) : enumFields[field] ? (
+                      // Fixed choices (slides `fit`): "" = worked out by the section.
+                      <Select
+                        value={shownValue(row[field], { name: field, default: prop.fields?.[field]?.default })}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (v === "") {
+                            setRow(rowIdx, ({ [field]: _drop, ...rest }) => rest);
+                          } else {
+                            setField(rowIdx, field, v);
+                          }
+                        }}
+                      >
+                        {enumFields[field].map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt === "" ? "Automatic" : (prop.fields?.[field]?.options?.[opt] ?? words(opt))}
+                          </option>
+                        ))}
+                      </Select>
+                    ) : (
+                      <TextControl
+                        control={prop.fields?.[field]?.control}
+                        value={row[field]}
+                        onChange={(v) => setField(rowIdx, field, v)}
+                        min={prop.fields?.[field]?.min}
+                        max={prop.fields?.[field]?.max}
+                        decimal={prop.fields?.[field]?.decimal}
+                      />
+                    )}
+                  </Field>
                 ),
               )}
             </div>
-            {!rowsLocked && (
-            <div className="ain-content-row__actions">
-              <IconButton
-                label="Remove row" className="ain-row__del"
-                onClick={() => removeRow(rowIdx)}
-              >
-                <XIcon />
-              </IconButton>
-              {value.length > 1 && (
-                <>
-                  <IconButton
-                    label="Move row up" className="ain-content-row__move"
-                    data-row-move="up"
-                    disabled={rowIdx === 0}
-                    onClick={() => moveRow(rowIdx, rowIdx - 1, "up")}
-                  >
-                    <ArrowUpIcon />
-                  </IconButton>
-                  <IconButton
-                    label="Move row down" className="ain-content-row__move"
-                    data-row-move="down"
-                    disabled={rowIdx === value.length - 1}
-                    onClick={() => moveRow(rowIdx, rowIdx + 1, "down")}
-                  >
-                    <ArrowDownIcon />
-                  </IconButton>
-                </>
-              )}
-            </div>
             )}
+            {!folds && actions}
           </div>
-        ))}
+          );
+        })}
         {rowsLocked ? (
           <p className="ain-field__hint">{ROWS_LOCKED_HINT}</p>
         ) : canAddRow(value.length, prop.max_rows) ? (
           <button type="button" className="ain-chip" onClick={addRow}>
             <PlusIcon />
-            <span className="ain-chip__label">Add {humanize(prop.name).toLowerCase()} row</span>
+            <span className="ain-chip__label">{prop.add ?? `Add ${words(prop.name).toLowerCase()} row`}</span>
           </button>
         ) : (
           <p className="ain-field__hint">At most {prop.max_rows} rows.</p>
@@ -2445,7 +2624,7 @@ function RowsControl({
 /** One content block inside an accordion panel — a leaf component + its props. */
 type Block = { component: string; props?: Record<string, unknown> };
 /** One accordion disclosure panel — a label, initial open state, content blocks. */
-type Panel = { label?: string; open?: boolean; blocks?: Block[] };
+type Panel = { id?: string; label?: string; open?: boolean; blocks?: Block[] };
 
 /**
  * Editor for an accordion's `panels` prop — a NESTED, two-level structure the
@@ -2481,34 +2660,37 @@ function PanelsControl({
   dirty?: boolean;
   revert?: ReactNode;
 }) {
-  const setPanel = (panelIdx: number, patch: Partial<Panel>) =>
-    onChange(value.map((p, i) => (i === panelIdx ? { ...p, ...patch } : p)));
-  const addPanel = () => onChange([...value, { id: rowUid(), label: "", open: false, blocks: [] }]);
-  const removePanel = (panelIdx: number) => onChange(value.filter((_, i) => i !== panelIdx));
+  const edit = (change: (now: Panel[]) => Panel[]) => onChange(changeList(change));
+  const setPanel = (panelIdx: number, change: (panel: Panel) => Partial<Panel>) => {
+    const key = rowKey(value[panelIdx], panelIdx);
+    edit((now) => now.map((p, i) => (rowKey(p, i) === key ? { ...p, ...change(p) } : p)));
+  };
+  const addPanel = () => {
+    const id = rowUid();
+    edit((now) => [...now, { id, label: "", open: false, blocks: [] }]);
+  };
+  const removePanel = (panelIdx: number) => {
+    const key = rowKey(value[panelIdx], panelIdx);
+    edit((now) => now.filter((p, i) => rowKey(p, i) !== key));
+  };
 
-  // Block mutators operate on one panel's `blocks` list (computed per call so
-  // they always see the current panel state).
+  // Block mutators operate on one panel's `blocks` list as it is by then.
   const blocksOf = (panel: Panel): Block[] => (Array.isArray(panel.blocks) ? panel.blocks : []);
   const addBlock = (panelIdx: number) =>
-    setPanel(panelIdx, { blocks: [...blocksOf(value[panelIdx]), { component: blockComponents[0] ?? "", props: {} }] });
+    setPanel(panelIdx, (panel) => ({ blocks: [...blocksOf(panel), { component: blockComponents[0] ?? "", props: newProps(blockDefs(blockComponents[0] ?? "")) }] }));
   const removeBlock = (panelIdx: number, blockIdx: number) =>
-    setPanel(panelIdx, { blocks: blocksOf(value[panelIdx]).filter((_, i) => i !== blockIdx) });
+    setPanel(panelIdx, (panel) => ({ blocks: blocksOf(panel).filter((_, i) => i !== blockIdx) }));
   // Switching a block's component resets its props — prop schemas differ per
   // component, so a stale value would just be dropped server-side anyway.
   const setBlockComponent = (panelIdx: number, blockIdx: number, component: string) =>
-    setPanel(panelIdx, {
-      blocks: blocksOf(value[panelIdx]).map((b, i) => (i === blockIdx ? { component, props: {} } : b)),
-    });
-  const setBlockProp = (panelIdx: number, blockIdx: number, name: string, val: unknown) =>
-    setPanel(panelIdx, {
-      blocks: blocksOf(value[panelIdx]).map((b, i) => {
-        if (i !== blockIdx) return b;
-        const props = { ...(b.props ?? {}) };
-        if (val === "" || val === undefined || val === null) delete props[name];
-        else props[name] = val;
-        return { ...b, props };
-      }),
-    });
+    setPanel(panelIdx, (panel) => ({
+      blocks: blocksOf(panel).map((b, i) => (i === blockIdx ? { component, props: newProps(blockDefs(component)) } : b)),
+    }));
+  const setBlockProp = (panelIdx: number, blockIdx: number, component: string, name: string, val: unknown) =>
+    setPanel(panelIdx, (panel) => ({
+      // Blocks have no id: never into another component that is there now.
+      blocks: blocksOf(panel).map((b, i) => (i === blockIdx && b.component === component ? { ...b, props: withProp(b.props ?? {}, name, val) } : b)),
+    }));
 
   // Only a single allowed child type → the picker is redundant; hide it.
   const showPicker = blockComponents.length > 1;
@@ -2516,19 +2698,19 @@ function PanelsControl({
   return (
     <div className="ain-field" data-dirty={dirty || undefined}>
       <span className="ain-field__label">
-        <span className="ain-field__labeltext">{humanize(prop.name)}</span>
+        <span className="ain-field__labeltext">{prop.label ?? words(prop.name)}</span>
         {revert}
       </span>
       <div className="ain-panels">
         {value.map((panel, panelIdx) => {
           const blocks = blocksOf(panel);
           return (
-            <div className="ain-panel" key={panelIdx}>
+            <div className="ain-panel" key={rowKey(panel, panelIdx)}>
               <div className="ain-panel__head">
                 <input
                   className="ain-field__input ain-panel__label"
                   value={String(panel.label ?? "")}
-                  onChange={(e) => setPanel(panelIdx, { label: e.target.value })}
+                  onChange={(e) => setPanel(panelIdx, () => ({ label: e.target.value }))}
                   placeholder={`Panel ${panelIdx + 1} label`}
                   // A repeater row has no caption of its own, so the name has to
                   // come from the control (cf. menu-editor's "Link label").
@@ -2540,7 +2722,7 @@ function PanelsControl({
                     type="checkbox"
                     className="ain-field__checkbox"
                     checked={panel.open === true}
-                    onChange={(e) => setPanel(panelIdx, { open: e.target.checked })}
+                    onChange={(e) => setPanel(panelIdx, () => ({ open: e.target.checked }))}
                   />
                   <span>Open</span>
                 </label>
@@ -2565,12 +2747,12 @@ function PanelsControl({
                         >
                           {blockComponents.map((c) => (
                             <option key={c} value={c}>
-                              {humanize(c)}
+                              {componentName(c)}
                             </option>
                           ))}
                         </select>
                       ) : (
-                        <span className="ain-content-block__type">{humanize(block.component)}</span>
+                        <span className="ain-content-block__type">{componentName(block.component)}</span>
                       )}
                       <IconButton
                         label="Remove block"
@@ -2583,7 +2765,7 @@ function PanelsControl({
                       {blockDefs(block.component)
                         // `tone` is section-band chrome — children render `bare`,
                         // so a per-block tone is meaningless; drop it from the form.
-                        .filter((p) => p.name !== "tone")
+                        .filter((p) => p.name !== "tone" && propShown(p, block.props ?? {}, blockDefs(block.component)))
                         .map((p) => (
                           <PropControl
                             key={p.name}
@@ -2593,7 +2775,7 @@ function PanelsControl({
                             linkProps={linkProps}
                             blockComponents={blockComponents}
                             blockDefs={blockDefs}
-                            onChange={(v) => setBlockProp(panelIdx, blockIdx, p.name, v)}
+                            onChange={(v) => setBlockProp(panelIdx, blockIdx, block.component, p.name, v)}
                           />
                         ))}
                     </div>
@@ -2631,7 +2813,7 @@ function PanelsControl({
  * stored state — so it re-reads after every save (`savedVid`) and, while there
  * are unsaved edits, says they aren't checked yet instead of vanishing.
  */
-function ChecksRow({ nodeId, lang, dirty, savedVid }: { nodeId: string; lang: string | null; dirty: boolean; savedVid: number | null }) {
+function ChecksRow({ nodeId, lang, dirty, savedVid, busy }: { nodeId: string; lang: string | null; dirty: boolean; savedVid: number | null; busy: boolean }) {
   const [summary, setSummary] = useState<AuditSummary | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
@@ -2664,7 +2846,8 @@ function ChecksRow({ nodeId, lang, dirty, savedVid }: { nodeId: string; lang: st
       <Button
         size="sm"
         className="ain-content-checks__open"
-        onClick={() => window.location.assign(pageDeepLink("checks", nodeId, consoleBase(), lang))}
+        disabled={busy}
+        onClick={() => openPageInPlace("checks", nodeId, lang)}
         title="Open this page in Checks"
       >
         Open Checks <ArrowRightIcon />

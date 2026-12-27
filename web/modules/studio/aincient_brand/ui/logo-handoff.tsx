@@ -1,5 +1,5 @@
 import { makeSafeAssistantToolUI, ImageIcon, ArrowRightIcon, Button } from "@console/kit";
-import { focusStudioField, ensureStudio, consoleNav } from "@console/sdk";
+import { focusStudioField, ensureStudio, consoleNav, leaveCustomStudio } from "@console/sdk";
 
 /**
  * Logo handoff card — routes an attached image to Identity → Logo (DECISIONS
@@ -42,7 +42,7 @@ export function LogoHandoff(payload: LogoHandoffPayload) {
   const label = { logo: "Logo", logo_dark: "Logo for dark backgrounds", favicon: "Favicon" }[asset];
   const noun = { logo: "logo", logo_dark: "logo for dark backgrounds", favicon: "favicon" }[asset];
 
-  const open = () => {
+  const open = () => leaveCustomStudio(() => {
     // In-place hop that keeps this conversation (the studio-side change is the
     // human's, not a new thread), mirroring the design-token admission card.
     ensureStudio(IDENTITY_STUDIO);
@@ -52,7 +52,7 @@ export function LogoHandoff(payload: LogoHandoffPayload) {
     if (!focusStudioField(fieldKey)) {
       window.setTimeout(() => focusStudioField(fieldKey), 400);
     }
-  };
+  });
 
   return (
     <div className="ain-design-system-logohandoff">

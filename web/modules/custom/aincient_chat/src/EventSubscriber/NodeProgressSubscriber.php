@@ -6,6 +6,7 @@ namespace Drupal\aincient_chat\EventSubscriber;
 
 use Drupal\aincient_chat\Chat\ProviderFailureSurface;
 use Drupal\aincient_chat\Chat\StreamRelay;
+use Drupal\aincient_chat\Chat\TurnControl;
 use Drupal\aincient_chat\Event\ChatEvent;
 use Aincient\Inference\ProviderCall;
 use Aincient\Inference\ProviderFailureLog;
@@ -63,6 +64,7 @@ final class NodeProgressSubscriber implements EventSubscriberInterface {
   public function __construct(
     private readonly StreamRelay $relay,
     private readonly ProviderFailureLog $failures,
+    private readonly ?TurnControl $control = NULL,
   ) {}
 
   /**
@@ -108,6 +110,10 @@ final class NodeProgressSubscriber implements EventSubscriberInterface {
     //    rewording turns every failure into `unknown`.
     $detail = $this->providerFailureDetail($job);
     $error = $job->getErrorMessage();
+    if ($error !== '' && $detail === NULL && $this->control?->stopping()) {
+      // The step around a run the person stopped: that is no fault.
+      return;
+    }
     if ($detail !== NULL) {
       $extra['error'] = (string) ($detail['message'] ?? '');
       $this->applyFailureCard($extra, (string) ($detail['kind'] ?? ProviderCall::KIND_UNKNOWN));
@@ -121,6 +127,7 @@ final class NodeProgressSubscriber implements EventSubscriberInterface {
       }
     }
 
+    $this->control?->step((string) ($job->label() ?? $job->getNodeId()));
     $this->relay->emit(ChatEvent::node(
       $job->getNodeId(),
       (string) ($job->label() ?? $job->getNodeId()),

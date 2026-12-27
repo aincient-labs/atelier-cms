@@ -4,25 +4,29 @@ services:
   # the page and block stores so moderation lives in one place.
   aincient_pages.moderation:
     class: Drupal\aincient_pages\NodeModeration
-    arguments: ['@content_moderation.moderation_information', '@content_moderation.state_transition_validation', '@entity_type.manager', '@current_user', '@database']
-  # The single-writer editor lock (one live editor per node+language) — the
-  # concurrency control content_moderation lacks. DB-backed fencing token; every
-  # studio DB write is gated on it in PageController. See EditLock.
-  aincient_pages.edit_lock:
-    class: Drupal\aincient_pages\EditLock
-    arguments: ['@database', '@current_user', '@entity_type.manager', '@datetime.time']
+    arguments: ['@content_moderation.moderation_information', '@content_moderation.state_transition_validation', '@entity_type.manager', '@current_user', '@database', '@?revision_graph.lineage']
+  # What a valid page is, and how a change is applied to one: arrays only.
+  aincient_pages.content:
+    class: Drupal\aincient_pages\PageContent
+    arguments: ['@uuid', '@aincient_pages.catalog']
   aincient_pages.store:
     class: Drupal\aincient_pages\PageStore
     # pathauto.generator is OPTIONAL (@?) — NULL when pathauto is uninstalled;
     # it exists so a written translation gets its own alias (PageStore::
     # syncTranslationAlias), which pathauto's own hooks never do.
-    arguments: ['@entity_type.manager', '@current_user', '@uuid', '@language_manager', '@config.factory', '@aincient_pages.moderation', '@aincient_pages.catalog', '@aincient_pages.schema_summariser', '@?pathauto.generator']
+    arguments: ['@entity_type.manager', '@current_user', '@aincient_pages.content', '@language_manager', '@config.factory', '@aincient_pages.moderation', '@aincient_pages.catalog', '@aincient_pages.schema_summariser', '@?pathauto.generator', '@aincient_pages.save_guard', '@datetime.time']
+  # Shared drafts (0632): every page save takes its
+  # node row and a save built from an older revision than its language's
+  # current one is refused. See docs/shared-drafts.md.
+  aincient_pages.save_guard:
+    class: Drupal\aincient_pages\WorkingCopy\PageSaveGuard
+    arguments: ['@database', '@?revision_graph.lineage', '@entity_type.manager', '@aincient_core.drafts.store', '@aincient_core.drafts.pens', '@current_user']
   # Writes the draft revision log message — what the save changed, in the
   # operator's words — for both stores' editRevision() funnel. Best-effort: a
   # failure falls back to the caller's constant message, never breaks a save.
   aincient_pages.schema_summariser:
     class: Drupal\aincient_pages\PageSchemaSummariser
-    arguments: ['@aincient_pages.catalog', '@plugin.manager.sdc', '@language_manager', '@logger.channel.aincient_pages']
+    arguments: ['@aincient_pages.catalog', '@plugin.manager.sdc', '@language_manager', '@logger.channel.aincient_pages', '@entity_type.manager']
   # The component-catalog service (plans/byo-components.md W1): ONE discovery
   # path over the SDC plugin manager filtered on thirdPartySettings.atelier —
   # the same path a client pack's components travel. for($kind) returns the
@@ -49,7 +53,7 @@ services:
   # through PageStore::switchPage (one new revision, slot ids kept).
   aincient_pages.component_swap:
     class: Drupal\aincient_pages\ComponentSwap
-    arguments: ['@entity_type.manager', '@database', '@aincient_pages.store', '@aincient_pages.moderation', '@aincient_pages.edit_lock', '@aincient_pages.catalog', '@plugin.manager.sdc', '@logger.channel.aincient_pages']
+    arguments: ['@entity_type.manager', '@database', '@aincient_pages.store', '@aincient_pages.moderation', '@aincient_pages.catalog', '@plugin.manager.sdc', '@logger.channel.aincient_pages', '@aincient_core.drafts.store', '@aincient_core.drafts.progress', '@current_user']
   aincient_pages.kind_check:
     class: Drupal\aincient_pages\Catalog\KindCheck
     arguments: ['@entity_type.manager', '@aincient_pages.catalog']
@@ -69,20 +73,26 @@ services:
     class: Drupal\aincient_pages\Routing\PageRouteSubscriber
     tags:
       - { name: event_subscriber }
-  # Self-hosts the site's chosen brand web fonts (the privacy-first delivery
-  # option) — fetches Google's subset woff2 to our origin so the public pages
-  # need no third-party request and no consent banner for fonts.
+  # What Atelier knows about every font (weights, fallback, licence), and the
+  # download that puts a picked font on this site, so the public pages never
+  # load one from Google (DECISIONS 0663).
+  aincient_pages.font_catalogue:
+    class: Aincient\PageModel\FontCatalogue
   aincient_pages.brand_font_vendor:
     class: Drupal\aincient_pages\BrandFontVendor
-    arguments: ['@http_client', '@file_system', '@file_url_generator', '@logger.channel.aincient_pages', '@extension.list.module']
+    arguments: ['@http_client', '@file_system', '@file_url_generator', '@logger.channel.aincient_pages', '@extension.list.module', '@state', '@datetime.time', '@aincient_pages.font_catalogue']
   # Foundations: the design-token layer (abstract visual language).
   aincient_pages.brand:
     class: Drupal\aincient_pages\BrandRepository
-    arguments: ['@config.factory', '@aincient_pages.design_tokens', '@aincient_pages.brand_font_vendor', '@aincient_pages.token_resolver', '@aincient_pages.color_contrast']
+    arguments: ['@config.factory', '@aincient_pages.design_tokens', '@aincient_pages.brand_font_vendor', '@aincient_pages.token_resolver', '@aincient_pages.color_contrast', '@aincient_pages.font_catalogue', '@state', '@cache_tags.invalidator', '@cache_tags.invalidator.checksum', '@aincient_pages.locked_config']
+  # Part-saves of the brand's config that keep what others saved meanwhile.
+  aincient_pages.locked_config:
+    class: Drupal\aincient_pages\LockedConfig
+    arguments: ['@database', '@config.factory', '@cache.config']
   # Brand identity (a Globals item): name/tagline/voice/logo/footer note.
   aincient_pages.site_identity:
     class: Drupal\aincient_pages\SiteIdentity
-    arguments: ['@config.factory', '@file_url_generator', '@aincient_pages.embed_resolver', '@router.builder']
+    arguments: ['@config.factory', '@file_url_generator', '@aincient_pages.embed_resolver', '@router.builder', '@aincient_pages.locked_config']
   # Layers the identity's site information over core's system.site at config-
   # read time (name/slogan/mail + the front/403/404 page slots). Identity is
   # the single write target; system.site stays a pristine shipped file.
@@ -104,11 +114,11 @@ services:
     arguments: ['@entity_type.manager', '@file_url_generator', '@entity.repository', '@?plugin.manager.rift_picture_view_modes', '@config.factory', '@aincient_pages.language_aware_href']
   aincient_pages.media:
     class: Drupal\aincient_pages\MediaRepository
-    arguments: ['@entity_type.manager', '@aincient_pages.embed_resolver', '@file_system', '@token', '@file_url_generator', '@aincient_core.image_upload_validator', '@?focal_point.manager']
-  # Where an image token is still placed; guards Discard (DECISIONS 0512).
+    arguments: ['@entity_type.manager', '@aincient_pages.embed_resolver', '@file_system', '@token', '@file_url_generator', '@aincient_core.image_upload_validator', '@database', '@?focal_point.manager']
+  # Where an image token is still placed; guards Delete and Discard (DECISIONS 0512, 0657).
   aincient_pages.media_usage:
     class: Drupal\aincient_pages\MediaUsage
-    arguments: ['@entity_type.manager', '@config.factory']
+    arguments: ['@entity_type.manager', '@config.factory', '@aincient_core.drafts.store', '@aincient_pages.moderation', '@language_manager']
   # Collection listings (DECISIONS 0329): the inventory owns a query spec →
   # content hash + finds every placed index-mode collection; the resolver turns
   # a spec into pre-resolved article-teaser records, one code path for the live
@@ -156,15 +166,15 @@ services:
   # SDCs read; distinct from identity (name/logo) and nav (core menus).
   aincient_pages.chrome_repository:
     class: Drupal\aincient_pages\ChromeRepository
-    arguments: ['@config.factory']
+    arguments: ['@config.factory', '@aincient_pages.locked_config']
   # The editable links of the chrome menus (main/footer) — read + reconcile for
   # the studios' inline menu editor (writes menu_link_content).
   aincient_pages.menu_repository:
     class: Drupal\aincient_pages\MenuRepository
-    arguments: ['@entity_type.manager']
+    arguments: ['@entity_type.manager', '@database']
   aincient_pages.chrome:
     class: Drupal\aincient_pages\SiteChrome
-    arguments: ['@menu.link_tree', '@aincient_pages.brand', '@aincient_pages.site_identity', '@aincient_pages.chrome_repository', '@language_manager', '@config.factory', '@entity_type.manager', '@current_route_match', '@?aincient_pages.site_structure', '@aincient_pages.color_contrast']
+    arguments: ['@menu.link_tree', '@aincient_pages.brand', '@aincient_pages.site_identity', '@aincient_pages.chrome_repository', '@language_manager', '@config.factory', '@entity_type.manager', '@current_route_match', '@?aincient_pages.site_structure', '@aincient_pages.color_contrast', '@cache_tags.invalidator', '@logger.channel.aincient_pages', '@page_cache_kill_switch']
   # The metatag tag set for one rendered page. The chrome-less shell builds its
   # own <head>, so it resolves tags here — including the front-page defaults
   # metatag only applies from its own page pipeline (issue #29).
@@ -233,7 +243,7 @@ services:
   # needed, given the brand's font-delivery mode).
   aincient_pages.consent:
     class: Drupal\aincient_pages\ConsentSettings
-    arguments: ['@aincient_pages.brand', '@config.factory', '@aincient_pages.analytics']
+    arguments: ['@config.factory', '@aincient_pages.analytics']
   # Bring-your-own analytics (DECISIONS 0550): the owner's provider settings and
   # the one consent-gated tag public pages carry.
   aincient_pages.analytics:
@@ -251,7 +261,7 @@ services:
   # streamer.
   aincient_pages.preview_applier:
     class: Drupal\aincient_pages\BrandPreviewApplier
-    arguments: ['@aincient_pages.design_tokens', '@aincient_pages.color_contrast', '@aincient_pages.brand', '@aincient_pages.preset_catalog']
+    arguments: ['@aincient_pages.design_tokens', '@aincient_pages.color_contrast', '@aincient_pages.brand', '@aincient_pages.preset_catalog', '@?aincient_brand.draft_writer']
   # (The chrome-preview applier moved with the `preview_chrome` verb into the
   # Site studios module — `aincient_studio_site.chrome_preview_applier`.)
   aincient_pages.brand_revisioner:
@@ -259,7 +269,7 @@ services:
     arguments: ['@entity_type.manager', '@config.factory', '@current_user']
   aincient_pages.brand_config_subscriber:
     class: Drupal\aincient_pages\EventSubscriber\BrandConfigSubscriber
-    arguments: ['@aincient_pages.brand_revisioner', '@database', '@logger.channel.aincient_pages', '@aincient_pages.brand_font_vendor']
+    arguments: ['@aincient_pages.brand_revisioner', '@database', '@logger.channel.aincient_pages', '@aincient_pages.brand']
     tags:
       - { name: event_subscriber }
   logger.channel.aincient_pages:
@@ -287,6 +297,32 @@ services:
   aincient_pages.redirects:
     class: Drupal\aincient_pages\Redirects
     arguments: ['@entity_type.manager', '@database', '@language_manager', '@config.factory', '@?path_alias.manager', '@datetime.time']
+  # The version list says who took part (0650). Only where revision_graph is
+  # installed: it extends that module's class.
+  aincient_pages.version_list_names:
+    class: Drupal\aincient_pages\WorkingCopy\VersionListNames
+    decorates: revision_graph.commit_formatter
+    decoration_on_invalid: ignore
+    arguments: ['@renderer', '@aincient_core.drafts.people']
+  # Runs when shared drafts are turned on (0639).
+  aincient_pages.unrecorded_versions:
+    class: Drupal\aincient_pages\WorkingCopy\UnrecordedVersions
+    arguments: ['@database', '@entity_type.manager']
+  # Unpublished work in a language about to be removed from the site (0638).
+  aincient_pages.language_removal:
+    class: Drupal\aincient_pages\WorkingCopy\LanguageRemoval
+    arguments: ['@database', '@aincient_pages.save_guard', '@aincient_core.drafts.store', '@entity_type.manager', '@?revision_graph.lineage']
+  # A page save the guard refused inside a Drupal form: a message, not a 500.
+  aincient_pages.refused_page_save_subscriber:
+    class: Drupal\aincient_pages\EventSubscriber\RefusedPageSaveSubscriber
+    arguments: ['@messenger']
+    tags:
+      - { name: event_subscriber }
+  aincient_pages.front_page_route_cache_subscriber:
+    class: Drupal\aincient_pages\EventSubscriber\FrontPageRouteCacheSubscriber
+    arguments: ['@router.route_provider', '@config.factory']
+    tags:
+      - { name: event_subscriber }
   aincient_pages.missing_address_subscriber:
     class: Drupal\aincient_pages\EventSubscriber\MissingAddressSubscriber
     arguments: ['@aincient_pages.redirects', '@language_manager']
@@ -302,4 +338,28 @@ services:
     arguments: ['@entity_type.manager', '@?path_alias.manager', '@?path_alias.repository', '@language_manager']
   aincient_pages.site_structure:
     class: Drupal\aincient_pages\SiteStructure
-    arguments: ['@entity_type.manager', '@state', '@?pathauto.generator', '@?pathauto.alias_cleaner', '@?pathauto.alias_uniquifier', '@?path_alias.repository']
+    arguments: ['@entity_type.manager', '@state', '@?pathauto.generator', '@?pathauto.alias_cleaner', '@?pathauto.alias_uniquifier', '@?path_alias.repository', '@database', '@?redirect.prefix_list']
+  # Pages in shared drafts (docs/shared-drafts.md): what a valid page is (the
+  # agent's apply path, PageContent::applyOps, on a draft kept on the server),
+  # where pages live, who may draft them. Collected by WorkingCopyKinds.
+  aincient_pages.draft_names:
+    class: Drupal\aincient_pages\WorkingCopy\PageDraftNames
+    arguments: ['@aincient_pages.content']
+  aincient_pages.draft_lifecycle:
+    class: Drupal\aincient_pages\WorkingCopy\PageDraftLifecycle
+    arguments: ['@aincient_pages.store', '@aincient_pages.moderation', '@entity_type.manager', '@database', '@language_manager', '@aincient_pages.schema_summariser', '@aincient_pages.draft_names']
+  aincient_pages.draft_content:
+    class: Drupal\aincient_pages\WorkingCopy\PageDraftContent
+    arguments: ['@aincient_pages.content', '@aincient_pages.store', '@aincient_pages.draft_lifecycle', '@aincient_pages.schema_summariser', '@aincient_pages.draft_names']
+  # What goes live, and who changed it: asked before Publish and review (0653).
+  aincient_pages.going_live:
+    class: Drupal\aincient_pages\GoingLive
+    arguments: ['@entity_type.manager', '@aincient_pages.moderation', '@aincient_pages.store', '@aincient_pages.draft_lifecycle', '@aincient_pages.draft_names', '@aincient_pages.schema_summariser', '@aincient_core.drafts.store', '@aincient_core.drafts.processor', '@aincient_core.drafts.people']
+  aincient_pages.draft_access:
+    class: Drupal\aincient_pages\WorkingCopy\PageDraftAccess
+    arguments: ['@aincient_pages.draft_lifecycle', '@aincient_core.drafts.people', '@date.formatter']
+  aincient_pages.working_copy_kind:
+    class: Drupal\aincient_core\WorkingCopy\WorkingCopyKind
+    arguments: ['page', '@aincient_pages.draft_content', '@aincient_pages.draft_lifecycle', '@aincient_pages.draft_access']
+    tags:
+      - { name: aincient_core.working_copy_kind }

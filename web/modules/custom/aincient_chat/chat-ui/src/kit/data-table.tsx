@@ -1,6 +1,6 @@
 import { NewTabMark } from "./new-tab";
 import { useState } from "react";
-import { sendTurn, useConsoleThread } from "../aui";
+import { sendTurn } from "../turn-queue";
 import { makeSafeAssistantToolUI } from "./error-boundary";
 import { activeStudioKey } from "../flow";
 import { pageDeepLink } from "../studios";
@@ -89,7 +89,6 @@ function formatCell(value: CellValue, format?: Column["format"]): string {
 }
 
 function DataTableCard({ payload }: { payload: DataTablePayload }) {
-  const thread = useConsoleThread();
   const columns = payload.columns ?? [];
   const rows = payload.rows ?? [];
 
@@ -143,7 +142,7 @@ function DataTableCard({ payload }: { payload: DataTablePayload }) {
       // A fixed external URL → a new tab (it leaves the console).
       openSurface(action.href, "output");
     } else if (action.kind === "send") {
-      sendTurn(thread, action.message);
+      sendTurn(action.message);
     }
   };
 

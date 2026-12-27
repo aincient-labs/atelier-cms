@@ -33,6 +33,7 @@
 #
 #   OLD_IMAGE=ghcr.io/...:v0.8.1 NEW_IMAGE=atelier-cms:candidate bash $0
 set -euo pipefail
+. "$(dirname "$0")/found.sh"
 
 DOCKER_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 OLD_IMAGE="${OLD_IMAGE:-ghcr.io/aincient-labs/atelier-cms:latest}"
@@ -91,9 +92,82 @@ draft_front=$(drush php:eval '
   print "DRAFTFRONT=" . $n->id();
 ' 2>/dev/null | sed -n 's/.*DRAFTFRONT=\([0-9]\{1,\}\).*/\1/p' | tail -1)
 [ -n "$draft_front" ] || bad "could not seed a draft front page"
-code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${HTTP_PORT}/" 2>/dev/null || true)
-[ "$code" = "403" ] || bad "a draft front page should refuse visitors before the upgrade, got '$code'"
+# A released image up to 0.44.0 can answer 301 here for good: its own health check
+# visits `/` every 30 s, and a visit under way while the front page changed kept the
+# old page as the answer (2026-12-21; fixed after 0.44.0 by FrontPageRouteCacheSubscriber).
+# That is the old version's fault, not the upgrade's: rebuild its router and ask again.
+for _ in 1 2 3; do
+  code=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://localhost:${HTTP_PORT}/" 2>/dev/null || true)
+  case "$code" in 301*) echo "     '/' answered $code: rebuilding the old version's router" ;; *) break ;; esac
+  drush php:eval '\Drupal::service("router.builder")->rebuild();' >/dev/null 2>&1 || true
+done
+[ "${code%% *}" = "403" ] || bad "a draft front page should refuse visitors before the upgrade, got '$code'"
 ok "front page is draft node $draft_front (403 for visitors)"
+
+# Two pages somebody was working on: one in review, one live with a waiting
+# draft. Shared drafts read the newest version of a language, so the versions the
+# released code wrote must be the ones the studio opens (0639).
+echo "== owner state: a page in review and a live page with a waiting draft =="
+work=$(drush php:eval '
+  $s = \Drupal::entityTypeManager()->getStorage("node");
+  $step = function ($id, $title, $state) use ($s) {
+    $n = $id ? $s->loadRevision($s->getLatestRevisionId($id)) : $s->create(["type" => "aincient_page", "uid" => 1]);
+    if ($title) { $n->setTitle($title); }
+    $n->set("moderation_state", $state); $n->setNewRevision(TRUE); $n->save();
+    return $n->id();
+  };
+  $r = $step(0, "In review", "draft"); $step($r, NULL, "needs_review");
+  $l = $step(0, "Live", "published"); $step($l, "Waiting", "draft");
+  print "WORK=$r,$l";
+' 2>/dev/null | sed -n 's/.*WORK=\([0-9]*,[0-9]*\).*/\1/p' | tail -1)
+[ -n "$work" ] || bad "could not seed the pages in work"
+ok "pages in work: $work"
+
+# A brand of the owner's own. It must stay live as it is, and then be edited in a
+# shared draft like any page (0671).
+echo "== owner state: a brand of their own =="
+brand=$(drush php:eval '
+  \Drupal::service("aincient_pages.brand")->update(["brand_primary" => "#123456"]);
+  \Drupal::service("aincient_pages.site_identity")->update(["name" => "Kept Ltd"], "");
+  print "BRAND=" . \Drupal::service("aincient_pages.brand")->tokens()["brand_primary"];
+' 2>/dev/null | sed -n 's/.*BRAND=//p' | tail -1)
+[ "$brand" = "#123456" ] || bad "could not seed a brand (got '$brand')"
+ok "brand set"
+
+# A page in two languages with a reusable block on it, and a role of the owner's
+# own with somebody in it (the three things an owner adds that no other step has).
+echo "== owner state: a translated page with a reusable block, and a role of their own =="
+mine=$(drush php:eval '
+  \Drupal\language\Entity\ConfigurableLanguage::createFromLangcode("de")->save();
+  $c = \Drupal::getContainer();
+  $c->get("account_switcher")->switchTo(\Drupal\user\Entity\User::load(1));
+  $blocks = $c->get("aincient_pages.block_store");
+  $block = $blocks->store(["title" => "Shared call", "sections" => [["component" => "cta", "props" => ["heading" => "Call the kept shop", "cta_label" => "Go", "cta_url" => "/"]]]]);
+  $blocks->publish((string) $block);
+  $pages = $c->get("aincient_pages.store");
+  $id = $pages->store(["type" => "landing", "title" => "Opening hours", "sections" => [
+    ["component" => "hero", "props" => ["variant" => "centered", "heading" => "Open every day"]],
+    ["component" => "block", "props" => ["ref" => (string) $block]],
+  ]]);
+  if ($pages->publish($id) === NULL) { print "MINE=en refused"; return; }
+  $de = $pages->loadLatest($id)["schema"];
+  $de["title"] = "Zeiten"; $de["sections"][0]["props"]["heading"] = "Immer offen";
+  if ($pages->publish($id, $de, "de") === NULL) { print "MINE=de refused"; return; }
+  \Drupal\user\Entity\Role::create(["id" => "shop_staff", "label" => "Shop staff"])->grantPermission("access content")->grantPermission("access user profiles")->save();
+  \Drupal\user\Entity\Role::load("content_editor")->grantPermission("access user profiles")->save();
+  $u = \Drupal\user\Entity\User::create(["name" => "staff", "mail" => "staff@example.com", "status" => 1]); $u->addRole("shop_staff"); $u->save();
+  print "MINE=$id," . $u->id();
+' 2>&1 | sed -n 's/.*MINE=//p' | tail -1)
+case "$mine" in [0-9]*,[0-9]*) ;; *) bad "could not seed the translated page, block and role: '$mine'" ;; esac
+page="${mine%,*}"; staff="${mine#*,}"
+drush php:eval '\Drupal::service("router.builder")->rebuild();' >/dev/null 2>&1 || true
+reads() {   # <path>: which of the four texts a visitor reads there
+  local html; html=$(curl -sL "http://localhost:${HTTP_PORT}$1" 2>/dev/null || true)
+  for t in "Open every day" "Immer offen" "Call the kept shop"; do grep -q "$t" <<<"$html" && printf '%s|' "$t"; done
+}
+[ "$(reads "/node/$page")" = "Open every day|Call the kept shop|" ] || bad "the page before the upgrade reads '$(reads "/node/$page")'"
+[ "$(reads "/de/node/$page")" = "Immer offen|Call the kept shop|" ] || bad "the German page before the upgrade reads '$(reads "/de/node/$page")'"
+ok "page $page in two languages with a block; account $staff with a role of its own"
 
 echo "== upgrade onto the CANDIDATE image ($NEW_IMAGE), same DB volume =="
 "${COMPOSE[@]}" exec -T app sh -c 'rm -f /shared/converge.result' >/dev/null 2>&1 || true
@@ -106,7 +180,7 @@ if [ "$r" != "ok" ]; then
   bad "upgrade from $old_version did not converge (converge.result='${r:-<none>}')"
 fi
 ok "upgrade from the released baseline converged healthy"
-"${COMPOSE[@]}" logs app 2>/dev/null | grep -q "WARN: front page returns HTTP 403 because \"Draft home\"" \
+"${COMPOSE[@]}" logs app 2>/dev/null | found "WARN: front page returns HTTP 403 because \"Draft home\"" \
   || bad "the upgrade log does not name the draft front page"
 ok "the draft front page was a warning, not a rollback (0562)"
 
@@ -120,6 +194,76 @@ if [ -n "$(printf '%s' "$status" | tr -d '[:space:]')" ]; then
   bad "the upgraded site does not match config/sync"
 fi
 ok "config:status clean — the site matches the config/sync it shipped with"
+
+# The pages were made ready for shared drafts, and both open at the version they were left at.
+got=$(drush php:eval '
+  $s = \Drupal::entityTypeManager()->getStorage("node");
+  $out = [(int) \Drupal::service("aincient_core.shared_drafts_preparation")->done(), count(\Drupal::service("router.route_provider")->getRoutesByNames(["aincient_core.drafts.open"]))];
+  foreach (['"$work"'] as $id) {
+    $n = $s->loadRevision(\Drupal::service("revision_graph.lineage")->head((int) $id, "en"));
+    $out[] = $n->label() . ":" . $n->get("moderation_state")->value;
+  }
+  print "DRAFTS=" . implode("|", $out);
+' 2>&1 | sed -n 's/.*DRAFTS=//p' | tail -1)
+[ "$got" = "1|1|In review:needs_review|Waiting:draft" ] || bad "shared drafts after the upgrade: '$got'"
+ok "ready for shared drafts; the page in review and the waiting draft open where they were left"
+
+# The owner's brand is still live, opens as a draft, and a person's Publish records it.
+got=$(drush php:eval '
+  $c = \Drupal::getContainer();
+  $live = fn() => $c->get("aincient_pages.brand")->tokens()["brand_primary"] . "," . $c->get("aincient_pages.site_identity")->guidelines()["name"];
+  $out = [$live()];
+  $me = \Drupal\user\Entity\User::load(1);
+  $c->get("account_switcher")->switchTo($me);
+  $brand = new \Drupal\aincient_core\WorkingCopy\WorkingCopyTarget("brand", "site");
+  $open = $c->get("aincient_core.drafts.store")->open($brand, 1);
+  $about = ["channel" => $c->get("aincient_core.drafts.channels")->open(1, "person", "editor"), "draft" => $open["draft"]];
+  $send = function (array $op) use ($c, $me, $brand, $about) {
+    $stored = $c->get("aincient_core.drafts.intake")->accept(new \Drupal\aincient_core\WorkingCopy\Access\DraftSender($me), $brand, $op + $about);
+    if (!$stored->isStored()) { return $stored->refusal->reason; }
+    $c->get("aincient_core.drafts.processor")->process($brand);
+    return $c->get("aincient_core.drafts.answers")->answer($stored->op)["changes"][0]["result"] ?? "?";
+  };
+  $out[] = $send(["seq" => 1, "base_version" => $open["version"], "format" => $open["format"], "changes" => [["op" => "set_tokens", "tokens" => ["brand_primary" => "#654321"]]]]);
+  $out[] = $live();
+  // Publish names the list that was looked at: this version of the draft, against this live brand.
+  $shown = ["version" => (int) $c->get("aincient_core.drafts.store")->open($brand, 1)["version"], "page" => $c->get("aincient_brand.draft_lifecycle")->fingerprint($brand)];
+  $out[] = $send(["seq" => 2, "kind" => "record", "shown" => $shown]);
+  $out[] = $live();
+  print "BRAND=" . implode("|", $out);
+' 2>&1 | sed -n 's/.*BRAND=//p' | tail -1)
+[ "$got" = "#123456,Kept Ltd|done|#123456,Kept Ltd|done|#654321,Kept Ltd" ] || bad "the brand after the upgrade: '$got'"
+ok "the owner's brand stayed live, was edited in a shared draft and published"
+
+[ "$(reads "/node/$page")" = "Open every day|Call the kept shop|" ] || bad "the page after the upgrade reads '$(reads "/node/$page")'"
+[ "$(reads "/de/node/$page")" = "Immer offen|Call the kept shop|" ] || bad "the German page after the upgrade reads '$(reads "/de/node/$page")'"
+got=$(drush php:eval '
+  $c = \Drupal::getContainer();
+  $c->get("account_switcher")->switchTo(\Drupal\user\Entity\User::load(1));
+  $out = [];
+  foreach (["en", "de"] as $lang) {
+    $open = $c->get("aincient_core.drafts.store")->open(new \Drupal\aincient_core\WorkingCopy\WorkingCopyTarget("page", "'"$page"'", $lang), 1);
+    $out[] = empty($open["draft"]) ? "no draft" : "draft";
+  }
+  print "OPENS=" . implode("|", $out);
+' 2>&1 | sed -n 's/.*OPENS=//p' | tail -1)
+[ "$got" = "draft|draft" ] || bad "the translated page after the upgrade opens as: '$got'"
+ok "the translated page and its block read as before, and both languages open as shared drafts"
+
+# The owner's own role stays with its account and permissions, and ours keeps what
+# the owner added to it (0677, 0684).
+got=$(drush php:eval '
+  $u = \Drupal\user\Entity\User::load('"$staff"');
+  $r = \Drupal\user\Entity\Role::load("shop_staff"); $e = \Drupal\user\Entity\Role::load("content_editor");
+  $has = fn($role) => $role && $role->hasPermission("access user profiles") ? "kept" : "lost";
+  print "ROLE=" . $has($r) . "," . ($u && $u->isActive() && $u->hasRole("shop_staff") ? "in it" : "not in it") . "," . $has($e);
+' 2>&1 | sed -n 's/.*ROLE=//p' | tail -1)
+[ "$got" = "kept,in it,kept" ] || bad "roles after the upgrade: '$got' (own role, its account, permission added to ours)"
+ok "the owner's own role, its account and a permission added to ours are kept"
+got=$(drush config:status --format=list 2>&1) || bad "config:status failed: $got"
+got=$(grep "user\.role\." <<<"$got" || true)
+[ -z "$got" ] || bad "the next import would change roles again: $got"
+ok "the next import leaves the roles alone"
 
 # Config that a release DELETES has to actually go. cim processes deletes before
 # creates and updates, so a retired node type is removed while workflows still

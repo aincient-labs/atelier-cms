@@ -10,6 +10,13 @@
 
 name: atelier
 
+# Docker keeps container logs for ever unless told otherwise.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   db:
     # postgres:16 + pgvector preinstalled (multi-arch). See plans/pgvector.md.
@@ -25,6 +32,7 @@ services:
       test: ["CMD-SHELL", "pg_isready -U aincient -d aincient"]
       interval: 10s
       retries: 10
+    logging: *logging
     restart: unless-stopped
 
   app:
@@ -47,6 +55,7 @@ services:
     volumes:
       - files:/opt/drupal/web/sites/default/files
       - private:/opt/drupal/private   # admin password + DB snapshots live here
+    logging: *logging
     restart: unless-stopped
 
 volumes:

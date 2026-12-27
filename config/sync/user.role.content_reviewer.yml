@@ -7,8 +7,10 @@ dependencies:
     - taxonomy.vocabulary.tags
     - workflows.workflow.aincient_editorial
   module:
-    - aincient_chat
+    - aincient_audit
     - aincient_core
+    - aincient_studio_content
+    - aincient_studio_media
     - content_moderation
     - file
     - node
@@ -32,6 +34,7 @@ permissions:
   - 'edit any aincient_page content'
   - 'edit terms in tags'
   - 'revert all revisions'
+  - 'start new shared draft'
   - 'use aincient operator console'
   - 'use aincient studio checks'
   - 'use aincient studio content'

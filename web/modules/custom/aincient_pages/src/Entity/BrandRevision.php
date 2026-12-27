@@ -60,7 +60,21 @@ final class BrandRevision extends ContentEntityBase implements EntityOwnerInterf
       ->setLabel(new TranslatableMarkup('Brand snapshot'))
       ->setDescription(new TranslatableMarkup('The full brand config (JSON) as it stood after this save.'));
 
+    $fields['took_part'] = BaseFieldDefinition::create('string_long')
+      ->setLabel(new TranslatableMarkup('Took part'))
+      ->setDescription(new TranslatableMarkup('Whose changes a shared draft brought in (JSON, account ids).'));
+
     return $fields;
+  }
+
+  /**
+   * Whose changes this Publish brought live, as account ids (0650).
+   *
+   * @return list<array{sender: int, machine: bool, type: string}>
+   */
+  public function tookPart(): array {
+    $all = json_decode((string) $this->get('took_part')->value, TRUE);
+    return is_array($all) ? array_values($all) : [];
   }
 
 }

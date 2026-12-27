@@ -9,13 +9,13 @@ import {
   SegmentedControl,
   Select,
   TextInput,
+  words,
 } from "@console/kit";
-import { apiUrl, consoleBase, openPageInPlace, opensNewTab, pageDeepLink, roomToPath } from "@console/sdk";
+import { ask, apiUrl, consoleBase, openPageInPlace, opensNewTab, pageDeepLink, roomToPath } from "@console/sdk";
 import {
   filterBlocked,
   FILTERS,
   groupImpacts,
-  humanizeName,
   impactHeading,
   overrideBadge,
   scopeMenu,
@@ -114,7 +114,7 @@ export function OverrideBadge({ entry, off }: { entry: ComponentEntry; off: bool
       data-off={off || undefined}
       title={
         off
-          ? `The original ${humanizeName(entry.name)} renders — ${entry.replaced_by.label} from ${entry.replaced_by.provider} is switched off`
+          ? `The original ${words(entry.name)} renders — ${entry.replaced_by.label} from ${entry.replaced_by.provider} is switched off`
           : `${entry.replaced_by.label} from ${entry.replaced_by.provider} renders in place of the original`
       }
     >
@@ -142,7 +142,7 @@ export function BlockedGroup({ blocked, filter, query }: {
         {rows.map((b) => (
           <li key={`${b.provider}:${b.name}`} className="ain-components__item ain-components__blocked" title={b.detail || undefined}>
             <div className="ain-components__blockedhead">
-              <span className="ain-components__name">{b.label || humanizeName(b.name)}</span>
+              <span className="ain-components__name">{b.label || words(b.name)}</span>
               {b.provider && <span className="ain-components__tag">{b.provider}</span>}
             </div>
             <p className="ain-components__hint">{b.reason}</p>
@@ -168,7 +168,7 @@ export function TickList({ title, ticks, onChange }: {
           <Checkbox
             key={t.value}
             className="ain-components__tick"
-            label={humanizeName(t.value)}
+            label={words(t.value)}
             checked={t.on}
             disabled={t.locked}
             title={t.reason ?? undefined}
@@ -222,9 +222,8 @@ export function UsedOn({ entry, cache, onLoaded }: {
   useEffect(() => {
     if (total === 0 || hit !== undefined) return;
     let live = true;
-    fetch(apiUrl(`/constraint/usage?key=${encodeURIComponent(`c:${entry.name}`)}`), { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((data: UsageResult) => live && onLoaded(entry.name, { total: data.total ?? 0, items: data.items ?? [] }))
+    ask<UsageResult>(apiUrl(`/constraint/usage?key=${encodeURIComponent(`c:${entry.name}`)}`))
+      .then((data) => live && onLoaded(entry.name, { total: data.total ?? 0, items: data.items ?? [] }))
       .catch((e) => live && onLoaded(entry.name, `Couldn’t load where it’s used: ${e instanceof Error ? e.message : e}`));
     return () => {
       live = false;
@@ -238,7 +237,7 @@ export function UsedOn({ entry, cache, onLoaded }: {
     <div className="ain-components__usedon">
       <h5 className="ain-components__subtitle">Used on {total}</h5>
       {hit === undefined ? (
-        <LoadingState variant="fields" rows={2} label={`Finding where ${humanizeName(entry.name)} is used`} />
+        <LoadingState variant="fields" rows={2} label={`Finding where ${words(entry.name)} is used`} />
       ) : typeof hit === "string" ? (
         <Notice tone="error">{hit}</Notice>
       ) : (
@@ -298,7 +297,7 @@ export function ImpactPanel({ rows, busy, onPublish, onCancel }: {
             <ul className="ain-components__impactrows">
               {g.rows.map((r, i) => (
                 <li key={i} className="ain-components__impactrow" title={r.detail}>
-                  {humanizeName(r.component)} — {r.impact}
+                  {words(r.component)} — {r.impact}
                 </li>
               ))}
             </ul>

@@ -1,3 +1,4 @@
+import { request } from "../request";
 import { useEffect, useState } from "react";
 import { apiUrl } from "../console-config";
 
@@ -32,19 +33,15 @@ let inflight: Promise<PageIndexEntry[] | null> | null = null;
 export function loadPageIndex(): Promise<PageIndexEntry[] | null> {
   if (cache && Date.now() - fetchedAt < FRESH_MS) return Promise.resolve(cache);
   if (inflight) return inflight;
-  inflight = fetch(PAGES_URL, { credentials: "same-origin" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((data) => {
-      if (Array.isArray(data?.pages)) {
-        cache = data.pages as PageIndexEntry[];
-        fetchedAt = Date.now();
-      }
-      return cache;
-    })
-    .catch(() => cache)
-    .finally(() => {
-      inflight = null;
-    });
+  inflight = request<{ pages?: PageIndexEntry[] }>(PAGES_URL).then((said) => {
+    if (said.kind === "ok" && Array.isArray(said.data?.pages)) {
+      cache = said.data.pages;
+      fetchedAt = Date.now();
+    }
+    inflight = null;
+    // Not reached: the one from before, and asked again next time.
+    return cache;
+  });
   return inflight;
 }
 

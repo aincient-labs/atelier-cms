@@ -1,12 +1,19 @@
 import { useEffect, useState } from "react";
 import { makeSafeAssistantToolUI } from "@console/kit";
 import {
+  apiUrl,
   consoleNav,
   ensureStudio,
+  leaveCustomStudio,
   getChromeDraft,
   requestChromeReset,
+  changeBrand,
+  dropBrandChanges,
+  takeSavedChrome,
   setChromeDraft,
   type ChromeDraft,
+  type ChromeManifest,
+  ask,
 } from "@console/sdk";
 import { placePages, type StructurePlacement } from "./structure-tree";
 
@@ -52,6 +59,8 @@ export type ChromePreviewPayload = {
     footer?: Record<string, string | boolean>;
   };
   reset?: boolean;
+  /** Set by the adapter on cards replayed from storage: applies nothing. */
+  __historical?: boolean;
   /** Page placements in the site structure, applied in order. */
   structure?: { langcode: string; placements: StructurePlacement[] } | null;
   rejected?: string[];
@@ -60,41 +69,37 @@ export type ChromePreviewPayload = {
 };
 
 /** What applying a card did to its structure placements (for the card's note). */
-export type ApplyOutcome = { placed: number; skipped: number; unseeded: boolean };
+export type ApplyOutcome = { placed: number; skipped: number; unseeded: boolean; failed?: boolean };
 
 /** Tool calls whose ops we've already applied this page-session (de-dupe), with
  *  their outcome, so a re-mounted card still shows its note. */
 const applied = new Map<string, ApplyOutcome>();
+/** Those that wait for the saved chrome. */
+const waiting = new Map<string, Promise<void>>();
 
-/** A minimal empty draft, used only if the agent edits before the studio seeds. */
-function emptyDraft(): ChromeDraft {
-  return {
-    chrome: { header: {}, footer: {} },
-    identity: {
-      guidelines: { name: "", tagline: "", description: "", tone: "", imagery_style: "", imagery_avoid: "" },
-      footer_note: "",
-      logo: "",
-      favicon: "",
-      // Site information is editor-only (like menus) — the agent never sets it,
-      // but the skeleton must carry the full ChromeIdentity shape.
-      site: { mail: "", front: "", page_403: "", page_404: "" },
-    },
-    privacy: { font_delivery: "google" },
-    menus: { main: [], footer: [] },
-  };
+let seeding: Promise<void> | null = null;
+
+/** Reads the saved chrome into the draft, once for all the edits waiting for it.
+ *  A made-up empty one must never be the draft: its menus have no links. */
+function seedDraft(): Promise<void> {
+  seeding ??= ask<ChromeManifest>(apiUrl("/chrome/manifest"))
+    .then((data) => void takeSavedChrome(data))
+    .finally(() => (seeding = null));
+  return seeding;
 }
 
 /** Merge one chrome preview op into the shared draft store. */
 export function applyOps(payload: ChromePreviewPayload): ApplyOutcome {
   const outcome: ApplyOutcome = { placed: 0, skipped: 0, unseeded: false };
   if (payload.reset) {
-    // Only the studio holds the saved baseline — ask it to revert.
+    // An open studio holds the saved baseline and goes back to it; without one
+    // the draft is dropped, and the next studio starts from the saved chrome.
+    dropBrandChanges();
     requestChromeReset();
     return outcome;
   }
-  // Build on the current draft (the studio seeds it on mount); fall back to a
-  // skeleton on the rare cold path (the studio adopts it once it mounts).
-  const cur = getChromeDraft() ?? emptyDraft();
+  const cur = getChromeDraft();
+  if (!cur) throw new Error("There is no draft to apply this to.");
   const next: ChromeDraft = JSON.parse(JSON.stringify(cur));
 
   const g = payload.identity?.guidelines;
@@ -111,6 +116,15 @@ export function applyOps(payload: ChromePreviewPayload): ApplyOutcome {
     const incoming = payload.layout?.[sec];
     if (incoming) next.chrome[sec] = { ...next.chrome[sec], ...incoming };
   }
+
+  // These are published in Identity: it takes them into the brand's draft.
+  changeBrand({
+    identity: {
+      ...Object.fromEntries(Object.entries(g ?? {}).filter(([, value]) => typeof value === "string")),
+      ...(typeof payload.identity?.footer_note === "string" ? { footer_note: payload.identity.footer_note } : {}),
+    } as Record<string, string>,
+    layout: payload.layout,
+  });
 
   const placements = payload.structure?.placements ?? [];
   if (placements.length > 0) {
@@ -146,18 +160,39 @@ export function ChromePreviewCard({ payload, toolCallId }: { payload: ChromePrev
   const [outcome, setOutcome] = useState<ApplyOutcome | null>(() => applied.get(toolCallId) ?? null);
   // Apply once per tool call; opening the studio ensures the preview is visible.
   useEffect(() => {
-    if (applied.has(toolCallId)) return;
+    if (payload.__historical) return;
+    if (applied.has(toolCallId)) {
+      // Shown again while the first one still waits.
+      void waiting.get(toolCallId)?.then(() => setOutcome(applied.get(toolCallId) ?? null));
+      return;
+    }
     applied.set(toolCallId, { placed: 0, skipped: 0, unseeded: false });
-    ensureStudio("globals");
-    const result = applyOps(payload);
-    applied.set(toolCallId, result);
-    setOutcome(result);
+    leaveCustomStudio(() => ensureStudio("globals"), true);
+    const apply = () => {
+      const result = applyOps(payload);
+      applied.set(toolCallId, result);
+      setOutcome(result);
+    };
+    // In the order they came: a later edit waits when an earlier one does.
+    if (!seeding && (payload.reset || getChromeDraft())) apply();
+    else {
+      waiting.set(toolCallId, seedDraft()
+        .then(apply)
+        .catch(() => {
+          const failed = { placed: 0, skipped: 0, unseeded: false, failed: true };
+          applied.set(toolCallId, failed);
+          setOutcome(failed);
+        })
+        .finally(() => waiting.delete(toolCallId)));
+    }
     // Catch the machine up to the studio the agent yanked to (no thread switch).
-    consoleNav.adoptRoom({ kind: "studio", studio: "globals" });
+    leaveCustomStudio(() => consoleNav.adoptRoom({ kind: "studio", studio: "globals" }), true);
   }, [payload, toolCallId]);
 
   const count = changeCount(payload) + (outcome?.placed ?? 0);
-  const label = payload.reset
+  const label = outcome?.failed
+    ? "Nothing changed"
+    : payload.reset
     ? "Reverted the preview to the saved chrome"
     : `Applied to preview · ${count} change${count === 1 ? "" : "s"}`;
 
@@ -166,7 +201,11 @@ export function ChromePreviewCard({ payload, toolCallId }: { payload: ChromePrev
       <span className="ain-brandprev__dot" aria-hidden="true" />
       <div className="ain-brandprev__body">
         <span className="ain-brandprev__label">{label}</span>
-        <span className="ain-brandprev__hint">Preview only — Publish in the room to apply it site-wide</span>
+        {outcome?.failed ? (
+          <span className="ain-brandprev__rejected">The saved navigation and identity could not be loaded. Ask for the change again.</span>
+        ) : (
+          <span className="ain-brandprev__hint">{payload.__historical ? "staged earlier — no longer active" : "Preview only — Publish in the room to apply it site-wide"}</span>
+        )}
         {outcome && outcome.skipped > 0 && (
           <span className="ain-brandprev__rejected">
             Skipped {outcome.skipped === 1 ? "one placement that no longer fits" : `${outcome.skipped} placements that no longer fit`} the structure.

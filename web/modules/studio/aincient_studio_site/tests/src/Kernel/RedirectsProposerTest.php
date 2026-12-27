@@ -158,9 +158,7 @@ final class RedirectsProposerTest extends KernelTestBase {
     // The room finds target pages with find_reference (it replaced
     // find_pages); its permission sees pages only.
     $find = $capabilities->createInstance('aincient_pages:find_reference');
-    // ASCII case-flip: SQLite's LIKE folds case for ASCII only (PostgreSQL,
-    // the product's database, folds "über" too).
-    $find->setContextValue('query', 'UNS');
+    $find->setContextValue('query', 'ÜBER');
     $find->setContextValue('types', 'image');
     $find->execute();
     $out = $find->getReadableOutput();

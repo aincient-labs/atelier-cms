@@ -151,24 +151,6 @@ export function flowSlug(agentId: string): string {
   return slugify(agentId.replace(/^aincient_/, "").replace(/(_(agent|loop))+$/, ""));
 }
 
-/**
- * Resolve a `<flow>` path segment to an agent id within a studio. Forgiving by
- * design — shared links should land in the right place even if the slug drifts:
- * matches the raw id, the canonical {@link flowSlug}, or a slug of the label.
- * Returns undefined when nothing matches (callers fall back to the studio
- * default rather than 404, since this is a client-routed SPA).
- */
-export function agentInStudioBySlug(
-  key: StudioKey | undefined,
-  flow: string,
-): string | undefined {
-  const want = slugify(flow);
-  const hit = agentsForStudio(key).find(
-    (a) => a.id === flow || flowSlug(a.id) === want || slugify(a.label) === want,
-  );
-  return hit?.id;
-}
-
 /** The catalog entry for an agent id, across all studios. */
 export function findAgent(agentId: string | undefined): WorkflowRef | undefined {
   return agentId ? allAgents().find((a) => a.id === agentId) : undefined;

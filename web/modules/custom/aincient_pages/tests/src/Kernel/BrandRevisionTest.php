@@ -95,6 +95,25 @@ final class BrandRevisionTest extends KernelTestBase {
     $this->assertCount($countBefore + 1, $this->revisioner()->recent());
   }
 
+  /**
+   * Restore brings the name, the footer note and the logo's place back too.
+   */
+  public function testRestoreBringsTheWholeBrandBack(): void {
+    $identity = $this->container->get('aincient_pages.site_identity');
+    $chrome = $this->container->get('aincient_pages.chrome_repository');
+    $identity->update(['name' => 'First', 'tone' => 'Plain'], 'Note one');
+    $chrome->update(['header' => ['logo_size' => 'large']]);
+    $this->brand()->update(['brand_primary' => '#111111']);
+    $first = (int) $this->revisioner()->recent()[0]->id();
+    $identity->update(['name' => 'Second', 'tone' => 'Loud'], 'Note two');
+    $chrome->update(['header' => ['logo_size' => 'small']]);
+    $this->brand()->update(['brand_primary' => '#222222']);
+    $this->assertTrue($this->revisioner()->restore($first));
+    $raw = $this->config('aincient_pages.identity')->getRawData();
+    $this->assertSame(['First', 'Note one', '#111111', 'large'], [$identity->name(), $raw['footer_note'], $this->brand()->tokens()['brand_primary'], $chrome->header()['logo_size']]);
+    $this->assertArrayNotHasKey('identity', $this->config('aincient_pages.brand')->getRawData());
+  }
+
   public function testHistoryIsPrunedToTheCap(): void {
     for ($i = 0; $i < BrandRevisioner::MAX_REVISIONS + 5; $i++) {
       // A distinct valid hex each time so none are deduped (neutral_border is

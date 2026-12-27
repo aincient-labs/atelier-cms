@@ -84,7 +84,7 @@ final class ListPages extends CapabilityBase implements ExecutableCapabilityInte
    * {@inheritdoc}
    */
   public function execute(): void {
-    if (!$this->currentUser->hasPermission('administer aincient pages')) {
+    if (!self::mayUseStudio($this->currentUser, 'content', 'checks')) {
       $this->result = 'Error: you do not have permission to view the site pages.';
       return;
     }

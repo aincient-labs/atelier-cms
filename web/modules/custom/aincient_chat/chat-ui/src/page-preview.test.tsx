@@ -83,3 +83,29 @@ describe("PagePreview updating affordance", () => {
     expect(screen.getByText("Updating preview…")).toBeTruthy();
   });
 });
+
+it("keeps the loading picture from one page on its way to the next", async () => {
+  const { consoleNav, bindRuntime } = await import("./console-nav");
+  const { closeDocToListing } = await import("./page-state");
+  const { loadStudio } = await import("./studio-loader");
+  closeDocToListing();
+  vi.stubGlobal("fetch", vi.fn((url: string) =>
+    /\/schema/.test(String(url)) ? new Promise<Response>(() => undefined) : Promise.resolve(new Response("{}", { status: 200 }))));
+  bindRuntime({ activeThread: () => ({ id: "new", status: "new" }), switchToNewThread: () => undefined } as never);
+  await loadStudio("content");
+  render(<PagePreview />);
+  const composing = () => document.querySelector(".ain-preview__composing-full") !== null;
+  const open = (nid: number) => act(async () => consoleNav.enterRoom({ kind: "node", doc: "page", nid, langcode: null }));
+  await open(5);
+  await waitFor(() => expect(composing()).toBe(true));
+  const seen: boolean[] = [];
+  const watch = new MutationObserver(() => seen.push(composing()));
+  watch.observe(document.body, { childList: true, subtree: true });
+  await open(6);
+  expect(composing()).toBe(true);
+  await act(() => new Promise((r) => setTimeout(r, 30)));
+  watch.disconnect();
+  expect([composing(), seen.includes(false)]).toEqual([true, false]);
+  await act(async () => consoleNav.enterRoom({ kind: "list" }));
+  await waitFor(() => expect(composing()).toBe(false));
+});

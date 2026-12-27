@@ -53,8 +53,7 @@ final class ProposeNavigation extends CapabilityBase implements ExecutableCapabi
    * {@inheritdoc}
    */
   public function execute(): void {
-    // The room's own gate (the same as preview_chrome and the chrome save).
-    if (!$this->currentUser->hasPermission('administer aincient pages')) {
+    if (!self::mayUseStudio($this->currentUser, 'globals')) {
       $this->result = 'Error: you do not have permission to change the site navigation.';
       return;
     }

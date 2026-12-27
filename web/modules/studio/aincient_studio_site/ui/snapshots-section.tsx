@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import type { SVGProps } from "react";
-import { EyeIcon, TrashIcon, Button, Notice, LoadingState } from "@console/kit";
-import { apiUrl } from "@console/sdk";
+import { EyeIcon, TrashIcon, Button, Notice, FailedState, LoadingState, useLoad } from "@console/kit";
+import { ask, apiUrl, NotDone, snapshotsChanged } from "@console/sdk";
 
 /**
  * Freeze & Live (DECISIONS 0416) — the Settings studio's Snapshots section.
@@ -66,20 +66,6 @@ export function formatFrozenAt(iso: string | null): string {
 
 export function snapshotName(s: Snapshot): string {
   return s.label && s.label.trim() ? s.label : "Snapshot";
-}
-
-/** POST a JSON body; resolves the parsed JSON, rejects with the server's `error` or the HTTP status. */
-async function post<T extends { ok?: boolean; error?: string }>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = (await res.json().catch(() => null)) as T | null;
-  if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`);
-  if (!data) throw new Error("Empty response");
-  return data;
 }
 
 // ---- icons local to this section (same grammar as ./icons: 24 viewBox, stroke currentColor, 2px)
@@ -152,28 +138,18 @@ export function SnapshotsSection() {
 
   const adopt = useCallback((data: Partial<ListResponse> | null | undefined) => {
     if (!data) return;
-    if (typeof data.serving === "string") setServing(data.serving);
+    if (typeof data.serving === "string") {
+      setServing(data.serving);
+      snapshotsChanged();
+    }
     if (Array.isArray(data.snapshots)) setSnapshots(data.snapshots);
   }, []);
 
-  useEffect(() => {
-    let live = true;
-    fetch(LIST_URL, { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((data: ListResponse) => {
-        if (!live) return;
-        adopt(data);
-        if (!Array.isArray(data.snapshots)) setSnapshots([]);
-      })
-      .catch((e) => {
-        if (!live) return;
-        setSnapshots([]);
-        setError(`Couldn’t load snapshots: ${e instanceof Error ? e.message : e}`);
-      });
-    return () => {
-      live = false;
-    };
-  }, [adopt]);
+  const { missing, reload } = useLoad(
+    () => ask<ListResponse>(LIST_URL),
+    (data) => adopt({ ...data, snapshots: Array.isArray(data.snapshots) ? data.snapshots : [] }),
+    [],
+  );
 
   /** Run one mutating call: clears messages, marks busy, adopts the response, surfaces errors inline. */
   const run = useCallback(
@@ -182,16 +158,18 @@ export function SnapshotsSection() {
       setError(null);
       setNotice(null);
       try {
-        const data = await post<T>(url, body);
+        const data = await ask<T>(url, { json: body, limit: "long" });
         adopt(data);
         after?.(data);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
+        // Nobody knows whether it was done: the list does.
+        if (e instanceof NotDone && e.said.kind === "unknown") reload();
       } finally {
         setBusy(null);
       }
     },
-    [adopt],
+    [adopt, reload],
   );
 
   const freeze = () =>
@@ -227,7 +205,8 @@ export function SnapshotsSection() {
   };
 
   const freezing = busy?.kind === "freeze";
-  const locked = busy !== null;
+  // What visitors see is not known before the list is there.
+  const locked = busy !== null || snapshots === null;
   const isLive = serving === LIVE;
   const servingSnapshot = snapshots?.find((s) => s.id === serving) ?? null;
   const servingName = servingSnapshot ? snapshotName(servingSnapshot) : serving;
@@ -244,15 +223,17 @@ export function SnapshotsSection() {
         </p>
       </div>
 
-      <p className="ain-settings-snapshots__serving" data-live={isLive || undefined} role="status">
-        {isLive ? (
-          <>Visitors see the live site.</>
-        ) : (
-          <>
-            Visitors see snapshot <strong>{servingName}</strong>. You see the live site.
-          </>
-        )}
-      </p>
+      {snapshots !== null && (
+        <p className="ain-settings-snapshots__serving" data-live={isLive || undefined} role="status">
+          {isLive ? (
+            <>Visitors see the live site.</>
+          ) : (
+            <>
+              Visitors see snapshot <strong>{servingName}</strong>. You see the live site.
+            </>
+          )}
+        </p>
+      )}
 
       <div className="ain-settings-snapshots__freeze">
         <label className="ain-field__label" htmlFor={labelId}>
@@ -335,7 +316,8 @@ export function SnapshotsSection() {
         </div>
       )}
 
-      {snapshots === null ? (
+      {missing && <FailedState {...missing}>The snapshots could not be loaded.</FailedState>}
+      {missing ? null : snapshots === null ? (
         <LoadingState variant="fields" label="Loading snapshots" rows={2} className="ain-settings-snapshots__loading" />
       ) : (
         <ul className="ain-settings-snapshots__list" aria-busy={locked || undefined}>

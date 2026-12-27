@@ -1,0 +1,7 @@
+/* Shared by the page shell and the front-end theme (both input.css import it).
+   No browser-made bold on display type: a font with one weight (Anton,
+   DM Serif Display) would be smeared thicker and, with tight letter-spacing,
+   its letters run together. Weights the font really has are unaffected. */
+@layer base {
+  h1, h2, h3, .font-display { font-synthesis-weight: none; }
+}

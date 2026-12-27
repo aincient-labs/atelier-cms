@@ -6,11 +6,18 @@ namespace Drupal\aincient_pages;
 
 use Aincient\PageModel\Catalog\ComponentCatalogInterface;
 use Aincient\PageModel\ComponentId;
+use Drupal\aincient_core\WorkingCopy\Access\DraftProgress;
+use Drupal\aincient_core\WorkingCopy\Engine\DraftChannels;
+use Drupal\aincient_core\WorkingCopy\Engine\DraftStore;
 use Drupal\aincient_pages\Exception\PageLockedException;
+use Drupal\aincient_pages\Exception\PageSaveRefusedException;
 use Drupal\aincient_pages\Exception\RevisionConflictException;
+use Drupal\aincient_pages\WorkingCopy\LanguageRemoval;
+use Drupal\aincient_pages\WorkingCopy\PageDraftLifecycle;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Theme\ComponentPluginManager;
 use Psr\Log\LoggerInterface;
 
@@ -22,7 +29,7 @@ use Psr\Log\LoggerInterface;
  * click: {@see usage()} counts, {@see preview()} lists what would change and
  * what blocks it, {@see apply()} switches the previewed pages — each through
  * {@see PageStore::switchPage()} (the in-chat `switch_components`, one new
- * revision per page, slot ids kept). Never a raw table write (B3).
+ * revision per language that changes, slot ids kept). Never a raw table write (B3).
  *
  * Scope is read from the STORED structure of each page's editable head (the
  * source's, and that of every translation that owns its layout) with
@@ -50,10 +57,12 @@ final class ComponentSwap {
     private readonly Connection $database,
     private readonly PageStore $store,
     private readonly NodeModeration $moderation,
-    private readonly EditLock $lock,
     private readonly ComponentCatalogInterface $catalog,
     private readonly ComponentPluginManager $sdc,
     private readonly LoggerInterface $logger,
+    private readonly DraftStore $drafts,
+    private readonly DraftProgress $progress,
+    private readonly AccountInterface $currentUser,
   ) {}
 
   /**
@@ -173,15 +182,12 @@ final class ComponentSwap {
         $to = (string) $details['sections'][0]['to'];
         $count = count($details['sections']);
         $log = sprintf('Switched %d "%s" section%s to %s (swap-all, Components studio).', $count, $short, $count === 1 ? '' : 's', $to);
-        // The lock again, right before the save: another editor may have
-        // opened the page since the check above. Never taken, never broken.
-        $langcodes = $details['langcodes'];
-        $guard = function () use ($nid, $langcodes): void {
-          foreach ($langcodes as $langcode) {
-            $holder = $this->lock->status($nid, (string) $langcode);
-            if ($holder !== NULL && !$holder['mine']) {
-              throw new PageLockedException((string) $holder['name'], (string) $langcode);
-            }
+        // Again, right before the save: somebody may have begun to work in the
+        // page's shared draft since the check above.
+        $guard = function () use ($nid): void {
+          $shared = $this->sharedWork($nid);
+          if ($shared !== NULL) {
+            throw new PageLockedException($shared['names'], $shared['langcode']);
           }
         };
         $written = $this->store->switchPage((string) $nid, $vid, $short, $log, $guard);
@@ -190,7 +196,7 @@ final class ComponentSwap {
       catch (RevisionConflictException) {
         $result['skipped'][] = ['nid' => $nid, 'reason' => 'changed', 'message' => 'Changed since preview.'];
       }
-      catch (PageLockedException $e) {
+      catch (PageLockedException | PageSaveRefusedException $e) {
         $result['skipped'][] = ['nid' => $nid, 'reason' => 'locked', 'message' => $e->getMessage()];
       }
       catch (\Throwable $e) {
@@ -212,6 +218,33 @@ final class ComponentSwap {
   }
 
   /**
+   * Whose work in the page's shared drafts no version of the page holds yet:
+   * switching under it would leave them to sort it out. NULL when there is
+   * none.
+   *
+   * @return array{names: string, langcode: string}|null
+   */
+  private function sharedWork(int $nid): ?array {
+    foreach ($this->drafts->unrecordedOf(PageDraftLifecycle::KIND, (string) $nid) as $langcode => $draft) {
+      if ($langcode !== $this->source($nid) && !LanguageRemoval::siteHas($this->entityTypeManager, (string) $langcode)) {
+        continue;
+      }
+      $people = $this->progress->of($this->drafts->target($draft), $this->currentUser, DraftChannels::PERSON)['active']['people'] ?? [];
+      $names = array_column($people, 'name');
+      return ['names' => $names === [] ? 'someone' : implode(', ', array_unique($names)), 'langcode' => (string) $langcode];
+    }
+    return NULL;
+  }
+
+  /**
+   * The page's own language: a site with one language has no language entity.
+   */
+  private function source(int $nid): string {
+    $node = $this->entityTypeManager->getStorage('node')->load($nid);
+    return $node instanceof ContentEntityInterface ? $node->getUntranslated()->language()->getId() : '';
+  }
+
+  /**
    * One page's preview: what switches, what each language drops, blockers.
    *
    * @return array<string, mixed>
@@ -227,10 +260,10 @@ final class ComponentSwap {
     // since): the translations the swap revision carries come from the
     // default revision, as PageStore::switchPage builds it.
     $default = $this->entityTypeManager->getStorage('node')->load($nid);
-    $defaultVid = (int) $default?->getRevisionId();
     $langcodes = array_values(array_unique(array_merge(
       array_keys($node->getTranslationLanguages()),
       $default instanceof ContentEntityInterface ? array_keys($default->getTranslationLanguages()) : [],
+      $this->moderation->isolatesTranslations($node) ? $this->moderation->draftOnlyTranslations($nid) : [],
     )));
     $vid = (int) $this->moderation->latestVid($nid);
     $isolated = $this->moderation->isolatesTranslations($node);
@@ -240,23 +273,12 @@ final class ComponentSwap {
     $dropped = [];
     $blockers = [];
     $left = [];
-    $unresolved = [];
     foreach ($langcodes as $langcode) {
       $isSource = $langcode === $source;
       // A translation this revision would not convert (see PageStore::switchPage).
-      if (!$isSource && $isolated && ($pending || (int) $this->moderation->latestVid($nid, 'node', $langcode) > $defaultVid)) {
+      if (!$isSource && $isolated && ($pending || $this->moderation->hasPendingTranslation($nid, $langcode))) {
         $left[] = $langcode;
         continue;
-      }
-      // A translation that owns its layout is re-saved by the switch, which
-      // drops an `unresolved:` section (validate() keeps only discovered
-      // components): check every structure the save re-writes (S3.11).
-      if (!$isSource) {
-        $entity = $this->moderation->loadLatestRevision($nid, 'aincient_page', $langcode);
-        $name = $entity instanceof ContentEntityInterface && $entity->hasTranslation($langcode) ? $this->store->unresolvedSection($entity->getTranslation($langcode)) : NULL;
-        if ($name !== NULL) {
-          $unresolved[] = [$name, $langcode];
-        }
       }
       $latest = $this->store->loadLatest($nid, $isSource ? NULL : $langcode);
       $plan = $this->store->switchPlan($latest['schema'] ?? [], $short);
@@ -282,29 +304,20 @@ final class ComponentSwap {
     if ($sections === []) {
       $blockers[] = ['code' => 'nothing_to_switch', 'message' => sprintf('Nothing to switch: the page holds no older "%s".', $short)];
     }
-    // A section of a component no longer installed (`unresolved:`) is dropped
-    // by any save through PageStore (validate() keeps only discovered
-    // components), so swap-all refuses to save such a page: never touched.
-    $sourceUnresolved = $this->store->unresolvedSection($node);
-    if ($sourceUnresolved !== NULL) {
-      array_unshift($unresolved, [$sourceUnresolved, NULL]);
-    }
-    if ($unresolved !== []) {
-      [$name, $langcode] = $unresolved[0];
-      $blockers[] = ['code' => 'unresolved', 'message' => sprintf('The page holds a section of "%s"%s, which is no longer installed; saving it would drop that section.', $name, $langcode === NULL ? '' : sprintf(' (%s)', $langcode))];
-    }
     if ($this->heldInAccordion($default instanceof ContentEntityInterface ? [$node, $default] : [$node], $short)) {
       $blockers[] = ['code' => 'accordion', 'message' => sprintf('An accordion on this page holds the other "%s"; the switch cannot reach it.', $short)];
     }
     if (!$node->access('update')) {
       array_unshift($blockers, ['code' => 'no_access', 'message' => 'You cannot edit this page.']);
     }
-    foreach ($langcodes as $langcode) {
-      $holder = $this->lock->status((int) $nid, $langcode);
-      if ($holder !== NULL && !$holder['mine']) {
-        array_unshift($blockers, ['code' => 'locked', 'message' => sprintf('Being edited by %s.', $holder['name']), 'holder' => $holder['name'], 'langcode' => $langcode]);
-        break;
-      }
+    $shared = $this->sharedWork((int) $nid);
+    if ($shared !== NULL) {
+      array_unshift($blockers, [
+        'code' => 'locked',
+        'message' => sprintf('Work in its shared draft is not saved as a version yet (%s).', $shared['names']),
+        'holder' => $shared['names'],
+        'langcode' => $shared['langcode'],
+      ]);
     }
     $notes = [];
     if ($pending) {

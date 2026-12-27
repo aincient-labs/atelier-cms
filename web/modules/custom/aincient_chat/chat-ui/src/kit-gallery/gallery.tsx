@@ -101,7 +101,7 @@ export function KitGallery() {
   const [view, setView] = useState<"grid" | "list" | "table">("grid");
   const [title, setTitle] = useState("Spring opening hours");
   const [dirtyTitle, setDirtyTitle] = useState("Spring hours (edited)");
-  const [delivery, setDelivery] = useState("self");
+  const [audience, setAudience] = useState("all");
   const [dialog, setDialog] = useState<"none" | "plain" | "danger" | "form">("none");
   const [crumb, setCrumb] = useState("pages");
   const [zone, setZone] = useState("Europe/Berlin");
@@ -192,7 +192,7 @@ export function KitGallery() {
               </Select>
             </Field>
             <Field label="Summary">
-              <Textarea rows={3} defaultValue="Open from nine, every day but Monday." />
+              <Textarea grow rows={3} defaultValue="Open from nine, every day but Monday." />
             </Field>
             <Field label="Markdown source">
               <Textarea mono rows={5} defaultValue={"## Hours\n\n- Tue–Sun 09:00–18:00"} />
@@ -207,20 +207,20 @@ export function KitGallery() {
           <Checkbox label="Show in the main menu" defaultChecked />
           <Checkbox label="Hide from search engines" />
           <fieldset className="ain-kitgallery__fieldset">
-            <legend className="ain-field__label">Font delivery</legend>
+            <legend className="ain-field__label">Who sees the page</legend>
             <RadioCard
-              name="kit-delivery"
-              label="Self-hosted"
-              hint="Fonts are served from this site. No visitor data leaves it."
-              checked={delivery === "self"}
-              onChange={() => setDelivery("self")}
+              name="kit-audience"
+              label="Everyone"
+              hint="Anyone with the address can open it."
+              checked={audience === "all"}
+              onChange={() => setAudience("all")}
             />
             <RadioCard
-              name="kit-delivery"
-              label="Google Fonts"
-              hint="Faster first load; visitors' IPs reach Google."
-              checked={delivery === "google"}
-              onChange={() => setDelivery("google")}
+              name="kit-audience"
+              label="Only editors"
+              hint="Visitors get a page not found."
+              checked={audience === "editors"}
+              onChange={() => setAudience("editors")}
             />
           </fieldset>
         </Specimen>

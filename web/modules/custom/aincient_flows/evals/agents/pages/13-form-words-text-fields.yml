@@ -1,0 +1,26 @@
+# A person reads the labels in the form beside the chat (0667) and asks in those
+# words: "small line above the heading" is `eyebrow`, "second button text" is
+# `secondary_label`. The heading, sub-heading and first button stay as they are.
+name: form-words-text-fields
+workflow: aincient_pages_agent
+fixture:
+  draft:
+    type: landing
+    title: Eval page
+    sections:
+      - id: evalhero
+        component: hero
+        props: { variant: centered, eyebrow: 'Since 1987', heading: 'Harbour Light Tours', subheading: 'Boat trips to the old lighthouse.', cta_label: 'Book a tour', cta_url: '/', secondary_label: 'See the boats', secondary_url: '/' }
+      - id: evalcta
+        component: cta
+        props: { heading: 'Ready to sail?', cta_label: 'Book now', cta_url: '/' }
+turns:
+  - ask: "In the hero, change the small line above the heading to 'New season' and the second button text to 'Meet the crew'."
+expect:
+  tools: [preview_page]
+  props:
+    sections.0.props.eyebrow: 'New season'
+    sections.0.props.secondary_label: 'Meet the crew'
+  unchanged: [sections.0.props.heading, sections.0.props.subheading, sections.0.props.cta_label, sections.1.props]
+  sections: { count: 2 }
+  no_rejected_ops: true

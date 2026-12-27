@@ -22,6 +22,7 @@ export function DraftActions({
   dirty,
   publishing,
   canPublish = true,
+  disabled = false,
   onDiscard,
   onPublish,
   discardTitle = "Discard draft — revert to the saved version",
@@ -30,13 +31,15 @@ export function DraftActions({
   dirty: number;
   publishing: boolean;
   canPublish?: boolean;
+  /** Neither verb for now: only somebody else may write. */
+  disabled?: boolean;
   onDiscard: () => void;
   onPublish: () => void;
   discardTitle?: string;
   publishTitle?: string;
 }) {
   const phone = usePhoneTopBar();
-  const idle = dirty === 0 || publishing;
+  const idle = dirty === 0 || publishing || disabled;
   const publish = (
     <Button variant="primary" onClick={onPublish} disabled={idle || !canPublish} title={publishTitle}>
       {publishing ? "Publishing…" : "Publish"}

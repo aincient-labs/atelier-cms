@@ -9,6 +9,8 @@
  * empty `kinds` map yields [] so the caller keeps its hardcoded fallback pair.
  */
 
+import { words } from "./kit/words";
+
 /** The provider whose components are the default experience — rendered with no
  *  group header and no provenance chip. An entry with no provider at all is
  *  treated the same (the manifest sends '' for legacy defs). */
@@ -19,14 +21,6 @@ const BUILT_IN_PROVIDER = "atelier";
 export function isBuiltInProvider(provider: string | undefined): boolean {
   const p = (provider ?? "").trim();
   return p === "" || p === BUILT_IN_PROVIDER;
-}
-
-/** Humanize a provider module name for its group header:
- *  "atelier_test_pack" → "Atelier test pack". */
-export function humanizeProvider(provider: string): string {
-  const s = provider.trim().replace(/[_-]+/g, " ").trim();
-  if (!s) return "";
-  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 export type ProviderGroup<T> = {
@@ -56,7 +50,7 @@ export function groupByProvider<T extends { provider?: string }>(entries: T[]): 
     const p = (e.provider ?? "").trim();
     let g = others.get(p);
     if (!g) {
-      g = { provider: p, label: humanizeProvider(p), entries: [] };
+      g = { provider: p, label: words(p), entries: [] };
       others.set(p, g);
     }
     g.entries.push(e);

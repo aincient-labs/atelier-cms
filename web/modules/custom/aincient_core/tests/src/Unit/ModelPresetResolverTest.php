@@ -499,10 +499,10 @@ final class ModelPresetResolverTest extends UnitTestCase {
     // undated Claude 5, the contrib module's `-preview` image id) is the point:
     // a synthetic pool would let the profiles resolve through the tier-hint
     // fallback and quietly hide a mistyped or retired id in the document.
-    // The 5.5 generation is added from Anthropic's model overview (2026-11-28,
-    // docs, not a live listing); the July catalogue without it is exercised
-    // below, as the previous-generation fallback.
+    // 5.5 and Sonnet 5.6 are added as the live catalogue lists them (2026-12-27);
+    // catalogues without them are exercised below, as the fallbacks.
     $chat = [
+      'anthropic:claude-sonnet-5-6' => 'Claude Sonnet 5.6',
       'anthropic:claude-opus-5-5' => 'Claude Opus 5.5',
       'anthropic:claude-sonnet-5-5' => 'Claude Sonnet 5.5',
       'anthropic:claude-haiku-5-5' => 'Claude Haiku 5.5',
@@ -535,10 +535,10 @@ final class ModelPresetResolverTest extends UnitTestCase {
     // on Haiku, or "best quality" silently costing Opus money on trivial calls —
     // fails here instead of shipping.
     $balanced = $resolver->apply('balanced', $chat, $image);
-    $this->assertSame('anthropic:claude-sonnet-5-5', $balanced[ModelRoles::REASONING]);
+    $this->assertSame('anthropic:claude-sonnet-5-6', $balanced[ModelRoles::REASONING]);
     $this->assertSame('anthropic:claude-haiku-5-5', $balanced[ModelRoles::TASK]);
     $this->assertSame('anthropic:claude-haiku-5-5', $balanced[ModelRoles::FAST]);
-    $this->assertSame('anthropic:claude-sonnet-5-5', $balanced[ModelRoles::VISION]);
+    $this->assertSame('anthropic:claude-sonnet-5-6', $balanced[ModelRoles::VISION]);
     $this->assertSame('nanobanana:gemini-3.1-flash-lite-image', $balanced[ModelRoles::IMAGE]);
 
     $quality = $resolver->apply('quality', $chat, $image);
@@ -547,7 +547,7 @@ final class ModelPresetResolverTest extends UnitTestCase {
     // multiply the cost of every trivial classify/extract call.
     $this->assertSame('anthropic:claude-haiku-5-5', $quality[ModelRoles::FAST]);
     // Vision is Sonnet, never Opus: alt text is not a reasoning task.
-    $this->assertSame('anthropic:claude-sonnet-5-5', $quality[ModelRoles::VISION]);
+    $this->assertSame('anthropic:claude-sonnet-5-6', $quality[ModelRoles::VISION]);
     // `gemini-3-pro-image` resolves to the contrib module's `-preview` id via the
     // substring match, and will keep working when the module ships the stable id.
     $this->assertSame('nanobanana:gemini-3-pro-image-preview', $quality[ModelRoles::IMAGE]);
@@ -558,10 +558,16 @@ final class ModelPresetResolverTest extends UnitTestCase {
       $this->assertSame('anthropic:claude-haiku-5-5', $value[$role], "value profile put {$role} on an expensive model");
     }
 
+    // One that has 5.5 but not 5.6 yet gets 5.5, not the older Sonnet 5.
+    $november = array_diff_key($chat, ['anthropic:claude-sonnet-5-6' => TRUE]);
+    foreach (['balanced' => ModelRoles::REASONING, 'quality' => ModelRoles::TASK] as $profile => $role) {
+      $this->assertSame('anthropic:claude-sonnet-5-5', $resolver->apply($profile, $november, $image)[$role], $profile);
+    }
+
     // A catalogue that does not list the 5.5 generation yet (the July one) lands
     // on the previous Claude model of the SAME tier — never on the tier-hint
     // fallback, which could put "best value" on an expensive model.
-    $july = array_diff_key($chat, array_flip(['anthropic:claude-opus-5-5', 'anthropic:claude-sonnet-5-5', 'anthropic:claude-haiku-5-5']));
+    $july = array_diff_key($chat, array_flip(['anthropic:claude-sonnet-5-6', 'anthropic:claude-opus-5-5', 'anthropic:claude-sonnet-5-5', 'anthropic:claude-haiku-5-5']));
     $balanced = $resolver->apply('balanced', $july, $image);
     $this->assertSame('anthropic:claude-sonnet-5', $balanced[ModelRoles::REASONING]);
     $this->assertSame('anthropic:claude-haiku-4-5-20251001', $balanced[ModelRoles::TASK]);

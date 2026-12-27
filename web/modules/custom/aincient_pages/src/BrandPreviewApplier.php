@@ -47,7 +47,61 @@ final class BrandPreviewApplier {
     private readonly ColorContrast $colorContrast,
     private readonly BrandRepository $brand,
     private readonly PresetCatalog $presets,
+    private readonly ?BrandDraftWriterInterface $writer = NULL,
   ) {}
+
+  /**
+   * The shared brand draft this turn is about, or NULL: then the browser
+   * applies what the assistant changes.
+   *
+   * @var array{draft: int, version: int|null, undecided: bool}|null
+   */
+  private ?array $turnDraft = NULL;
+
+  /**
+   * Say which shared draft the turn is about; per-request turn state, like the
+   * baseline below.
+   *
+   * @param array $context
+   *   The `brand_context` the console sent: `draft` and `draft_version`, or
+   *   `draft_undecided` while the person has yet to say what to do with somebody
+   *   else's work in it.
+   */
+  public function setTurnDraft(array $context): void {
+    $draft = (int) ($context['draft'] ?? 0);
+    $undecided = !empty($context['draft_undecided']);
+    $this->turnDraft = $draft < 1 && !$undecided ? NULL : [
+      'draft' => $draft,
+      'version' => is_numeric($context['draft_version'] ?? NULL) ? (int) $context['draft_version'] : NULL,
+      'undecided' => $undecided,
+    ];
+  }
+
+  /**
+   * Write what {@see self::apply()} made into the turn's shared draft.
+   *
+   * The payload then says what became of it (`written`), and the browser only
+   * shows it. `commands` stay in it as the record of what was meant. Without a
+   * shared draft the envelope comes back as it is.
+   */
+  public function commit(array $envelope): array {
+    if (!isset($envelope['payload']) || $this->turnDraft === NULL || $this->writer === NULL) {
+      return $envelope;
+    }
+    if ($this->turnDraft['undecided']) {
+      $why = 'Somebody else’s work is in the brand’s draft. The user has to choose first what to do with it.';
+      $done = ['version' => NULL, 'said' => 'NOTHING of it is in the draft: ' . $why, 'written' => ['draft' => 0, 'changes' => [], 'kept' => [], 'refused' => [], 'stopped' => ['code' => 'undecided', 'reason' => $why]]];
+    }
+    else {
+      $done = $this->writer->write($this->turnDraft['draft'], $this->turnDraft['version'], self::changes($envelope['payload']));
+      $this->turnDraft['version'] = $done['version'] ?? $this->turnDraft['version'];
+    }
+    $envelope['payload']['written'] = $done['written'];
+    if ($done['said'] !== '') {
+      $envelope['summary'] = $done['written']['changes'] === [] && $done['written']['stopped'] !== NULL ? $done['said'] : $envelope['summary'] . ' ' . $done['said'];
+    }
+    return $envelope;
+  }
 
   /**
    * The turn's unsaved studio draft (token name => value), contrast baseline.

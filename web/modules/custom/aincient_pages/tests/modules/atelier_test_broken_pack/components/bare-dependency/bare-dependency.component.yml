@@ -1,0 +1,9 @@
+name: A
+libraryOverrides:
+  dependencies: core/jquery
+props:
+  type: object
+  properties:
+    heading:
+      type: string
+      title: Heading

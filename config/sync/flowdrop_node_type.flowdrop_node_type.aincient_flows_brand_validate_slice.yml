@@ -16,7 +16,7 @@ parameters:
     configurable: false
     connectable: true
     exposed_by_default: true
-    required: true
+    required: false
 outputs:
   slice:
     exposed: true

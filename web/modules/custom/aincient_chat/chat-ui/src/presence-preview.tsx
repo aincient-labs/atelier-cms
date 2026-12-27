@@ -1,3 +1,4 @@
+import { request } from "./request";
 import { useEffect, useState } from "react";
 import {
   getPageDraft,
@@ -13,6 +14,8 @@ import { PanelBar } from "./kit/panel-bar";
 import { ArrowRightIcon } from "./kit/icons";
 import { NewTabMark } from "./kit/new-tab";
 import { apiUrl } from "./console-config";
+import { WhoIsWriting, WhoNews } from "./who-is-writing";
+import { addressPart } from "./slug";
 
 /**
  * The Presence facet's centre canvas: how the page shows up everywhere it's
@@ -39,15 +42,7 @@ type Presence = {
 
 const PLACEHOLDER_HOST = "your-site.example";
 
-function slug(title: string): string {
-  return (
-    title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/(^-|-$)/g, "")
-      .slice(0, 40) || "page"
-  );
-}
+const slug = (title: string): string => addressPart(title).slice(0, 40) || "page";
 
 /** The presence a schema projects — fallbacks applied as the page renders them
  *  (og_title → title, og_description → description). Pure. */
@@ -102,14 +97,9 @@ function useImageUrl(value: string, style: string): [string, () => void] {
       return;
     }
     let live = true;
-    fetch(apiUrl(`/media/url?token=${encodeURIComponent(value)}&style=${style}`), { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (live) setUrl(typeof d?.url === "string" ? d.url : "");
-      })
-      .catch(() => {
-        if (live) setUrl("");
-      });
+    void request<{ url?: string }>(apiUrl(`/media/url?token=${encodeURIComponent(value)}&style=${style}`)).then((said) => {
+      if (live) setUrl(said.kind === "ok" ? (said.data?.url ?? "") : "");
+    });
     return () => {
       live = false;
     };
@@ -186,15 +176,20 @@ export function PresencePreview() {
     <div className="ain-preview">
       <PanelBar
         title="Presence · how this page appears elsewhere"
+        className="ain-panelbar--who"
         actions={
-          p.url ? (
-            <a className="ain-preview__open" href={p.url} target="_blank" rel="noreferrer">
-              Open
-              <NewTabMark />
-            </a>
-          ) : undefined
+          <>
+            <WhoIsWriting />
+            {p.url && (
+              <a className="ain-preview__open" href={p.url} target="_blank" rel="noreferrer">
+                Open
+                <NewTabMark />
+              </a>
+            )}
+          </>
         }
       />
+      <WhoNews />
       <div className="ain-presence">
         {/* In-site teaser card (how the page shows up when referenced). */}
         <section className="ain-presence__block">

@@ -210,8 +210,6 @@ export const studioLoader = createStudioLoader(() => STUDIO_REGISTRY);
 export const loadStudio = studioLoader.load;
 /** Boot (moment 3): every other studio, at idle, for the cards in old threads. */
 export const preloadStudios = studioLoader.preloadAll;
-/** The loaded studios' command surfaces, keyed by studio id (no consumer yet — P1+). */
-export const loadedStudioCommands = studioLoader.commands;
 
 /**
  * A studio's lazy half for a component that renders it: kicks off the load on

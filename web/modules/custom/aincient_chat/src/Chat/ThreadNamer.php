@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\aincient_chat\Chat;
 
 use Aincient\Inference\AiGateway;
+use Aincient\Inference\Deadline;
 use Aincient\Inference\ModelRoles;
 use Psr\Log\LoggerInterface;
 
@@ -30,10 +31,16 @@ final class ThreadNamer {
    */
   private const MAX_LENGTH = 60;
 
+  /**
+   * What a name is worth waiting for: the request stays open for it.
+   */
+  private const SECONDS = 20;
+
   public function __construct(
     private readonly SessionThreadStore $threadStore,
     private readonly AiGateway $ai,
     private readonly LoggerInterface $logger,
+    private readonly Deadline $deadline,
   ) {}
 
   /**
@@ -54,7 +61,7 @@ final class ThreadNamer {
     }
 
     try {
-      $title = $this->title($exchange['user'], $exchange['assistant']);
+      $title = $this->deadline->within(self::SECONDS, fn(): ?string => $this->title($exchange['user'], $exchange['assistant']));
     }
     catch (\Throwable $e) {
       $this->logger->notice('Thread naming skipped: @message', ['@message' => $e->getMessage()]);

@@ -71,6 +71,12 @@ mkdir -p "$INSTALL_DIR"
 # Keep both heredocs byte-for-byte in step with the manager's stack.rs templates.
 cat > "$INSTALL_DIR/compose.yaml" <<'YAML'
 name: atelier
+# Docker keeps container logs for ever unless told otherwise.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
 services:
   db:
     image: pgvector/pgvector:pg16-trixie
@@ -84,6 +90,7 @@ services:
       test: ["CMD-SHELL", "pg_isready -U aincient -d aincient"]
       interval: 10s
       retries: 10
+    logging: *logging
     restart: unless-stopped
   app:
     image: ${AINCIENT_IMAGE:-ghcr.io/aincient-labs/atelier-cms:latest}
@@ -99,6 +106,7 @@ services:
     volumes:
       - files:/opt/drupal/web/sites/default/files
       - private:/opt/drupal/private
+    logging: *logging
     restart: unless-stopped
   edge:
     image: nginx:1.30-alpine-slim
@@ -109,6 +117,7 @@ services:
     volumes:
       - ./edge.conf:/etc/nginx/conf.d/default.conf:ro
       - private:/srv/private:ro
+    logging: *logging
     restart: unless-stopped
 volumes:
   db-data:

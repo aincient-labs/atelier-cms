@@ -1,0 +1,23 @@
+{
+  "about": "The anchor made of a text, the same in PHP (AnchorSlug) and in the browser (slug.ts). The PHP side asks the system library for the letters: it is right in the image and in CI, not on macOS.",
+  "examples": [
+    ["Preise hier", "preise-hier"],
+    ["Über uns", "uber-uns"],
+    ["Straße", "strasse"],
+    ["Œuvre", "oeuvre"],
+    ["Łódź", "lodz"],
+    ["Ærø", "aero"],
+    ["Ðorđe Þór", "dorde-thor"],
+    ["İstanbul ı Ħal", "istanbul-i-hal"],
+    ["e\u0301te\u0301", "ete"],
+    ["½ price", "price"],
+    ["Café & Prices!", "cafe-prices"],
+    ["#contact", "contact"],
+    ["2024", null],
+    ["10 reasons", "reasons"],
+    ["How to pay -", "how-to-pay"],
+    ["Москва", null],
+    ["", null],
+    ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbb", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+  ]
+}

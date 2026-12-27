@@ -7,8 +7,13 @@ namespace Drupal\aincient_pages;
 use Aincient\PageModel\BrandTokenSourceInterface;
 use Aincient\PageModel\ColorContrast;
 use Aincient\PageModel\DesignTokens;
+use Aincient\PageModel\FontCatalogue;
 use Aincient\PageModel\TokenResolver;
+use Drupal\Core\Cache\CacheTagsChecksumInterface;
+use Drupal\Core\Cache\CacheTagsInvalidatorInterface;
+use Drupal\Core\Config\Config;
 use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\State\StateInterface;
 
 /**
  * The site's FOUNDATIONS: the design-token layer (the abstract visual language)
@@ -42,17 +47,50 @@ final class BrandRepository implements BrandTokenSourceInterface {
   public const EMOJI_FONT = 'Noto Emoji';
 
   /**
-   * How the site's brand web fonts reach the public pages.
-   *
-   * - 'google'   — load from Google Fonts, CONSENT-GATED (the visitor is asked;
-   *                until they accept, the page uses the system-font fallback and
-   *                no request hits Google). The default, so a fresh site renders
-   *                exactly as before with only a consent gate added in front.
-   * - 'selfhost' — vendor the woff2 to our own origin ({@see BrandFontVendor}) so
-   *                no third-party request is ever made and no banner is needed.
+   * The tokens that name a font, palette tier first.
    */
-  public const DELIVERY_GOOGLE = 'google';
-  public const DELIVERY_SELFHOST = 'selfhost';
+  public const FONT_TOKENS = ['font_family_display', 'font_family_base', 'font_display', 'font_sans'];
+
+  /**
+   * Device families with many cuts (“HelveticaNeue-Light”): the start counts.
+   */
+  private const DEVICE_FAMILIES = '/^(arial|avenir|baskerville|bodoni|gill ?sans|georgia|helvetica|hiragino|lucida|ms p?(gothic|mincho)|nimbus|rockwell|segoe|sf ?(mono|pro|compact)|times)/i';
+
+  /**
+   * How long a save or cron leaves a font alone whose download just failed.
+   */
+  public const FONT_WAIT = 3600;
+
+  /**
+   * Names that lead a font-family value and are never downloaded: CSS words and
+   * the fonts that come with Windows, Office, macOS, iOS and Linux. Lower case.
+   */
+  private const DEVICE_FONTS = [
+    'serif', 'sans-serif', 'system-ui', 'monospace', 'cursive', 'fantasy', 'math', 'emoji', 'inherit', 'initial', 'unset', 'revert',
+    'american typewriter', 'arial', 'arial black', 'arial narrow', 'avenir', 'avenir next', 'baskerville',
+    'blinkmacsystemfont', 'book antiqua', 'bookman old style', 'calibri', 'cambria', 'candara', 'century gothic',
+    'charter', 'cochin', 'comic sans ms', 'consolas', 'constantia', 'copperplate', 'corbel', 'courier',
+    'courier new', 'didot', 'franklin gothic medium', 'futura', 'garamond', 'geneva', 'georgia', 'gill sans',
+    'gill sans mt', 'helvetica', 'helvetica neue', 'hoefler text', 'impact', 'iowan old style', 'lucida console',
+    'lucida grande', 'lucida sans', 'lucida sans unicode', 'menlo', 'monaco', 'optima', 'palatino',
+    'palatino linotype', 'rockwell', 'segoe ui', 'sf mono', 'sf pro', 'sf pro display', 'sf pro text', 'sitka text',
+    'tahoma', 'times', 'times new roman', 'trebuchet ms', 'verdana',
+    'academy engraved let', 'al nile', 'aptos', 'athelas', 'bahnschrift', 'bell mt', 'big caslon', 'bodoni 72',
+    'bodoni mt', 'bradley hand', 'bradley hand itc', 'brush script mt', 'calisto mt', 'century', 'century schoolbook',
+    'chalkboard', 'chalkboard se', 'chalkduster', 'cooper black', 'dejavu sans', 'dejavu sans mono', 'dejavu serif',
+    'din alternate', 'din condensed', 'ebrima', 'franklin gothic', 'gabriola', 'goudy old style', 'haettenschweiler',
+    'heiti sc', 'herculanum', 'hiragino sans', 'ink free', 'leelawadee ui', 'liberation mono', 'liberation sans',
+    'liberation serif', 'lucida bright', 'lucida handwriting', 'malgun gothic', 'marker felt', 'meiryo',
+    'microsoft sans serif', 'microsoft yahei', 'ms gothic', 'ms sans serif', 'ms serif', 'mv boli', 'new york',
+    'nirmala ui', 'noteworthy', 'papyrus', 'perpetua', 'phosphate', 'pingfang sc', 'raavi', 'savoye let', 'seravek',
+    'segoe print', 'segoe script', 'segoe ui variable', 'signpainter', 'simsun', 'skia', 'snell roundhand',
+    'superclarendon', 'sylfaen', 'symbol', 'trattatello', 'tw cen mt', 'yu gothic', 'yu mincho', 'zapfino',
+  ];
+
+  /**
+   * State key: font token => the value shown while its new font is missing.
+   */
+  public const STANDINS = 'aincient_pages.font_standins';
 
   /**
    * The brand design-intent stages — a durable, shared state the studio and the
@@ -74,6 +112,11 @@ final class BrandRepository implements BrandTokenSourceInterface {
     private readonly BrandFontVendor $fontVendor,
     private readonly TokenResolver $resolver,
     private readonly ColorContrast $contrast,
+    private readonly FontCatalogue $fonts,
+    private readonly StateInterface $state,
+    private readonly CacheTagsInvalidatorInterface $cacheTags,
+    private readonly CacheTagsChecksumInterface $cacheTagsChecksum,
+    private readonly LockedConfig $locked,
   ) {}
 
   public function tokens(): array {
@@ -152,6 +195,24 @@ final class BrandRepository implements BrandTokenSourceInterface {
       return trim((string) $stored[$name]);
     }
     return trim((string) ($this->designTokens->get($name)['default'] ?? ''));
+  }
+
+  /**
+   * The colour each background tone gives on this site, as hex, for the swatches
+   * of the component forms (0667). A tone that resolves to no colour is left out.
+   *
+   * @return array{tone: array<string, string>, card_tone: array<string, string>}
+   */
+  public function toneColors(): array {
+    $tokens = ['default' => 'background', 'muted' => 'muted', 'brand' => 'primary', 'inverted' => 'foreground'];
+    $color = function (string $token): ?string {
+      $value = $this->effectiveValue($token);
+      return self::isHex($value) ? $value : $this->contrast->hexApproximation($value, $this->tokens());
+    };
+    return [
+      'tone' => array_filter(array_map($color, $tokens)),
+      'card_tone' => array_filter(array_map($color, ['default' => 'card'] + $tokens)),
+    ];
   }
 
   /**
@@ -280,9 +341,7 @@ final class BrandRepository implements BrandTokenSourceInterface {
    */
   public function setStatus(string $stage, bool $locked): array {
     $stage = in_array($stage, self::STAGES, TRUE) ? $stage : self::STAGE_IDEATING;
-    $this->configFactory->getEditable(self::CONFIG)
-      ->set('status', ['stage' => $stage, 'locked' => $locked])
-      ->save();
+    $this->locked->change(self::CONFIG, static fn (Config $config) => $config->set('status', ['stage' => $stage, 'locked' => $locked])->save());
     return ['stage' => $stage, 'locked' => $locked];
   }
 
@@ -295,9 +354,8 @@ final class BrandRepository implements BrandTokenSourceInterface {
    * brand-fonts library, so nothing needs dynamic loading on a fresh site (and
    * so no Google request is made and no consent banner shows). This list only
    * fills once the operator picks/adds fonts in the brand studio — those layer
-   * on top via the Google/self-host loader ({@see webFont}). Names are strictly
-   * validated, and the stylesheet URL is constructed by us (isFontName +
-   * fontLinkHref) — user input never becomes a raw URL, so this can't be an
+   * on top, bundled or downloaded ({@see fontHrefs}). Names are strictly
+   * validated and user input never becomes a raw URL, so this can't be an
    * injection vector.
    *
    * @return string[]
@@ -311,80 +369,168 @@ final class BrandRepository implements BrandTokenSourceInterface {
   }
 
   /**
-   * The Google Fonts stylesheet URL for the configured brand families (or '').
+   * Every font the brand asks for: the web-font list plus the fonts its tokens
+   * name. The two are stored apart and can disagree; a font named in either is
+   * loaded.
    *
-   * Brand fonts only. The emoji font (EMOJI_FONT) is deliberately NOT here — it's
-   * self-hosted via the aincient_pages/emoji-font library so the one font the user
-   * can't opt out of never reaches Google (see EMOJI_FONT / DECISIONS 0058).
-   */
-  public function fontLinkHref(?array $families = NULL): string {
-    $parts = [];
-    foreach ($families ?? $this->fontFamilies() as $name) {
-      $parts[] = 'family=' . str_replace(' ', '+', trim($name)) . ':wght@400;500;600;700;800';
-    }
-    return $parts ? 'https://fonts.googleapis.com/css2?' . implode('&', $parts) . '&display=swap' : '';
-  }
-
-  /**
-   * The configured font-delivery mode (DELIVERY_GOOGLE | DELIVERY_SELFHOST).
-   *
-   * Defaults to Google (consent-gated) so an un-migrated site keeps rendering as
-   * it did, with only a consent gate added in front of the request.
-   */
-  public function fontDelivery(): string {
-    $mode = (string) $this->configFactory->get(self::CONFIG)->get('font_delivery');
-    return $mode === self::DELIVERY_SELFHOST ? self::DELIVERY_SELFHOST : self::DELIVERY_GOOGLE;
-  }
-
-  /**
-   * The brand families that do NOT ship bundled with Atelier.
-   *
-   * Only these follow the delivery mode: under Google delivery they are the
-   * consent-gated request, under self-host they are vendored. Empty means every
-   * brand font is served from the site itself, whatever the mode says, so no
-   * consent banner can appear (the Settings status line reads this).
+   * @param array<string, mixed>|null $brand
+   *   The brand config data; the saved brand when left out.
    *
    * @return list<string>
+   *   Family names.
    */
-  public function remoteFamilies(): array {
-    $families = $this->fontFamilies();
-    return $families ? array_values($this->fontVendor->bundled($families)['rest']) : [];
+  public function wantedFamilies(?array $brand = NULL): array {
+    $tokens = $brand === NULL ? $this->tokens() : (array) ($brand['tokens'] ?? []);
+    $listed = $brand === NULL ? $this->fontFamilies() : array_filter((array) ($brand['font_families'] ?? []), [self::class, 'isFontName']);
+    $named = array_filter(array_map(fn (string $token): string => $this->webFont($tokens[$token] ?? ''), self::FONT_TOKENS));
+    return array_values(array_unique(array_map('trim', [...$listed, ...$named])));
   }
 
   /**
-   * How the public render paths should load the brand web fonts.
+   * The stylesheets both public render paths link for the brand's fonts.
    *
-   * One descriptor, consumed identically by the themed render path
-   * (aincient_theme) and the raw-HTML page shell (PageSpikeController), so the
-   * delivery/consent decision lives in exactly one place:
-   *   - `bundled` (always present): stylesheets for curated-pairing families
-   *     shipped in this module (DECISIONS 0513) — plain <link>s from our own
-   *     origin, no consent, exported like any local asset;
-   *   - then, for the families NOT bundled, by the operator's delivery mode:
-   *     ['mode' => 'none'] (nothing left, or nothing to load),
-   *     ['mode' => 'selfhost', 'href' => …] (plain <link> to the vendored CSS),
-   *     ['mode' => 'google', 'href' => …] (CONSENT-GATED <link> to Google).
+   * All from this site (DECISIONS 0663): bundled or downloaded. A font that is
+   * not here yet has no link, and the page shows its stand-in or its fallback.
    *
-   * Self-host falls back to 'none' (system fonts) when the woff2 haven't been
-   * vendored yet — it NEVER falls back to hot-linking Google.
-   *
-   * @return array{mode: string, href?: string, bundled: list<string>}
+   * @return list<string>
+   *   Stylesheet URLs.
    */
-  public function webFont(): array {
-    $families = $this->fontFamilies();
-    if (!$families) {
-      return ['mode' => 'none', 'bundled' => []];
+  public function fontHrefs(): array {
+    $shown = array_filter(array_map(fn (string $value): string => $this->webFont($value), $this->shownFontTokens()));
+    return array_values(array_unique($this->fontVendor->hrefs([...$this->fontFamilies(), ...array_values($shown)])));
+  }
+
+  /**
+   * Where each of the brand's fonts stands.
+   *
+   * @return list<array{name: string, state: string, reason: string}>
+   */
+  public function fontStatus(): array {
+    return array_map($this->fontVendor->status(...), $this->wantedFamilies());
+  }
+
+  /**
+   * Downloads the fonts the saved brand asks for and the site does not have.
+   *
+   * Makes outbound requests: on a brand save, a retry, an update or cron only.
+   *
+   * @param array<string, mixed>|null $before
+   *   The brand as it was before a save. A font that does not arrive then
+   *   leaves the font it replaces on the site until a later try succeeds.
+   *   Only the fonts new in this save are tried whatever happened before.
+   * @param int $wait
+   *   Skip a font whose last try failed less than this many seconds ago.
+   */
+  public function fetchFonts(?array $before = NULL, int $wait = 0): void {
+    // First, so the old font shows while the download runs, and stays when it is
+    // cut off or another save comes in between.
+    $this->recordStandins($before);
+
+    $wanted = $this->wantedFamilies();
+    $result = $before === NULL
+      ? $this->fontVendor->ensure($wanted, $wait)
+      : $this->fontVendor->ensure($wanted, self::FONT_WAIT, array_values(array_diff($wanted, $this->wantedFamilies($before))));
+    if ($result['downloaded']) {
+      // A page rendered while the download ran lacks the font.
+      $this->refreshPages();
     }
-    ['hrefs' => $bundled, 'rest' => $rest] = $this->fontVendor->bundled($families);
-    if (!$rest) {
-      return ['mode' => 'none', 'bundled' => $bundled];
+  }
+
+  /**
+   * Notes what each font token shows while its own font is not on this site.
+   *
+   * The value it had before the save, when the site can show that one;
+   * otherwise the stand-in it has already.
+   */
+  private function recordStandins(?array $before): void {
+    $tokens = $this->tokens();
+    $old = (array) $this->state->get(self::STANDINS, []);
+    $standins = [];
+    foreach (self::FONT_TOKENS as $token) {
+      $family = $this->webFont($tokens[$token] ?? '');
+      if ($family === '' || $this->fontVendor->has($family)) {
+        continue;
+      }
+      $previous = (string) ($before['tokens'][$token] ?? '');
+      $previousFamily = $this->webFont($previous);
+      if ($before !== NULL && ($previousFamily === '' || $this->fontVendor->has($previousFamily))) {
+        $standins[$token] = $previous;
+      }
+      elseif (array_key_exists($token, $old)) {
+        $standins[$token] = $old[$token];
+      }
     }
-    if ($this->fontDelivery() === self::DELIVERY_SELFHOST) {
-      $href = $this->fontVendor->vendoredHref($rest);
-      return $href !== NULL ? ['mode' => 'selfhost', 'href' => $href, 'bundled' => $bundled] : ['mode' => 'none', 'bundled' => $bundled];
+    if ($standins !== $old) {
+      $this->state->set(self::STANDINS, $standins);
+      $this->refreshPages();
     }
-    $href = $this->fontLinkHref($rest);
-    return $href !== '' ? ['mode' => 'google', 'href' => $href, 'bundled' => $bundled] : ['mode' => 'none', 'bundled' => $bundled];
+  }
+
+  /**
+   * Has every page that shows the brand rendered again.
+   *
+   * The brand save cleared this tag already, and core skips a tag cleared twice
+   * in one request unless its checksum was read in between.
+   */
+  private function refreshPages(): void {
+    $tag = 'config:' . self::CONFIG;
+    $this->cacheTagsChecksum->getCurrentChecksum([$tag]);
+    $this->cacheTags->invalidateTags([$tag]);
+  }
+
+  /**
+   * The stored font tokens as the site shows them now.
+   *
+   * A font that is not here gives way to its stand-in, and a font stored
+   * without a fallback ('Cormorant Garamond') gets the one from its record.
+   *
+   * @return array<string, string>
+   *   Token => value. A stand-in of '' means the shipped default, so the token
+   *   is left out.
+   */
+  private function shownFontTokens(): array {
+    $stored = $this->tokens();
+    $standins = NULL;
+    $shown = [];
+    foreach (self::FONT_TOKENS as $token) {
+      $value = trim((string) ($stored[$token] ?? ''));
+      if ($value === '') {
+        continue;
+      }
+      $family = $this->webFont($value);
+      if ($family !== '' && !$this->fontVendor->has($family)) {
+        $standins ??= (array) $this->state->get(self::STANDINS, []);
+        $value = (string) ($standins[$token] ?? $value);
+        if ($value === '') {
+          continue;
+        }
+        $family = $this->webFont($value);
+      }
+      $record = $this->fonts->find($family);
+      $generic = preg_match('/(?:^|,)\s*(?:ui-)?(?:serif|sans-serif|monospace|cursive|fantasy|system-ui)\s*(?:,|$)/i', $value);
+      $shown[$token] = $record && !$generic ? $value . ', ' . $record->fallback() : $value;
+    }
+    return $shown;
+  }
+
+  /**
+   * The downloadable font a font-family value leads with.
+   *
+   * A name the catalogue does not know (new at Google, or misspelled) counts
+   * too, so it is asked for and reported. '' for a font of the visitor's device.
+   */
+  private function webFont(mixed $value): string {
+    $first = trim(explode(',', (string) $value)[0], "\"' \t");
+    $known = $this->fonts->find($first)?->name;
+    if ($known !== NULL) {
+      return $known;
+    }
+    // Wider than isFontName(): “Satoshi-Variable” can't be at Google, and the
+    // downloader says so without asking.
+    return preg_match("/^[\\p{L}\\p{N}][\\p{L}\\p{N} ._'+-]{0,49}$/u", $first)
+      && !str_starts_with(strtolower($first), 'ui-')
+      && !preg_match(self::DEVICE_FAMILIES, $first)
+      && !in_array(strtolower($first), self::DEVICE_FONTS, TRUE) ? $first : '';
   }
 
   /**
@@ -393,9 +539,18 @@ final class BrandRepository implements BrandTokenSourceInterface {
    * Emits every stored override that still validates against the registry — any
    * token, any tier, any CSS value type. Each value is re-validated here so the
    * inline <style> can never carry an unsafe string (defense in depth).
+   *
+   * Font values come out as shown now ({@see shownFontTokens}). A heading font
+   * that is drawn tight already (Anton) is not tightened further, unless the
+   * brand sets that spacing itself.
    */
   public function cssVariables(): string {
-    $stored = $this->tokens();
+    $fonts = $this->shownFontTokens();
+    $stored = $fonts + array_diff_key($this->tokens(), array_flip(self::FONT_TOKENS));
+    $heading = $this->fonts->find($this->webFont($fonts['font_display'] ?? '') ?: $this->webFont($fonts['font_family_display'] ?? ''));
+    if ($heading?->loose) {
+      $stored += ['tracking_tight' => '0em'];
+    }
     $decl = [];
     foreach ($this->designTokens->all() as $name => $def) {
       // Derived tokens (e.g. the synthesised shadow rungs) are emitted only to the
@@ -421,34 +576,51 @@ final class BrandRepository implements BrandTokenSourceInterface {
    *
    * @return string[]
    */
-  public function update(array $tokens = [], ?array $fonts = NULL, ?string $delivery = NULL): array {
-    $config = $this->configFactory->getEditable(self::CONFIG);
-    $applied = [];
+  public function update(array $tokens = [], ?array $fonts = NULL): array {
+    return $this->locked->change(self::CONFIG, function (Config $config) use ($tokens, $fonts): array {
+      $applied = [];
 
-    if ($delivery !== NULL && in_array($delivery, [self::DELIVERY_GOOGLE, self::DELIVERY_SELFHOST], TRUE)) {
-      $config->set('font_delivery', $delivery);
-      $applied[] = 'font delivery → ' . $delivery;
-    }
-
-    $current = $config->get('tokens') ?: [];
-    foreach ($tokens as $key => $value) {
-      // Preserve the value verbatim (oklch/var/rem must survive); only known,
-      // valid tokens are stored.
-      if (is_string($value) && $this->designTokens->validate($key, trim($value))) {
-        $current[$key] = $this->designTokens->normalize($key, $value);
-        $applied[] = $key . ' → ' . $current[$key];
+      $current = $config->get('tokens') ?: [];
+      foreach ($tokens as $key => $value) {
+        // Preserve the value verbatim (oklch/var/rem must survive); only known,
+        // valid tokens are stored.
+        if (is_string($value) && $this->designTokens->validate($key, trim($value))) {
+          $current[$key] = $this->designTokens->normalize($key, $value);
+          $applied[] = $key . ' → ' . $current[$key];
+        }
       }
-    }
-    $config->set('tokens', $current);
+      $config->set('tokens', $current);
 
-    if ($fonts !== NULL) {
-      $valid = array_values(array_filter(array_map('trim', $fonts), [self::class, 'isFontName']));
-      $config->set('font_families', $valid);
-      $applied[] = 'web fonts';
-    }
+      if ($fonts !== NULL) {
+        $valid = array_values(array_filter(array_map('trim', $fonts), [self::class, 'isFontName']));
+        $config->set('font_families', $valid);
+        $applied[] = 'web fonts';
+      }
 
-    $config->save();
-    return $applied;
+      $config->save();
+      return $applied;
+    });
+  }
+
+  /**
+   * Set tokens as they are given, '' for the shipped value, in one save. The
+   * web fonts to load follow from the font tokens.
+   *
+   * @param array<string, string> $tokens
+   *   Token => value, checked by the caller.
+   */
+  public function replace(array $tokens): void {
+    if ($tokens === []) {
+      return;
+    }
+    $this->locked->change(self::CONFIG, function (Config $config) use ($tokens): void {
+      $all = array_filter($tokens + ($config->get('tokens') ?: []), static fn (mixed $value): bool => $value !== '');
+      $config->set('tokens', $all);
+      if (array_intersect(self::FONT_TOKENS, array_keys($tokens)) !== []) {
+        $config->set('font_families', array_values(array_filter($this->wantedFamilies(['tokens' => $all]), [self::class, 'isFontName'])));
+      }
+      $config->save();
+    });
   }
 
   public static function isHex(mixed $value): bool {

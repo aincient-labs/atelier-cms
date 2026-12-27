@@ -5,13 +5,6 @@ description: "A deliberately small set of technical settings, kept out of your w
 
 Almost everything you do lives in the console. A few technical settings live in the **System** back-office, and Atelier keeps that on purpose small.
 
-{/* VIDEO PLACEHOLDER (hidden) — walkthrough pending; see docs/demo/video-index.md.
-    When filmed, restore the embed:
-    <Frame><iframe className="w-full aspect-video rounded-xl"
-      src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Atelier — The System back-office"
-      frameborder="0" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-      allowfullscreen></iframe></Frame> */}
-
 ## Where it is
 
 Open the System back-office at `/admin`, reachable from your **account menu**. When you're done, a **← Console** link jumps you straight back to `/atelier`. You'll rarely need to visit — the console is home.
@@ -27,6 +20,9 @@ Atelier keeps the back-office to just the technical settings that don't belong i
   <Card title="AI metering" icon="gauge">
     See your AI usage and cost per turn, plus its settings.
   </Card>
+  <Card title="Assistant records" icon="history">
+    Set how long your site keeps what the assistants did, step by step. See [privacy](/privacy#records-of-what-the-assistants-did).
+  </Card>
   <Card title="Mail delivery" icon="mail">
     Configure how your site sends email. See [email](/email).
   </Card>
@@ -38,6 +34,15 @@ Atelier keeps the back-office to just the technical settings that don't belong i
 <Note>
   The back-office is intentionally minimal. Building pages, media, brand, and everything day-to-day happens in the console — not here.
 </Note>
+
+## Your own roles
+
+Besides the roles that come with Atelier you can make your own under **People → Roles**. Updates keep
+them, with their permissions and the people in them.
+
+Updates also keep every permission you **added** to one of Atelier's own roles. A permission you **took
+away** from one of them comes back with the next update. If a group of people should be able to do less,
+make a role of your own for them.
 
 ## Which version am I running?
 
@@ -56,7 +61,7 @@ You'll see one of three things:
 </Tip>
 
 <Tip>
-  If you're not sure where a setting lives, start in the console. Only reach for `/admin` when you need People, AI metering, Mail, or Languages — then use **← Console** to get back to work.
+  If you're not sure where a setting lives, start in the console. Only reach for `/admin` when you need People, AI metering, Assistant records, Mail, or Languages — then use **← Console** to get back to work.
 </Tip>
 
 <CardGroup cols={2}>

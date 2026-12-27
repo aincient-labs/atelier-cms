@@ -89,7 +89,6 @@ describe("stageMenuLink", () => {
   const draft = {
     chrome: { header: {}, footer: {} },
     identity: {},
-    privacy: { font_delivery: "selfhost" },
     menus: { main: tree, footer: [link("Imprint", "/imprint")] },
   } as unknown as ChromeDraft;
 

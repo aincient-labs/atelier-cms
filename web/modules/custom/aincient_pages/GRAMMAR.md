@@ -132,6 +132,25 @@ prefix** (apart from chrome's `site-*`) — so names stay idiomatic.
    same thing on every component and is always the full word (`columns`, never
    `col`). Reusing a prop word across components is the *goal* (consistency); the
    uniqueness rule is about names, not props.
+   How a word looks in the form (label, help, text control) is
+   `Aincient\PageModel\FieldTable`, for people only: a new word needs an entry
+   there too (`FieldTableTest`). Text that can wrap is `multiline`, and its
+   template prints it with `inline_md`, which shows a new line as a line break.
+   Its box has bold, italic and link buttons. `control: icon` is one symbol,
+   from a grid; a component asks for it (`fields: { icon: { control: icon } }`).
+   A prop that some layout ignores says so in its component file
+   (`show_when: { prop: { other_prop: [values] } }`): the form hides it and keeps
+   the value. Declare a `default` in the SDC schema when an unset prop has one
+   fixed result; the form then shows that result, never "(default)".
+
+   A pack describes its own fields in its component file. The SDC schema gives
+   the control (`integer` = a number box with `minimum`/`maximum`, `boolean` = a
+   checkbox, `enum` = a menu worded by `meta:enum`, a list of strings = one per
+   line) and `title` the label; `thirdPartySettings.atelier.fields` overrides
+   label, help, control and options by prop or `rows.field`. Order: `fields`,
+   schema, FieldTable, the name. `PropSchema` also brings stored values to the
+   declared type, so text can never break a typed prop. `pack-validate` warns
+   about a field without a label.
 
 ### Layout model — flat + one bounded `grid` (ratified 2026-06-16)
 Composition is **flat**: full-width sections stacked in order. Layout is

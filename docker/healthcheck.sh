@@ -18,9 +18,22 @@ fail() { printf '[health] FAIL: %s\n' "$*" >&2; exit 1; }
 # ("module not enabled") and a site with pending updates could pass.
 has() { grep -q "$@" <<<"$answer"; }
 
+# Converge's own gate runs inside converge. Anybody else's check (Docker's, every
+# 30 s) must not boot Drupal while converge works, nor converge start meanwhile:
+# this image's code would fill the caches of data that is just put back for
+# another version.
+LOCK_FILE="${AINCIENT_PRIVATE_DIR:-/opt/drupal/private}/converge.lock"
+if [ -z "${AINCIENT_IN_CONVERGE:-}" ] && [ -r "$LOCK_FILE" ]; then
+  exec 8<"$LOCK_FILE"
+  flock -s -n 8 || fail "converge is still at work"
+fi
+
+[ -z "${AINCIENT_IN_CONVERGE:-}" ] && [ -e "$(dirname "${AINCIENT_LOCAL_RESULT:-/run/atelier/converge.result}")/converging" ] \
+  && fail "converge is still at work"
+
 # 0. Not while the entrypoint serves the maintenance page: the database belongs
 #    to another version (entrypoint.sh). Never set during converge's own gate.
-[ -e "${AINCIENT_MAINTENANCE_FLAG:-/run/atelier/maintenance}" ] \
+[ -z "${AINCIENT_IN_CONVERGE:-}" ] && [ -e "${AINCIENT_MAINTENANCE_FLAG:-/run/atelier/maintenance}" ] \
   && fail "maintenance page: this version's code does not match the database (see the converge log)"
 
 # 1. Drupal bootstraps.
@@ -66,6 +79,11 @@ case "$front_status" in
 esac
 if [ "$front_status" -ge 400 ]; then
   front=$($DRUSH cget system.site page.front --format=string 2>/dev/null || echo '?')
+  # The owner switched maintenance mode on. Never so under converge's own gate:
+  # it switches the mode off for the check, and back on after it.
+  if [ "$front_status" = "503" ] && [ "$($DRUSH state:get system.maintenance_mode --format=string 2>/dev/null | tr -d '[:space:]')" = "1" ]; then
+    front_status="maintenance"
+  fi
   # An owner can choose a front page that refuses visitors on purpose or by
   # accident: a page never published (403), or one later deleted (404). That is
   # the site's CONTENT, not a broken site, and it was so before any update, so
@@ -95,6 +113,8 @@ if [ "$front_status" -ge 400 ]; then
     ' 2>/dev/null | sed -n 's/.*FRONTCAUSE=\(.*\)$/\1/p' | tail -1)" || cause=""
   fi
   case "$front_status:$cause" in
+    maintenance:*)
+      printf '[health] WARN: maintenance mode is on, so visitors read "Site under maintenance" — switch it off under Configuration > Maintenance mode when you are ready\n' >&2 ;;
     403:unpublished:*)
       printf '[health] WARN: front page returns HTTP 403 because "%s" (page.front = %s) is not published — a content setting, not a broken site; publish it or choose another front page\n' "${cause#unpublished:}" "$front" >&2 ;;
     404:gone)

@@ -3,8 +3,7 @@ import { PanelBar, Button, NewTabMark, ArrowLeftRightIcon } from "@console/kit";
 import {
   subscribeBrandOverrides,
   subscribeBrandPreviewReload,
-  getBrandOverrides,
-  getPendingFonts,
+  getBrandPaint,
   type BrandOverrides,
   apiUrl,
   getChromeDraft,
@@ -13,14 +12,18 @@ import {
   interceptPreviewLinks,
   injectPreviewScrollbar,
   neutralizePreviewTabbing,
+  brandRoom,
+  DraftRoomContext,
+  WhoIsWriting,
+  WhoNews,
+  request,
 } from "@console/sdk";
 import { applyLogoDraft, syncAutoLogos, type LogoDraft } from "./logo-pick";
 
 /**
- * Same-origin stylesheets for the curated families (family => URL), from the
- * Brand manifest's `font_hrefs`. The brand studio sets it once the manifest
- * loads; until then (or for a family outside the curated set) the preview
- * falls back to Google Fonts.
+ * Stylesheets on this site (family => URL), from the Brand manifest's
+ * `font_hrefs`: the curated families and the brand's downloaded ones. The brand
+ * studio sets it once the manifest loads.
  */
 let localFontHrefs: Record<string, string> = {};
 export function setLocalFontHrefs(map: Record<string, string> | null | undefined): void {
@@ -28,22 +31,13 @@ export function setLocalFontHrefs(map: Record<string, string> | null | undefined
 }
 
 /**
- * The stylesheets that load the staged families: the bundled same-origin file
- * for each curated family, plus one Google Fonts URL for any others. Mirrors
- * BrandRepository::fontLinkHref for the Google part — the names are also
- * validated server-side, and we build the URL ourselves, so this can't carry an
- * injected URL.
+ * The stylesheets that load the staged families, all from this site (0663). A
+ * family that is not here yet has none: it is downloaded on Publish, and the
+ * preview shows the fallback font until then.
  */
 export function fontHrefs(fonts: string[] | null): string[] {
-  if (!fonts || fonts.length === 0) return [];
-  const names = [...new Set(fonts.map((f) => f.trim()).filter(Boolean))];
-  const local = names.filter((f) => localFontHrefs[f]).map((f) => localFontHrefs[f]);
-  const remote = names
-    .filter((f) => !localFontHrefs[f])
-    .map((f) => `family=${f.replace(/ /g, "+")}:wght@400;500;600;700;800`);
-  const out = [...new Set(local)];
-  if (remote.length) out.push(`https://fonts.googleapis.com/css2?${remote.join("&")}&display=swap`);
-  return out;
+  const names = (fonts ?? []).map((f) => f.trim());
+  return [...new Set(names.map((f) => localFontHrefs[f]).filter(Boolean))];
 }
 
 /** Whether the staged draft differs from the saved brand (gates Compare). */
@@ -160,17 +154,12 @@ export function BrandPreview() {
       if (!token) return "";
       const known = urls.get(token);
       if (known !== undefined) return known;
-      try {
-        const res = await fetch(apiUrl(`/media/url?token=${encodeURIComponent(token)}&style=large`), {
-          credentials: "same-origin",
-        });
-        const data = res.ok ? await res.json() : null;
-        const url = typeof data?.url === "string" ? data.url : "";
-        urls.set(token, url);
-        return url;
-      } catch {
-        return "";
-      }
+      const said = await request<{ url?: string }>(apiUrl(`/media/url?token=${encodeURIComponent(token)}&style=large`));
+      // Not reached: asked again with the next change.
+      if (said.kind === "failed") return "";
+      const url = said.kind === "ok" ? (said.data?.url ?? "") : "";
+      urls.set(token, url);
+      return url;
     };
     const onDraft = async (draft: ChromeDraft | null) => {
       const mine = ++seq;
@@ -198,7 +187,7 @@ export function BrandPreview() {
   }, [applyLogos]);
 
   // A preset stages web fonts that can't be expressed as a CSS var. Load the
-  // matching Google Fonts stylesheet into the iframe so the font-family override
+  // matching stylesheet into the iframe so the font-family override
   // actually renders in the chosen typeface (not a fallback) before Publish.
   // Keyed by a data attribute so a cleared/discarded draft removes the link.
   const syncFonts = useCallback(() => {
@@ -207,7 +196,7 @@ export function BrandPreview() {
     // re-runs this once the document settles, so nothing is lost by bailing.
     const doc = frameRef.current?.contentDocument;
     if (!doc?.head) return;
-    const hrefs = fontHrefs(getPendingFonts());
+    const hrefs = fontHrefs(getBrandPaint().fonts);
     // Re-set the font-family overrides once the web fonts finish loading. The
     // font-family token repaints synchronously, but the @font-face files arrive
     // async; without this the preview can paint the fallback and never swap —
@@ -215,7 +204,7 @@ export function BrandPreview() {
     // loads (so the faces are registered) and again on fonts.ready forces the
     // chosen typeface to render.
     const reapplyWhenReady = () => {
-      doc.fonts?.ready.then(() => apply(getBrandOverrides())).catch(() => {});
+      doc.fonts?.ready.then(() => apply(getBrandPaint().tokens)).catch(() => {});
     };
     // One link per stylesheet, keyed by its URL: drop the ones the draft no
     // longer needs, add the missing ones.
@@ -240,17 +229,18 @@ export function BrandPreview() {
   // the token overrides and the font link in sync with the draft — and tracks
   // whether there's any diff at all (the Compare toggle's enabled state).
   useEffect(() => {
-    const recompute = (ov: BrandOverrides) => setHasDiff(draftHasDiff(ov, getPendingFonts()));
+    const recompute = (ov: BrandOverrides) => setHasDiff(draftHasDiff(ov, getBrandPaint().fonts));
     // A draft staged before this preview mounted had no subscriber to emit into,
     // so adopt it now — flag AND paint (see primePreviewFromDraft).
     primePreviewFromDraft({
-      getOverrides: getBrandOverrides,
-      getFonts: getPendingFonts,
+      getOverrides: () => getBrandPaint().tokens,
+      getFonts: () => getBrandPaint().fonts,
       apply,
       syncFonts,
       setHasDiff,
     });
-    return subscribeBrandOverrides((ov) => {
+    return subscribeBrandOverrides(() => {
+      const ov = getBrandPaint().tokens;
       apply(ov);
       syncFonts();
       recompute(ov);
@@ -297,7 +287,7 @@ export function BrandPreview() {
   // fonts on top so the preview survives navigation/reload within the demo page.
   const onLoad = useCallback(() => {
     applied.current = new Set();
-    apply(getBrandOverrides());
+    apply(getBrandPaint().tokens);
     syncFonts();
     // Each (re)load is a fresh document; following a link would navigate the
     // frame off /demo/brand and lose the live override overlay. Block it.
@@ -351,11 +341,14 @@ export function BrandPreview() {
   }, []);
 
   return (
+    <DraftRoomContext.Provider value={brandRoom}>
     <div className="ain-preview" data-testid="studio-preview" data-studio="design_system">
       <PanelBar
         title="Live preview"
+        className="ain-panelbar--who"
         actions={
           <>
+            <WhoIsWriting />
             <Button
               size="sm"
               className="ain-preview__compare"
@@ -377,6 +370,7 @@ export function BrandPreview() {
           </>
         }
       />
+      <WhoNews />
       {/* The stage is the iframe's positioning context: `.ain-preview__frame`
           is `position: absolute; inset: 0` (a contract shared with the
           double-buffered page preview), so without this `position: relative`
@@ -436,5 +430,6 @@ export function BrandPreview() {
         )}
       </div>
     </div>
+    </DraftRoomContext.Provider>
   );
 }

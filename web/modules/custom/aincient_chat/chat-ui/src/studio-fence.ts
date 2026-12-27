@@ -14,7 +14,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
  *   - the three console roots: `@console/kit` (primitives), `@console/sdk`
  *     (console hooks), `@console/aui` (the chat-runtime facade);
  *   - `react` / `react-dom` and their subpaths;
- *   - and, in a `*.test.ts(x)` file only, `vitest` and `@testing-library/*`.
+ *   - and, in a `*.test.ts(x)` file only, `vitest`, `@testing-library/*` and node's files (for shared examples).
  *
  * Everything else is an offender — another studio (`@studio/…`, or a relative
  * path that climbs into one), console internals, any other npm package. A
@@ -52,6 +52,9 @@ export type Offender = { path: string; specifier: string; why: string };
 /** The one console file allowed to import from the studio tier, relative to `src/`. */
 export const GENERATED_REGISTRY = "studio-registry.generated.ts";
 
+/** What only a test file may import. */
+const TEST_ONLY = new Set(["vitest", "node:fs", "node:path"]);
+
 /**
  * Console files `src/kit/` may still import, relative to `src/`, extensionless.
  * Frozen at the skeleton extraction (plans/studio-modules.md: the kit is pulled
@@ -61,6 +64,7 @@ export const GENERATED_REGISTRY = "studio-registry.generated.ts";
  */
 export const KIT_BACKREFS_ALLOWED: ReadonlySet<string> = new Set([
   "aui", // data-table + error-boundary: the chat-runtime facade for the tool-UI factory
+  "turn-queue", // data-table: a row that says something in the conversation
   "flow", // data-table: flow/step types for the table's row actions
   "studios", // data-table: studio ids for row deep links
   "console-url", // data-table: deep-link building
@@ -68,6 +72,8 @@ export const KIT_BACKREFS_ALLOWED: ReadonlySet<string> = new Set([
   "url-sync", // data-table: in-place page navigation
   "page-state", // data-table: loading a document from a row
   "console-config", // reference-field: injected API base
+  "ask", "request", // the request service (docs/requests.md): the one way to the server, for the kit as well
+  "uploads", // reference-field: a picture is sent once, through the request service
 ]);
 
 /**
@@ -113,7 +119,7 @@ function studioVerdict(file: string, spec: string, uiDir: string, tier: string):
   }
   if (CONSOLE_ROOTS.some((r) => under(spec, r))) return null;
   if (RUNTIME.some((r) => under(spec, r))) return null;
-  if (isTest(file) && (spec === "vitest" || spec.startsWith("@testing-library/"))) return null;
+  if (isTest(file) && (TEST_ONLY.has(spec) || spec.startsWith("@testing-library/"))) return null;
   if (under(spec, "@studio")) return `imports another studio — studios never depend on each other; ${STUDIO_ADVICE}`;
   return `is not an allowed import — ${STUDIO_ADVICE}`;
 }
@@ -146,7 +152,7 @@ export const KIT_DEPENDENCIES: readonly string[] = ["radix-ui"];
 function kitVerdict(file: string, spec: string, roots: FenceRoots): string | null {
   if (RUNTIME.some((r) => under(spec, r))) return null;
   if (KIT_DEPENDENCIES.some((r) => under(spec, r))) return null;
-  if (isTest(file) && (spec === "vitest" || spec.startsWith("@testing-library/"))) return null;
+  if (isTest(file) && (TEST_ONLY.has(spec) || spec.startsWith("@testing-library/"))) return null;
   const advice = `src/kit/ may import only kit files, react, KIT_DEPENDENCIES and KIT_BACKREFS_ALLOWED (studio-fence.ts).`;
   if (!spec.startsWith(".")) return `is not an allowed import — ${advice}`;
   const target = resolve(dirname(file), spec);

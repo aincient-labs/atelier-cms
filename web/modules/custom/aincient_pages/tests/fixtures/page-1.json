@@ -1,0 +1,366 @@
+[
+  {
+    "type": "landing",
+    "title": "Page title",
+    "meta": {
+      "description": "Meta description",
+      "canonical_url": "https://example.com/about",
+      "og_title": "Shared title",
+      "og_description": "Shared description",
+      "og_image": "https://example.com/a.png"
+    },
+    "teaser": {
+      "title": "Teaser title",
+      "description": "Teaser text",
+      "image": "media:1"
+    },
+    "sections": [
+      {
+        "component": "hero",
+        "props": {
+          "tone": "muted",
+          "eyebrow": "Hero eyebrow",
+          "heading": "Hero heading",
+          "subheading": "Hero subheading",
+          "variant": "split",
+          "fit": "crop",
+          "image": "media:1",
+          "cta_label": "Hero button",
+          "cta_url": "/about",
+          "secondary_label": "Hero second button",
+          "secondary_url": "/contact",
+          "anchor": "top"
+        }
+      },
+      {
+        "component": "accordion",
+        "props": {
+          "tone": "muted",
+          "eyebrow": "Accordion eyebrow",
+          "heading": "Accordion heading",
+          "subheading": "Accordion subheading",
+          "exclusive": true,
+          "panels": [
+            {
+              "label": "Accordion panel",
+              "open": true,
+              "blocks": [
+                {
+                  "component": "markdown",
+                  "props": {
+                    "markdown": "Accordion text"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "component": "banner",
+        "props": {
+          "tone": "muted",
+          "eyebrow": "Banner eyebrow",
+          "heading": "Banner heading",
+          "subheading": "Banner subheading",
+          "cta_label": "Banner button",
+          "cta_url": "/about"
+        }
+      },
+      {
+        "component": "collection",
+        "props": {
+          "tone": "muted",
+          "eyebrow": "Collection eyebrow",
+          "heading": "Collection heading",
+          "subheading": "Collection subheading",
+          "columns": 3,
+          "mode": "strip",
+          "source": "blog",
+          "sort": "newest",
+          "limit": 3,
+          "per_page": 6,
+          "cta_label": "Collection button",
+          "cta_url": "/about"
+        }
+      },
+      {
+        "component": "content",
+        "props": {
+          "tone": "muted",
+          "eyebrow": "Content eyebrow",
+          "heading": "Content heading",
+          "subheading": "Content subheading",
+          "variant": "image-left",
+          "body": "Content body",
+          "image": "media:1",
+          "fit": "whole",
+          "cta_label": "Content button",
+          "cta_url": "/about"
+        }
+      },
+      {
+        "component": "divider",
+        "props": {
+          "variant": "label",
+          "tone": "muted",
+          "label": "Divider label"
+        }
+      },
+      {
+        "component": "embed",
+        "props": {
+          "tone": "muted",
+          "eyebrow": "Embed eyebrow",
+          "heading": "Embed heading",
+          "subheading": "Embed subheading",
+          "entity": "media:1"
+        }
+      },
+      {
+        "component": "faq",
+        "props": {
+          "tone": "muted",
+          "eyebrow": "Faq eyebrow",
+          "heading": "Faq heading",
+          "subheading": "Faq subheading",
+          "questions": [
+            {
+              "question": "Faq question",
+              "answer": "Faq answer"
+            }
+          ]
+        }
+      },
+      {
+        "component": "features",
+        "props": {
+          "tone": "muted",
+          "eyebrow": "Features eyebrow",
+          "heading": "Features heading",
+          "subheading": "Features subheading",
+          "card_tone": "brand",
+          "columns": 3,
+          "features": [
+            {
+              "icon": "star",
+              "title": "Feature title",
+              "body": "Feature body",
+              "cta_label": "Feature button",
+              "cta_url": "/about"
+            }
+          ]
+        }
+      },
+      {
+        "component": "gallery",
+        "props": {
+          "tone": "muted",
+          "eyebrow": "Gallery eyebrow",
+          "heading": "Gallery heading",
+          "subheading": "Gallery subheading",
+          "variant": "grid",
+          "columns": 3,
+          "lightbox": true,
+          "fit": "crop",
+          "images": [
+            {
+              "image": "media:1",
+              "caption": "Gallery caption"
+            }
+          ]
+        }
+      },
+      {
+        "component": "grid",
+        "props": {
+          "tone": "muted",
+          "eyebrow": "Grid eyebrow",
+          "heading": "Grid heading",
+          "subheading": "Grid subheading",
+          "columns": 3,
+          "cards": [
+            {
+              "title": "Card title",
+              "body": "Card body",
+              "icon": "star",
+              "image": "media:1",
+              "cta_label": "Card button",
+              "cta_url": "/about"
+            }
+          ]
+        }
+      },
+      {
+        "component": "image",
+        "props": {
+          "tone": "muted",
+          "image": "media:1",
+          "fit": "crop",
+          "caption": "Image caption"
+        }
+      },
+      {
+        "component": "logos",
+        "props": {
+          "tone": "muted",
+          "heading": "Logos heading",
+          "size": "medium",
+          "logos": [
+            {
+              "name": "Logo name",
+              "image": "media:1",
+              "url": "/about"
+            }
+          ]
+        }
+      },
+      {
+        "component": "markdown",
+        "props": {
+          "tone": "muted",
+          "markdown": "Markdown text"
+        }
+      },
+      {
+        "component": "newsletter",
+        "props": {
+          "tone": "muted",
+          "heading": "Newsletter heading",
+          "subheading": "Newsletter subheading",
+          "cta_label": "Newsletter button",
+          "placeholder": "Newsletter placeholder"
+        }
+      },
+      {
+        "component": "pricing",
+        "props": {
+          "tone": "muted",
+          "eyebrow": "Pricing eyebrow",
+          "heading": "Pricing heading",
+          "subheading": "Pricing subheading",
+          "card_tone": "brand",
+          "fit": "crop",
+          "columns": 3,
+          "tiers": [
+            {
+              "name": "Tier name",
+              "image": "media:1",
+              "price": "Tier price",
+              "period": "Tier period",
+              "description": "Tier description",
+              "features": [
+                "Tier feature"
+              ],
+              "featured": true,
+              "cta_label": "Tier button",
+              "cta_url": "/about"
+            }
+          ]
+        }
+      },
+      {
+        "component": "slides",
+        "props": {
+          "height": "full",
+          "autoplay": true,
+          "slides": [
+            {
+              "image": "media:1",
+              "eyebrow": "Slide eyebrow",
+              "heading": "Slide heading",
+              "body": "Slide body",
+              "cta_label": "Slide button",
+              "cta_url": "/about",
+              "secondary_label": "Slide second button",
+              "secondary_url": "/contact"
+            }
+          ]
+        }
+      },
+      {
+        "component": "stats",
+        "props": {
+          "tone": "muted",
+          "items": [
+            {
+              "value": "42",
+              "label": "Stat label"
+            }
+          ]
+        }
+      },
+      {
+        "component": "team",
+        "props": {
+          "tone": "muted",
+          "eyebrow": "Team eyebrow",
+          "heading": "Team heading",
+          "subheading": "Team subheading",
+          "card_tone": "brand",
+          "columns": 3,
+          "members": [
+            {
+              "name": "Member name",
+              "role": "Member role",
+              "bio": "Member bio",
+              "avatar": "media:1"
+            }
+          ]
+        }
+      },
+      {
+        "component": "testimonials",
+        "props": {
+          "tone": "muted",
+          "eyebrow": "Testimonials eyebrow",
+          "heading": "Testimonials heading",
+          "subheading": "Testimonials subheading",
+          "card_tone": "brand",
+          "columns": 3,
+          "quotes": [
+            {
+              "quote": "Quote text",
+              "author": "Quote author",
+              "role": "Quote role",
+              "avatar": "media:1"
+            }
+          ]
+        }
+      },
+      {
+        "component": "cta",
+        "props": {
+          "tone": "brand",
+          "heading": "Closing heading",
+          "subheading": "Closing subheading",
+          "cta_label": "Closing button",
+          "cta_url": "/about"
+        }
+      }
+    ]
+  },
+  {
+    "type": "blog",
+    "title": "Post title",
+    "meta": {
+      "description": "Meta description",
+      "canonical_url": "https://example.com/about",
+      "og_title": "Shared title",
+      "og_description": "Shared description",
+      "og_image": "https://example.com/a.png"
+    },
+    "teaser": {
+      "title": "Teaser title",
+      "description": "Teaser text",
+      "image": "media:1"
+    },
+    "category": "Post category",
+    "lead": "Post lead",
+    "author": "Post author",
+    "author_bio": "Post author bio",
+    "date": "2026-12-25",
+    "cover": "media:1",
+    "body_md": "Post body"
+  }
+]

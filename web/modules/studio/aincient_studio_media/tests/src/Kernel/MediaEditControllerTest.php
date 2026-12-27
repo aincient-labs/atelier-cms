@@ -47,6 +47,7 @@ final class MediaEditControllerTest extends KernelTestBase {
       'aincient_studio_media.media_save' => '/atelier/media/{media}',
       'aincient_studio_media.media_replace' => '/atelier/media/{media}/file',
       'aincient_studio_media.media_replace_from' => '/atelier/media/{media}/replace-from',
+      'aincient_studio_media.media_usage' => '/atelier/media/{media}/usage',
       'aincient_studio_media.media_delete' => '/atelier/media/{media}/delete',
       'aincient_studio_media.media_discard' => '/atelier/media/{media}/discard',
       'aincient_studio_media.media_restore' => '/atelier/media/{media}/restore',

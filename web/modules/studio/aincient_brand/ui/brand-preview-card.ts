@@ -17,6 +17,8 @@ export type BrandCardCopySource = {
   tokens?: Record<string, string>;
   fonts?: string[];
   reset?: boolean;
+  /** What the server wrote into the shared draft. */
+  written?: { changes: readonly unknown[]; stopped: unknown };
   __historical?: boolean;
 };
 
@@ -26,6 +28,15 @@ export function brandPreviewCardText(payload: BrandCardCopySource): {
   note: string;
 } {
   const historical = payload.__historical === true;
+  const { written } = payload;
+  if (written) {
+    const n = written.changes.length;
+    return {
+      historical,
+      label: n === 0 ? "Nothing changed in the draft" : `${reverts(payload) ? "Took back" : "Changed in the draft"} · ${n} change${n === 1 ? "" : "s"}`,
+      note: historical ? "changed earlier" : n === 0 ? "The brand is as it was" : "Not live yet: Publish in Identity puts it on the site",
+    };
+  }
   const { count, reset } = Array.isArray(payload.commands)
     ? countCommands(payload.commands)
     : // remove after 0.18 — old {tokens,fonts,reset} payload (stored cards)
@@ -40,6 +51,8 @@ export function brandPreviewCardText(payload: BrandCardCopySource): {
       : "Preview only — Publish in the room to apply it site-wide",
   };
 }
+
+const reverts = (payload: BrandCardCopySource): boolean => payload.commands?.length === 1 && payload.commands[0].verb === "reset";
 
 /** Changes in a command batch, counted the way the legacy payload was: one per token, one per font. */
 function countCommands(commands: readonly { verb: string; args?: unknown }[]): { count: number; reset: boolean } {

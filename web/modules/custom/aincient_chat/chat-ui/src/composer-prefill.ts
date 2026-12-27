@@ -21,8 +21,7 @@ import type { StudioKey } from "./studios";
  * NEVER AUTO-SENDS. Landing in a new room mid-turn is the user's decision to
  * make; we hand them their words back, not a running agent.
  *
- * CONSUMED ONCE, THEN GONE — the write/recall/forget discipline of
- * `page-lock.ts`, but stricter: {@link takeComposerPrefill} forgets the staged
+ * CONSUMED ONCE, THEN GONE: {@link takeComposerPrefill} forgets the staged
  * sentence on EVERY call, match or not, so a hop to a different room than the
  * one staged drops it rather than leaving it to surface later. A stale sentence
  * reappearing is a worse bug than the empty composer this fixes.

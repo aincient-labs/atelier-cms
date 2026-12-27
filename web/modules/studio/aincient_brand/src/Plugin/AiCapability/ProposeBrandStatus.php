@@ -80,13 +80,8 @@ final class ProposeBrandStatus extends CapabilityBase implements ExecutableCapab
    * the card so the user sees what the agent suggested.
    */
   public function execute(): void {
-    // Gate on the same permission the sibling brand tools use (aincient_brand
-    // stays within its own dependency cone — it must not reach for the
-    // aincient_chat-minted per-studio permission). The real security boundary is
-    // the confirm POST to /atelier/brand/status, which enforces
-    // `use aincient studio design_system`; a user without it would see the card
-    // but the write would 403.
-    if (!$this->currentUser->hasPermission('administer aincient pages')) {
+    // The same as the confirm POST to /atelier/brand/status, which does the write.
+    if (!self::mayUseStudio($this->currentUser, 'design_system')) {
       $this->result = 'Error: you do not have permission to change the brand status.';
       return;
     }

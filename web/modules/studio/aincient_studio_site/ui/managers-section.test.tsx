@@ -28,7 +28,7 @@ let calls: Call[] = [];
 let routes: Record<string, (body: unknown) => { status?: number; json?: unknown; text?: string }>;
 
 function response(status: number, json: unknown, text = ""): Response {
-  return { ok: status >= 200 && status < 300, status, json: async () => json, text: async () => text } as unknown as Response;
+  return new Response(json === undefined ? text : JSON.stringify(json), { status });
 }
 
 beforeEach(() => {
@@ -103,7 +103,7 @@ describe("ManagersSection", () => {
     const post = calls.find((c) => c.path === "/managers/revoke");
     expect(post?.init?.method).toBe("POST");
     expect(JSON.parse(String(post?.init?.body))).toEqual({ id: "0000000000bb" });
-    expect((post?.init?.headers as Record<string, string>)["X-CSRF-Token"]).toBe("tok-123");
+    expect(new Headers(post?.init?.headers).get("X-CSRF-Token")).toBe("tok-123");
   });
 
   it("posts nothing when the confirm is declined", async () => {
@@ -120,6 +120,31 @@ describe("ManagersSection", () => {
     render(<ManagersSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Revoke Old phone" }));
     await screen.findByText("Another revoke is still waiting for the engine.");
+  });
+
+  it("says when the list could not be loaded, and loads it on Try again; a refusal shows nothing", async () => {
+    routes["/managers"] = () => ({ status: 500 });
+    const { unmount } = render(<ManagersSection />);
+    expect((await screen.findByRole("alert")).textContent).toContain("could not be loaded");
+    routes["/managers"] = () => ({ json: { state: "ok", pairings: [pairing("0000000000bb", "Old phone")] } });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("Old phone");
+    unmount();
+    calls = [];
+    routes["/managers"] = () => ({ status: 403, json: {} });
+    const { container } = render(<ManagersSection />);
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    await waitFor(() => expect(container.textContent).toBe(""));
+  });
+
+  it("no answer to a revoke: says that it may have been sent, and looks", async () => {
+    routes["/managers"] = () => ({ json: { state: "ok", pairings: [pairing("0000000000bb", "Old phone")] } });
+    routes["/managers/revoke"] = () => {
+      throw new TypeError("Failed to fetch");
+    };
+    render(<ManagersSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke Old phone" }));
+    await screen.findByText(/may have been sent/);
   });
 
   it("shows an honest error for an unreadable list", async () => {

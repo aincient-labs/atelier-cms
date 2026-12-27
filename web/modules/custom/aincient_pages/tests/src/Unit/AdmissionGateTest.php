@@ -108,6 +108,27 @@ final class AdmissionGateTest extends UnitTestCase {
   }
 
   /**
+   * A form that would read like code is a warning, never a rejection (0667).
+   */
+  public function testFormAdvice(): void {
+    $def = self::def('promo', self::section([
+      'props' => ['heading' => '', 'claim' => '', 'offer' => '', 'stops' => '[{place,title}]'],
+      'prop_vocab' => ['claim' => 'x', 'offer' => 'x', 'stops' => 'x'],
+      'fields' => ['offer' => ['label' => 'Offer', 'control' => 'textarea'], 'gone' => ['label' => 'Gone']],
+      'show_when' => ['claim' => ['heading_typo' => ['a']]],
+    ]), ['props' => ['properties' => ['stops' => ['type' => 'array', 'title' => 'Stops', 'items' => ['type' => 'object', 'properties' => []]]]]]);
+    $verdict = AdmissionGate::check([$def])[$def['provider'] . ':promo'];
+    $this->assertSame([], $verdict['errors']);
+    $messages = implode("\n", $verdict['warnings']);
+    foreach (['field "claim" has no label', 'field "stops.place" has no label', 'fields.offer.control is not one of', 'fields.gone names no field', 'show_when.claim can never be met (heading_typo)'] as $expected) {
+      $this->assertStringContainsString($expected, $messages);
+    }
+    foreach (['"heading" has no label', '"stops" has no label', '"stops.title" has no label'] as $unexpected) {
+      $this->assertStringNotContainsString($unexpected, $messages);
+    }
+  }
+
+  /**
    * A variant hinted to the agent but absent from the SDC schema enum would
    * make the clamp write a value the SDC 500s on — rejected.
    */
@@ -244,6 +265,19 @@ final class AdmissionGateTest extends UnitTestCase {
     $this->assertSame('section', $verdict['tier']);
     $this->assertSame([], $verdict['errors']);
     $this->assertSame([], $verdict['warnings']);
+  }
+
+  /**
+   * A prop hint that is no text is taken as none, and named; `heading:` with
+   * nothing after it is what people write for none.
+   */
+  public function testAPropHintThatIsNoText(): void {
+    $verdict = self::verdict([self::def('promo', self::section(['props' => ['heading' => ['a'], 'body' => 5]]))], 'promo');
+    $this->assertSame([], $verdict['errors']);
+    $said = implode("\n", $verdict['warnings']);
+    $this->assertStringContainsString('the hint of prop "heading" is no text', $said);
+    $this->assertStringContainsString('the hint of prop "body" is no text', $said);
+    $this->assertSame([], self::verdict([self::def('promo', self::section(['props' => ['heading' => NULL]]))], 'promo')['warnings']);
   }
 
   /**

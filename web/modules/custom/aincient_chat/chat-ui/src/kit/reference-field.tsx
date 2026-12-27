@@ -1,3 +1,4 @@
+import { ask } from "../ask";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Button } from "./button";
@@ -9,7 +10,11 @@ import { filterPages, usePageIndex } from "./page-index";
 import { Popover } from "./popover";
 import { Skeleton } from "./skeleton";
 import { apiUrl } from "../console-config";
+import { acceptOf, uploadPicture } from "../uploads";
+import { watchOpenDoc } from "../page-state";
+import { FailedState } from "./failed-state";
 import { LoadingState } from "./loading-state";
+import { useLoad } from "./use-load";
 import { Notice } from "./notice";
 
 /**
@@ -33,7 +38,6 @@ import { Notice } from "./notice";
 
 const SEARCH_URL = apiUrl("/reference/search");
 const RESOLVE_URL = apiUrl("/reference/resolve");
-const UPLOAD_URL = apiUrl("/media/upload");
 
 /** The uniform shape every reference resolves to (mirrors ReferenceDescriptor.php). */
 export type ReferenceDescriptor = {
@@ -150,8 +154,7 @@ export function ReferenceField({
     if (current === "") return;
     let live = true;
     const t = window.setTimeout(() => {
-      fetch(`${RESOLVE_URL}?token=${encodeURIComponent(current)}`, { credentials: "same-origin" })
-        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      ask<any>(`${RESOLVE_URL}?token=${encodeURIComponent(current)}`)
         .then((data) => live && setResolved({ token: current, item: (data?.item as ReferenceDescriptor | null) ?? null }))
         .catch(() => live && setResolved({ token: current, item: null }));
     }, 200);
@@ -360,7 +363,8 @@ function TokenDialog({
         setCopied(true);
         window.setTimeout(() => setCopied(false), 1200);
       })
-      .catch(() => {});
+      // Refused by the browser: the token stands beside it, to be copied by hand.
+      .catch(() => undefined);
   };
   return (
     <Dialog
@@ -501,51 +505,35 @@ function ReferencePicker({
   // A new search starts from the first batch.
   useEffect(() => setShown(PICKER_BATCH), [query, typesKey]);
 
+  // One more than shown, so the reply says whether there is a next batch.
+  const key = new URLSearchParams({ types: typesKey, limit: String(shown + 1), ...(query.trim() ? { q: query.trim() } : {}) }).toString();
+  const cached = searchCache.get(key);
   useEffect(() => {
-    const q = query.trim();
-    // One more than shown, so the reply says whether there is a next batch.
-    const params = new URLSearchParams({ types: typesKey, limit: String(shown + 1) });
-    if (q) params.set("q", q);
-    const key = params.toString();
-    const cached = searchCache.get(key);
     if (cached) setItems(cached);
-    const controller = new AbortController();
-    const t = window.setTimeout(
-      () => {
-        fetch(`${SEARCH_URL}?${key}`, { credentials: "same-origin", signal: controller.signal })
-          .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-          .then((data) => {
-            const rows: ReferenceDescriptor[] = Array.isArray(data?.items) ? data.items : [];
-            searchCache.set(key, rows);
-            setItems(rows);
-            setError(null);
-          })
-          .catch((e) => {
-            if (!controller.signal.aborted) setError(String(e));
-          });
-      },
-      cached ? 0 : 180,
-    );
-    return () => {
-      window.clearTimeout(t);
-      controller.abort();
-    };
-  }, [query, typesKey, shown]);
+  }, [cached]);
+  const { missing } = useLoad(
+    (signal) => ask<{ items?: ReferenceDescriptor[] }>(`${SEARCH_URL}?${key}`, { signal }),
+    (data) => {
+      const rows = Array.isArray(data?.items) ? data.items : [];
+      searchCache.set(key, rows);
+      setItems(rows);
+    },
+    [key],
+    cached ? 0 : 180,
+  );
 
   const upload = useCallback(
     async (file: File) => {
+      const here = watchOpenDoc();
       setUploading(true);
       setError(null);
       try {
-        const body = new FormData();
-        body.append("file", file);
-        const res = await fetch(UPLOAD_URL, { method: "POST", credentials: "same-origin", body });
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data?.item?.token) throw new Error(data?.error ?? `HTTP ${res.status}`);
+        const token = await uploadPicture(file);
         clearReferenceSearchCache();
-        onPick(data.item.token as string);
+        // Never into the page that was opened meanwhile.
+        if (here()) onPick(token);
       } catch (e) {
-        setError(`Upload failed: ${e instanceof Error ? e.message : e}`);
+        setError(`Not uploaded. ${e instanceof Error ? e.message : e}`);
       } finally {
         setUploading(false);
       }
@@ -589,7 +577,7 @@ function ReferencePicker({
             <span>{createLabel}</span>
           </button>
         )}
-        {allowUpload && <input ref={fileInput} type="file" accept="image/*" hidden onChange={onFile} />}
+        {allowUpload && <input ref={fileInput} type="file" accept={acceptOf("picture")} hidden onChange={onFile} />}
       </div>
 
       {error && <p className="ain-mediapick__error">{error}</p>}
@@ -601,7 +589,9 @@ function ReferencePicker({
         </button>
       )}
 
-      {items === null ? (
+      {missing ? (
+        <FailedState {...missing}>The library could not be loaded.</FailedState>
+      ) : items === null ? (
         <LoadingState variant="fields" label="Loading the library" rows={2} className="ain-mediapick__loading" />
       ) : items.length === 0 ? (
         <p className="ain-mediapick__empty">{query.trim() ? "Nothing matches." : "Nothing here yet."}</p>

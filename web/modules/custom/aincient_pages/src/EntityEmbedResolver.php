@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\aincient_pages;
 
 use Aincient\PageModel\ComponentCatalog;
+use Aincient\PageModel\LinkAddress;
 use Drupal\Component\Plugin\PluginManagerInterface;
 use Drupal\Core\Cache\Cache;
 use Drupal\Core\Config\ConfigFactoryInterface;
@@ -198,6 +199,11 @@ final class EntityEmbedResolver {
         continue;
       }
       $token = trim($value);
+      if (!LinkAddress::isSafe($token)) {
+        // Stored before links were checked: no visitor gets to click it.
+        unset($props[$key], $props[ComponentCatalog::LINK_LABELS[$key] ?? '']);
+        continue;
+      }
       if (!$this->isToken($token)) {
         // A RAW href (a typed path, an external URL, a fragment). Only an
         // internal root-relative path changes, and only on a multilingual site:

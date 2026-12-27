@@ -45,11 +45,11 @@
  *
  * THE ONE EXEMPTION
  *
- * `App.tsx` may keep importing the layout primitives (`ThreadPrimitive.*`,
+ * `App.tsx` and `conversation.tsx` may keep importing the layout primitives (`ThreadPrimitive.*`,
  * `MessagePrimitive.*`, `ComposerPrimitive.*`, `ActionBarPrimitive.*`,
  * `ThreadListPrimitive.*`, `AssistantRuntimeProvider`, `MarkdownTextPrimitive`)
  * directly. Those are compound-component namespaces used for markup, re-exporting
- * them would buy nothing but indirection, and `App.tsx` is ours and is never
+ * them would buy nothing but indirection, and both are ours and never
  * plugin-facing. That exemption is deliberate, it is recorded here and enforced by
  * `seam.test.ts`, and it does not extend to anything else — App.tsx takes its
  * HOOKS from this module like everyone else.
@@ -57,8 +57,9 @@
  * `seam.test.ts` fails the build if any other file imports `@assistant-ui`.
  */
 
+import { tellFailed } from "../console-notice";
 import { useMemo } from "react";
-import { useAui, useAuiState, type AssistantClient, type AssistantState } from "@assistant-ui/react";
+import { useAui, useAuiState, type AssistantClient, type AssistantState, type ThreadMessageLike } from "@assistant-ui/react";
 
 /**
  * Scope types are derived from the client, never imported by name.
@@ -134,6 +135,8 @@ export type ThreadListSnapshot = {
 export interface ConsoleChat {
   /** The open thread, read NOW (not reactive — pair with {@link subscribe}). */
   activeThread(): ThreadEntry;
+  /** The open thread's backend id; a new one gets its id now. */
+  claimThread(): Promise<string>;
   /** Any thread by local id; undefined when the list doesn't know it. */
   threadById(id: string): ThreadEntry | undefined;
   /** The list, read NOW. */
@@ -158,7 +161,14 @@ export interface ConsoleChat {
 export interface ConsoleThread {
   append(message: Parameters<Scope<"thread">["append"]>[0]): void;
   getState(): ThreadSnapshot;
+  /** Its messages, also right after an import; `getState()` follows only with
+   *  the next render. */
+  messages(): ThreadMessageLike[];
   import(repository: Parameters<Scope<"thread">["import"]>[0]): void;
+  /** Stop the answer being written, as the composer's Stop button does. */
+  cancelRun(): void;
+  /** Begin an answer below the last message, without a new one. */
+  follow(): void;
 }
 
 /** The composer, for the few controls that drive it imperatively. */
@@ -185,6 +195,10 @@ export function useConsoleChat(): ConsoleChat {
   return useMemo<ConsoleChat>(
     () => ({
       activeThread: () => aui.threads().item("main").getState(),
+      claimThread: async () => {
+        const item = aui.threads().item("main");
+        return item.getState().remoteId ?? (await item.initialize()).remoteId;
+      },
       threadById: (id) => aui.threads().getState().threadItems.find((t) => t.id === id),
       threadList: () => {
         const s = aui.threads().getState();
@@ -239,6 +253,15 @@ export function useConsoleThread(): ConsoleThread {
       append: (message) => aui.thread().append(message),
       getState: () => aui.thread().getState(),
       import: (repository) => aui.thread().import(repository),
+      cancelRun: () => aui.thread().cancelRun(),
+      messages: () => {
+        const { headId, messages } = aui.thread().export();
+        const all = new Map(messages.map((m) => [m.message.id, m]));
+        const line: ThreadMessageLike[] = [];
+        for (let at = all.get(headId ?? ""); at; at = all.get(at.parentId ?? "")) line.unshift(at.message as ThreadMessageLike);
+        return line;
+      },
+      follow: () => aui.thread().startRun({ parentId: aui.thread().export().headId ?? null }),
     }),
     [aui],
   );
@@ -270,8 +293,9 @@ export function useThreadListEntryHandle(): ConsoleThreadEntry {
     () => ({
       getState: () => aui.threadListItem().getState(),
       initialize: () => aui.threadListItem().initialize(),
-      archive: () => void aui.threadListItem().archive(),
-      delete: () => void aui.threadListItem().delete(),
+      // One that did not go comes back into the list.
+      archive: () => void Promise.resolve(aui.threadListItem().archive()).catch(tellFailed("The conversation could not be archived; it is in the list again.")),
+      delete: () => void Promise.resolve(aui.threadListItem().delete()).catch(tellFailed("The conversation could not be deleted; it is in the list again.")),
     }),
     [aui],
   );
@@ -299,21 +323,3 @@ export const useThreadListState = <T,>(select: (list: ThreadListSnapshot) => T):
 
 export const useThreadListEntry = <T,>(select: (thread: ThreadEntry) => T): T =>
   useAuiState((s) => select(s.threadListItem));
-
-/**
- * Send the user's words as a turn.
- *
- * Three widgets had this exact object literal inlined. It is the same path the
- * composer takes, so a turn sent from a card is indistinguishable from one the
- * reader typed — which is the point: the transcript stays the single record of
- * what was asked.
- *
- * Deliberately no `metadata` argument. The sites that carry one (the interrupt
- * card's hitlAction, Checks' fixAction) are marking a turn as an ACTION rather
- * than typed words, which is a different thing to say; they keep `.append` on the
- * `ConsoleThread` handle until we know what that vocabulary should be called.
- */
-export function sendTurn(thread: ConsoleThread, text: string): void {
-  thread.append({ role: "user", content: [{ type: "text", text }] });
-}
-

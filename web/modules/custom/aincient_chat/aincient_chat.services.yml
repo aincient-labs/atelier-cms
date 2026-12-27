@@ -117,6 +117,7 @@ services:
     arguments:
       - '@entity_type.manager'
       - '@logger.channel.aincient_chat'
+      - '@aincient_chat.turn_pipelines'
 
   # Names a thread after its first exchange (study 02, Plate 8): the outcome in
   # ≤5 words via the FAST model role, stored in session metadata. Every failure
@@ -127,6 +128,7 @@ services:
       - '@aincient_chat.thread_store'
       - '@aincient_core.inference.gateway'
       - '@logger.channel.aincient_chat'
+      - '@aincient_core.inference.deadline'
 
   # The non-agent flow dispatch seam (async / long-running / HITL). Backed by
   # FlowDrop's interrupt engine (ChoiceNode HITL); falls back gracefully when
@@ -141,6 +143,57 @@ services:
       - '@aincient_chat.turn_pipelines'
       - '@aincient_chat.turn_recap_recorder'
       - '@aincient_chat.docs_answer_verifier'
+      - '@aincient_chat.turn_control'
+      - '@aincient_chat.turn_records'
+      - '@aincient_chat.turn_reply'
+
+  # What became of each turn: a row per number (docs/chat-turns.md).
+  aincient_chat.turn_records:
+    class: Drupal\aincient_chat\Chat\TurnRecords
+    arguments: ['@database', '@datetime.time']
+  # The turn this request runs: its locks, its row, the wish to stop it.
+  aincient_chat.turn_control:
+    class: Drupal\aincient_chat\Chat\TurnControl
+    arguments: ['@database', '@aincient_chat.turn_records']
+  # Who may start a turn, and what became of one.
+  aincient_chat.turn_door:
+    class: Drupal\aincient_chat\Chat\TurnDoor
+    arguments:
+      - '@aincient_chat.turn_control'
+      - '@aincient_chat.turn_records'
+      - '@aincient_chat.stale_turn_recovery'
+      - '@aincient_chat.thread_store'
+      - '@aincient_chat.turn_pipelines'
+      - '@aincient_chat.turn_reply'
+      - '@aincient_chat.turn_recap_recorder'
+      - '@flood'
+      - '@logger.channel.aincient_chat'
+  # An answer this module writes itself into a conversation.
+  aincient_chat.turn_reply:
+    class: Drupal\aincient_chat\Chat\TurnReply
+    arguments: ['@entity_type.manager', '@logger.channel.aincient_chat']
+  # How much the records of finished runs are, and how long they stay (0683).
+  aincient_chat.run_records:
+    class: Drupal\aincient_chat\Chat\RunRecords
+    arguments:
+      - '@entity_type.manager'
+      - '@database'
+      - '@config.factory'
+      - '@aincient_chat.turn_pipelines'
+      - '@logger.channel.aincient_chat'
+  Drupal\aincient_chat\Chat\RunRecords: '@aincient_chat.run_records'
+
+  # By class name for the autowired hooks (src/Hook/TurnHooks.php).
+  Drupal\aincient_chat\Chat\TurnRecords: '@aincient_chat.turn_records'
+  Drupal\aincient_chat\Chat\TurnControl: '@aincient_chat.turn_control'
+  Drupal\aincient_chat\Chat\TurnDoor: '@aincient_chat.turn_door'
+  Drupal\aincient_chat\Chat\StaleTurnRecovery: '@aincient_chat.stale_turn_recovery'
+  Drupal\aincient_chat\Chat\StreamRelay: '@aincient_chat.stream_relay'
+  aincient_chat.turn_stop_subscriber:
+    class: Drupal\aincient_chat\EventSubscriber\TurnStopSubscriber
+    arguments: ['@aincient_chat.turn_control', '@current_user']
+    tags:
+      - { name: event_subscriber }
 
   # Checks a docs-grounded reply against the docs text its turn retrieved and
   # removes unsupported claims before the user sees it (DECISIONS 0525).
@@ -172,14 +225,13 @@ services:
     arguments:
       - '@entity_type.manager'
 
-  # Releases a thread whose turn died without ending. FlowDrop's turn guard
-  # gates on session status alone, so a vanished process leaves the thread
-  # refusing every later message; cron's own recovery has a 600s threshold but
-  # runs on a 3-hour cadence on the appliance. Repairs at the door instead.
+  # Releases a thread whose turn went away without ending: FlowDrop's turn guard
+  # reads the session's status alone, and nobody is left to clear it.
   aincient_chat.stale_turn_recovery:
     class: Drupal\aincient_chat\Chat\StaleTurnRecovery
     arguments:
       - '@entity_type.manager'
+      - '@aincient_chat.turn_pipelines'
       - '@logger.channel.aincient_chat'
 
   # Per-request side channel into the chat SSE stream: the controller arms it
@@ -199,6 +251,7 @@ services:
       # So a failed node that is really a PROVIDER fault carries its kind to the
       # console and renders as a card, not a red crash (atelier-cms#8).
       - '@aincient_core.inference.provider_failure_log'
+      - '@aincient_chat.turn_control'
     tags:
       - { name: event_subscriber }
 
@@ -244,6 +297,13 @@ services:
       - '@aincient_chat.router'
       - '@aincient_chat.flow_dispatcher'
       - '@logger.channel.aincient_chat'
+      - '@aincient_chat.turn_door'
+      - '@aincient_chat.turn_control'
+      - '@aincient_chat.turn_reply'
+      - '@aincient_chat.attachment_turn_preparer'
+      - '@current_user'
+      - '@uuid'
+      - '@aincient_core.inference.deadline'
 
   # ONE renderer for the brand studio's per-turn draft (`live_preview_state` +
   # `draft_tokens`), shared by ChatController and `drush aincient:brand-eval` so
@@ -256,6 +316,11 @@ services:
       - '@?aincient_pages.token_grounding'
       - '@?aincient_pages.preview_applier'
 
+  # What the assistant is told about the console in one turn.
+  aincient_chat.chat_context:
+    class: Drupal\aincient_chat\Chat\ChatContext
+    arguments: ['@aincient_chat.brand_turn_context', '@language_manager']
+
   # The vision seam: turns `context:<id>` image attachments into fenced,
   # pre-described text injected into the user turn (DECISIONS 0347). Uses the
   # independently-bindable vision role via the gateway and degrades gracefully —
@@ -267,3 +332,4 @@ services:
       - '@aincient_core.inference.gateway'
       - '@file_system'
       - '@logger.channel.aincient_chat'
+      - '@aincient_core.inference.deadline'

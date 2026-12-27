@@ -4,14 +4,16 @@ import {
   apiUrl,
   cloneChromeDraft,
   consoleNav,
+  guardedLeave,
   requestStudioField,
   getChromeDraft,
-  seedChromeDraft,
+  takeSavedChrome,
   setChromeDraft,
   subscribeChromeDraft,
   type ChromeDraft,
   type ChromeManifest,
   type ChromeMenuLink,
+  ask,
 } from "@console/sdk";
 import { MENU_LABEL, menuHasPage, parentOptions, stageMenuLink, type MenuName } from "./menu-placement";
 
@@ -26,7 +28,7 @@ import { MENU_LABEL, menuHasPage, parentOptions, stageMenuLink, type MenuName } 
  * move, rename and Publish (or Discard).
  *
  * The baseline is seeded exactly as Navigation & Pages seeds it
- * (`seedChromeDraft` over GET /atelier/chrome/manifest) when no draft exists yet,
+ * (`takeSavedChrome` over GET /atelier/chrome/manifest) when no draft exists yet,
  * so its dirty count sees only the staged link.
  *
  * LIMITATION (shared by every chrome draft today): the draft lives in memory, so
@@ -83,9 +85,8 @@ export function AddToMenuRow({ nodeId, title }: { nodeId: string | null; title: 
     if (!needManifest) return;
     let live = true;
     setLoadError(null);
-    fetch(MANIFEST_URL, { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((data: ChromeManifest) => live && setManifest(data))
+    ask<ChromeManifest>(MANIFEST_URL)
+      .then((data) => live && setManifest(data))
       .catch((e) => live && setLoadError(`Couldn’t load the menus: ${e instanceof Error ? e.message : e}`));
     return () => {
       live = false;
@@ -110,7 +111,8 @@ export function AddToMenuRow({ nodeId, title }: { nodeId: string | null; title: 
   const options = parentOptions(tree);
 
   const commit = () => {
-    const base = getChromeDraft() ?? (manifest ? seedChromeDraft(manifest) : null);
+    if (!getChromeDraft() && manifest) takeSavedChrome(manifest);
+    const base = getChromeDraft();
     if (!base) return;
     const path = parent === "" ? [] : parent.split(",").map(Number);
     setChromeDraft(stageMenuLink(cloneChromeDraft(base), menu, path, nodeId, title));
@@ -134,8 +136,10 @@ export function AddToMenuRow({ nodeId, title }: { nodeId: string | null; title: 
               onClick={() => {
                 // Land on the menu the link was staged in — the footer add
                 // used to open on Structure / Header (atelier-cms#35).
-                requestStudioField(added === "footer" ? "menus.footer" : "menus.main");
-                consoleNav.enterRoom({ kind: "studio", studio: "globals" });
+                guardedLeave(() => {
+                  requestStudioField(added === "footer" ? "menus.footer" : "menus.main");
+                  consoleNav.enterRoom({ kind: "studio", studio: "globals" });
+                });
               }}
               title="Open Navigation & Pages to review and publish the menu"
             >

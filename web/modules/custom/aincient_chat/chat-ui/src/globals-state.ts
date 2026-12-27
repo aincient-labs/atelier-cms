@@ -9,9 +9,9 @@
  * server re-render: the iframe POSTs this whole draft to /atelier/chrome/preview
  * and shows the returned HTML (the page-preview pattern, not the brand one).
  *
- * Globals is EDITOR-ONLY (no chat agent yet), so unlike pages/brand nothing else
- * mutates this store — only the studio rail writes it. Nothing here is persisted;
- * the one deliberate write is the studio's Publish (POST /atelier/chrome/save).
+ * The studios, "Add to menu" in Content and the chat's cards all write this one
+ * draft. Nothing here is persisted; what it was made from, and Publish, are in
+ * chrome-saved.ts.
  */
 
 /** One editable link of a chrome menu (id absent ⇒ a new link). `children` holds
@@ -63,12 +63,6 @@ export type ChromeIdentity = {
   };
 };
 
-/** Site-wide privacy posture. `font_delivery` is the one operator-set lever that
- *  turns the public GDPR consent banner on ('google') or off ('selfhost'). */
-export type ChromePrivacy = {
-  font_delivery: string;
-};
-
 /** The whole Globals working draft (what the preview renders, what Publish saves). */
 /** One page of the site structure draft (DECISIONS 0556): the page id, its
  *  typed address segments by langcode (`{}` = follows the title), its children. */
@@ -81,7 +75,6 @@ export type StructureDraftItem = {
 export type ChromeDraft = {
   chrome: ChromeLayout;
   identity: ChromeIdentity;
-  privacy: ChromePrivacy;
   menus: { main: ChromeMenuLink[]; footer: ChromeMenuLink[] };
   /** The site structure, the WHOLE tree in order — Navigation & Pages' slice;
    *  `null` on a site without one. The chrome preview ignores it. */
@@ -146,6 +139,8 @@ export function subscribePreviewReload(cb: () => void): () => void {
  * and re-seeds — the chrome parallel of brand's resetBrandOverrides().
  */
 export function requestChromeReset(): void {
+  // Nobody holds the baseline: the next studio reads it again.
+  if (resetSubscribers.size === 0) return resetChromeDraft();
   for (const cb of resetSubscribers) cb();
 }
 

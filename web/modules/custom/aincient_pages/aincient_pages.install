@@ -13,79 +13,17 @@ use Drupal\field\Entity\FieldStorageConfig;
 use Drupal\node\NodeInterface;
 
 /**
- * Define the editor-lock table (one live editor per node + language).
- *
- * Backs {@see \Drupal\aincient_pages\EditLock}: a DB-backed single-writer lock
- * keyed on the composite (nid, langcode). Not an entity — it's transient control
- * state, not content — so a plain schema table keeps it cheap and queryable (the
- * force-release / "who holds what" surface). content_moderation gives no
- * concurrency control, so this is the guard that makes "two studios editing one
- * draft" structurally impossible.
+ * Implements hook_schema().
  */
 function aincient_pages_schema(): array {
   $schema[\Drupal\aincient_pages\Redirects::TABLE] = _aincient_pages_missing_address_schema();
-  $schema['aincient_edit_lock'] = [
-    'description' => 'Single-writer editor lock per node + language (see EditLock).',
-    'fields' => [
-      'nid' => [
-        'description' => 'The locked node id.',
-        'type' => 'int',
-        'unsigned' => TRUE,
-        'not null' => TRUE,
-      ],
-      'langcode' => [
-        'description' => 'The locked translation langcode.',
-        'type' => 'varchar_ascii',
-        'length' => 12,
-        'not null' => TRUE,
-        'default' => '',
-      ],
-      'uid' => [
-        'description' => 'The human editor holding the lock.',
-        'type' => 'int',
-        'unsigned' => TRUE,
-        'not null' => TRUE,
-        'default' => 0,
-      ],
-      'studio' => [
-        'description' => 'The studio the holder is editing in (content/checks/…).',
-        'type' => 'varchar_ascii',
-        'length' => 32,
-        'not null' => TRUE,
-        'default' => '',
-      ],
-      'lock_token' => [
-        'description' => 'Opaque fencing token — every write must present it.',
-        'type' => 'varchar_ascii',
-        'length' => 64,
-        'not null' => TRUE,
-        'default' => '',
-      ],
-      'acquired_at' => [
-        'description' => 'Unix timestamp the lock was (re)acquired.',
-        'type' => 'int',
-        'unsigned' => TRUE,
-        'not null' => TRUE,
-        'default' => 0,
-      ],
-    ],
-    'primary key' => ['nid', 'langcode'],
-    'indexes' => [
-      'holder' => ['uid'],
-    ],
-  ];
   return $schema;
 }
 
 /**
- * Create the editor-lock table on already-installed sites (appliance converge).
+ * Was the editor lock's table, which is gone again (0656).
  */
 function aincient_pages_update_10008(): void {
-  $schema = \Drupal::database()->schema();
-  if (!$schema->tableExists('aincient_edit_lock')) {
-    $spec = aincient_pages_schema()['aincient_edit_lock'];
-    $schema->createTable('aincient_edit_lock', $spec);
-  }
 }
 
 /**
@@ -861,5 +799,44 @@ function aincient_pages_update_10023(): void {
       'posthog' => ['api_key' => '', 'host' => ''],
       'custom' => ['script_url' => '', 'attributes' => []],
     ])->save();
+  }
+}
+
+/**
+ * Serve every brand font from the site itself (DECISIONS 0663).
+ *
+ * Google delivery is gone. Fonts a self-hosting site already downloaded are
+ * kept; the others are downloaded now. Without a connection the site shows the
+ * fallback font, and Settings and the status report say so and offer a retry;
+ * cron tries again too. Never fails the update.
+ */
+function aincient_pages_update_10024(): \Drupal\Core\StringTranslation\TranslatableMarkup {
+  \Drupal::service('aincient_pages.brand_font_vendor')->adoptOldSets();
+  $config = \Drupal::configFactory()->getEditable('aincient_pages.brand');
+  if (!$config->isNew()) {
+    // Saving runs BrandConfigSubscriber, which fetches what is missing.
+    $config->clear('font_delivery')->save();
+  }
+  $missing = array_filter(\Drupal::service('aincient_pages.brand')->fontStatus(), static fn (array $font): bool => $font['reason'] !== '');
+  return $missing
+    ? t('Brand fonts now come from this site. Not downloaded yet: @why', ['@why' => implode(' ', array_column($missing, 'reason'))])
+    : t('Brand fonts now come from this site.');
+}
+
+/**
+ * Drop the editor lock: every page is edited in its shared draft (0656).
+ */
+function aincient_pages_update_10025(): void {
+  \Drupal::database()->schema()->dropTable('aincient_edit_lock');
+}
+
+/**
+ * The brand history says whose changes a Publish brought live (0671).
+ */
+function aincient_pages_update_10026(): void {
+  $updates = \Drupal::entityDefinitionUpdateManager();
+  if ($updates->getEntityType('aincient_brand_revision') && !$updates->getFieldStorageDefinition('took_part', 'aincient_brand_revision')) {
+    $fields = \Drupal\aincient_pages\Entity\BrandRevision::baseFieldDefinitions($updates->getEntityType('aincient_brand_revision'));
+    $updates->installFieldStorageDefinition('took_part', 'aincient_brand_revision', 'aincient_pages', $fields['took_part']);
   }
 }

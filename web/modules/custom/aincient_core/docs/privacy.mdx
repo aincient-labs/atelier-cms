@@ -1,46 +1,29 @@
 ---
 title: "Privacy & consent"
-description: "Atelier is privacy-first by default — fonts are self-hosted or consent-gated, and visitors choose what third parties to allow"
+description: "Atelier is privacy-first by default: fonts come from your own site, and visitors choose what third parties to allow"
 ---
 
 Atelier is built for an EU-first world, so it never quietly sends your visitors' data to a
-third party. Anything that would reach an outside service — web fonts, your own [analytics](/analytics) service,
-and embeds later — is either served from your own site or gated behind the visitor's consent.
-
-{/* VIDEO PLACEHOLDER (hidden) — walkthrough pending; see docs/demo/video-index.md.
-    When filmed, restore the embed:
-    <Frame><iframe className="w-full aspect-video rounded-xl"
-      src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Atelier — Privacy & consent"
-      frameborder="0" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-      allowfullscreen></iframe></Frame> */}
+third party. Your fonts come from your own site. Anything that has to reach an outside service, such
+as your own [analytics](/analytics) service, waits for the visitor's consent.
 
 <Note>
-Nothing non-essential loads until a visitor opts in. Until then, your pages use the system
-font and make no third-party request.
+Nothing non-essential loads until a visitor opts in.
 </Note>
 
-## Choose how your brand fonts load
+## Your fonts come from your own site
 
-When you pick a Google font in the Identity room, you decide how it reaches your public pages.
+Some fonts ship with Atelier. When you publish any other font from Google Fonts, Atelier downloads it
+to your site once, together with its licence. Visitors always load fonts from your address: their
+browser never contacts Google for a font, and fonts never need a consent banner.
 
-<CardGroup cols={2}>
-  <Card title="Self-host (private)" icon="shield-check">
-    Atelier downloads the font to your own site, so visitors load it from your origin. No
-    request ever goes to Google, and no cookie banner is needed.
-  </Card>
-  <Card title="Load from Google" icon="globe">
-    The font loads from Google Fonts, which shares the visitor's IP address with Google — so
-    visitors are asked for consent first. Until they accept, the system font is shown.
-  </Card>
-</CardGroup>
-
-You set this in the Identity room under **Web fonts** → **Font delivery**. Self-host is the
-strongest privacy choice; it fetches the font once when you publish.
+If your server can't reach Google Fonts at that moment, visitors see another font until it has arrived.
+[Settings](/site-settings) says which font is missing and why, with a **Try again** button. Atelier
+also tries again by itself.
 
 ## The consent banner
 
-When your site loads something from a third party (Google-delivered fonts, or the analytics service
-you connected),
+When your site loads something from a third party (the analytics service you connected),
 visitors see a privacy banner the first time they arrive.
 
 <Steps>
@@ -53,8 +36,8 @@ visitors see a privacy banner the first time they arrive.
     button lets them change it any time.
   </Step>
   <Step title="The banner stays honest">
-    It only appears when something third-party is actually in use. If all your fonts are
-    self-hosted, visitors never see a banner at all.
+    It only appears when something third-party is actually in use. If you connect no
+    analytics service, visitors never see a banner at all.
   </Step>
 </Steps>
 
@@ -65,14 +48,27 @@ The banner uses **your** brand's colours and typography, so it looks like part o
 | Category | What it covers |
 |---|---|
 | **Necessary** | Essential for the site to work. Always on. |
-| **External fonts** | Brand typefaces loaded from Google Fonts (only when you choose Google delivery). |
 | **Analytics** | The [analytics service](/analytics) you connected in Settings (only when you connect one). |
 | **Embeds** | Third-party embeds such as video or maps. Reserved for a future feature. |
 
 <Tip>
-Want zero banners? Set your brand fonts to **Self-host** in the Identity room. With no
-third-party requests, there's nothing to consent to.
+Want zero banners? Don't connect an analytics service, or connect one you may load without asking
+(see [Analytics](/analytics)). With no third-party requests, there's nothing to consent to.
 </Tip>
+
+## Records of what the assistants did
+
+For every answer of an assistant your site records each step: what went to the model, what came back,
+and which tools ran. The records let you see later how an answer came about. They also hold what
+people wrote, and they are part of every backup.
+
+You decide how long they stay. Open **Assistant records** in the [System back-office](/system): it shows how
+many there are and how much space they take. Keep them **for ever**, which is the default, or **for a
+number of days**. Older records are then deleted in the background and can't be brought back.
+Conversations stay in both cases, with their answers.
+
+Rules that apply to you, such as the EU AI Act, may ask for a minimum time. Check that before you
+choose a short one.
 
 ## What Atelier itself sends us
 

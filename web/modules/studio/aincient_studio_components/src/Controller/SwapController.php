@@ -15,7 +15,7 @@ use Symfony\Component\HttpFoundation\Request;
  *
  * Same gate as the constraint save (`use aincient studio components`); the
  * POST routes carry core's X-CSRF-Token check (CsrfHeaderRouteSubscriber).
- * Every page is still checked for update access, its editor lock and its
+ * Every page is still checked for update access, its shared draft and its
  * fingerprint before it is switched.
  *
  * GET  /atelier/constraint/swap/{name}/usage

@@ -1,6 +1,6 @@
-import { MessageRepository, type ConsoleThread } from "./aui";
-import { fetchThreadPage } from "./adapter";
-import { PAGE_SIZE, seedWindow } from "./thread-pages";
+import { MessageRepository, type ConsoleMessage, type ConsoleThread } from "./aui";
+import { fetchThreadPage } from "./threads-api";
+import { PAGE_SIZE } from "./thread-pages";
 
 /**
  * Interaction-triggered re-sync for externally-resolved interrupts.
@@ -13,12 +13,9 @@ import { PAGE_SIZE, seedWindow } from "./thread-pages";
  * still-unanswered HITL card — re-fetches the server turns and re-imports
  * them when that interrupt has settled elsewhere (or the thread grew).
  *
- * Scoping to a visible pending card matters: re-importing replaces the whole
- * message list, which drops session-ephemeral parts (live node trails). A
- * thread without a pending card never re-imports, so normal turns keep their
- * trails; a thread WITH one only re-imports when something actually changed
- * server-side — and what appears (action chip + resumed outcome) is worth
- * the trade.
+ * What is on screen stays: only the question is settled, and what came after it
+ * is added. Taking the server's copy of the earlier turns would give their cards
+ * new ids, and a page edit under a new id is applied a second time.
  */
 
 /** Min ms between server checks per thread — interaction events can be chatty. */
@@ -29,15 +26,16 @@ const lastCheck = new Map<string, number>();
 type ToolPart = { type: string; toolName?: string; args?: Record<string, unknown> };
 
 /** The unanswered `flowdrop_choice` part of a thread's LAST message, if any. */
-function pendingChoiceOf(messages: readonly { role: string; content: readonly unknown[] }[]): ToolPart | undefined {
+export function pendingChoiceOf(messages: readonly { role: string; content: readonly unknown[] }[]): ToolPart | undefined {
   const last = messages[messages.length - 1];
   if (!last || last.role !== "assistant") return undefined;
   const part = (last.content as ToolPart[]).find(
     (p) => p.type === "tool-call" && p.toolName === "flowdrop_choice",
   );
   // A locally-answered card is followed by the action-chip user message, so
-  // it can't be the last message — `resolved` only guards rehydrated state.
-  return part && part.args?.resolved !== true ? part : undefined;
+  // it can't be the last message — this only guards rehydrated state. One that
+  // expired or was cancelled waits for nobody.
+  return part && part.args?.resolved !== true && (part.args?.status ?? "pending") === "pending" ? part : undefined;
 }
 
 /**
@@ -66,26 +64,28 @@ export async function syncPendingInterrupt(thread: ConsoleThread, threadId: stri
   // pending (resolved/cancelled/expired elsewhere) or messages follow it.
   const uuid = String(pending.args?.uuid ?? "");
   let settled = false;
-  let grewPast = false;
-  let found = false;
-  for (const message of page.messages) {
-    if (found) {
-      grewPast = true;
-      break;
-    }
+  let after: ConsoleMessage[] = [];
+  let found: ToolPart | undefined;
+  for (const [i, message] of page.messages.entries()) {
+    if (found) break;
     for (const part of message.content as ToolPart[]) {
       if (part.type === "tool-call" && part.toolName === "flowdrop_choice" && String(part.args?.uuid ?? "") === uuid) {
-        found = true;
+        found = part;
+        after = page.messages.slice(i + 1);
         settled = part.args?.resolved === true || (part.args?.status ?? "pending") !== "pending";
       }
     }
   }
   // Unknown server-side (not persisted yet?) or still pending with nothing
   // after it — leave the live state alone.
-  if (!found || (!settled && !grewPast)) return;
+  if (!found || (!settled && after.length === 0)) return;
 
-  // Re-import the newest window and reset the edge: older pages the user had
-  // scrolled in are one scroll away again, and the action lives at the tail.
-  seedWindow(threadId, page);
-  thread.import(MessageRepository.fromArray(page.messages));
+  const { args, result } = found as ToolPart & { result?: unknown };
+  const live = thread.getState().messages as readonly ConsoleMessage[];
+  const last = live[live.length - 1];
+  const answered = {
+    ...last,
+    content: (last.content as readonly ToolPart[]).map((p) => (p === pending ? { ...p, args, ...(result !== undefined ? { result } : {}) } : p)),
+  } as ConsoleMessage;
+  thread.import(MessageRepository.fromArray([...live.slice(0, -1), answered, ...after]));
 }

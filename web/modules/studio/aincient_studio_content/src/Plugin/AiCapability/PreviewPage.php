@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_studio_content\Plugin\AiCapability;
 
+use Aincient\PageModel\RowIdentity;
 use Aincient\PageModel\Catalog\ComponentCatalogInterface;
 use Aincient\PageModel\Catalog\EffectiveCatalog;
 use Aincient\PageModel\ComponentCatalog;
@@ -11,10 +12,17 @@ use Aincient\PageModel\ComponentId;
 use Drupal\aincient_audit\Check\InternalLinkCheck;
 use Drupal\aincient_pages\LinkTarget;
 use Drupal\aincient_pages\PageRef;
+use Drupal\aincient_pages\PageContent;
+use Drupal\aincient_pages\PageSchemaSummariser;
 use Drupal\aincient_pages\PageStore;
+use Drupal\aincient_pages\WorkingCopy\PageDraftLifecycle;
 use Aincient\PageModel\SchemaLinter;
 use Drupal\aincient_pages\Reference\ReferenceCatalog;
 use Drupal\aincient_core\Attribute\Capability;
+use Drupal\aincient_core\WorkingCopy\Access\DraftSender;
+use Drupal\aincient_core\WorkingCopy\Engine\DraftAgent;
+use Drupal\aincient_core\WorkingCopy\WorkingCopyRefusal;
+use Drupal\aincient_core\WorkingCopy\WorkingCopyTarget;
 use Drupal\aincient_core\Capability\CapabilityBase;
 use Drupal\aincient_core\Capability\ExecutableCapabilityInterface;
 use Drupal\Component\Uuid\UuidInterface;
@@ -160,6 +168,13 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
   protected LinkTarget $linkTarget;
 
   /**
+   * Writes into a page's shared draft (0655).
+   */
+  protected DraftAgent $draftAgent;
+
+  protected PageSchemaSummariser $summariser;
+
+  /**
    * The link values already on the wired draft (the owner's), as a set.
    *
    * @var array<string, true>
@@ -179,6 +194,14 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
   private static array $chained = [];
 
   /**
+   * The version of a shared draft this turn's agent knows by now, keyed by the
+   * draft and the version the turn began with.
+   *
+   * @var array<string, int>
+   */
+  private static array $known = [];
+
+  /**
    * {@inheritdoc}
    */
   public static function create(ContainerInterface $container, array $configuration, $plugin_id, $plugin_definition): static {
@@ -190,6 +213,8 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
     $instance->pageRef = $container->get('aincient_pages.page_ref');
     $instance->uuid = $container->get('uuid');
     $instance->linkTarget = $container->get('aincient_pages.link_target');
+    $instance->draftAgent = $container->get('aincient_core.drafts.agent');
+    $instance->summariser = $container->get('aincient_pages.schema_summariser');
     if ($container->has('aincient_audit.check.internal_links')) {
       $instance->linkCheck = $container->get('aincient_audit.check.internal_links');
     }
@@ -200,7 +225,7 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
    * {@inheritdoc}
    */
   public function execute(): void {
-    if (!$this->currentUser->hasPermission('administer aincient pages')) {
+    if (!self::mayUseStudio($this->currentUser, 'content', 'checks')) {
       $this->result = 'Error: you do not have permission to edit pages.';
       return;
     }
@@ -224,7 +249,12 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
     $deadLinks = [];
     // Links already on the draft are the owner's: an edit that sends one back
     // keeps it, dead or not (Checks reports it to them).
-    $wired = $this->wiredDraft();
+    $shared = $this->sharedDraft();
+    if ($shared instanceof WorkingCopyRefusal) {
+      $this->result = self::stopped($shared, $decoded);
+      return;
+    }
+    $wired = $shared ?? $this->wiredDraft();
     $this->draftLinks = self::linkValues($wired['base'] ?? []);
     foreach ($decoded as $op) {
       // Repair a stringified `props` object BEFORE validating or linting: the
@@ -293,11 +323,13 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
     // id …").
     $valid = $this->pinNewSectionIds($valid, $wired['base'] ?? []);
 
+    // On a page with a shared draft they are written there now, and this is what
+    // became of them (0655). Otherwise:
     // Dry-run the usable ops against the live draft (when the workflow wires
     // it) through the SAME PageStore::applyOps the studio's apply endpoint runs,
     // so the result says what actually landed. Without the wire the outcome is
     // honestly "unverified" rather than a claimed success.
-    $outcome = $this->dryRun($valid, $wired);
+    $outcome = $shared === NULL ? $this->dryRun($valid, $wired) : $this->write($valid, $shared);
     // The links Checks would fail on the page as it now stands — only those this
     // call wrote, so an owner's existing link is never the agent's to "fix".
     if ($outcome !== NULL) {
@@ -308,17 +340,19 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
       $outcome['refused'] ?? [],
     );
     $sent = count($valid) + count($rejected);
-    $appliedCount = $outcome === NULL ? count($valid) : count($valid) - count($outcome['refused']);
-    $status = self::status($outcome === NULL, $appliedCount, count($refused));
+    $pending = $outcome['pending'] ?? 0;
+    $appliedCount = $outcome === NULL ? count($valid) : count($valid) - count($outcome['refused']) - $pending;
+    $status = $pending > 0 ? 'pending' : self::status($outcome === NULL, $appliedCount, count($refused));
 
     $this->result = (string) json_encode(array_filter([
       '__widget__' => 'page_preview',
       'payload' => [
-        'ops' => $valid,
+        // Written already: a browser that applied them would do it twice.
+        'ops' => $shared === NULL ? $valid : [],
         'rejected' => $rejected,
         'warnings' => $warnings,
         'notices' => $notices,
-      ],
+      ] + ($outcome['card'] ?? []),
       'summary' => self::summary($status, $sent, $appliedCount, $refused, $warnings, $outcome['sections'] ?? NULL, $notices),
       // The model-facing verdict: what landed, what was refused and why, and —
       // when the draft was visible — the page as it now stands.
@@ -327,8 +361,10 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
       'refused_count' => count($refused),
       'refused' => $refused,
       'sections_now' => $outcome['sections'] ?? NULL,
+      // The page in the prompt is older than this.
+      'changed_by_others' => ($outcome['others'] ?? []) ?: NULL,
       'links_left_empty' => $deadLinks === [] ? NULL : $deadLinks,
-      'note' => self::note($status, $deadLinks),
+      'note' => self::note($status, $deadLinks, ($outcome['others'] ?? []) !== []),
     ], static fn($v): bool => $v !== NULL));
   }
 
@@ -337,8 +373,14 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
    *
    * @param list<array{href: string, at: string}> $deadLinks
    */
-  public static function note(string $status, array $deadLinks): ?string {
+  public static function note(string $status, array $deadLinks, bool $others = FALSE): ?string {
     $lines = [];
+    if ($others) {
+      $lines[] = 'Somebody else changed the page since you were shown it: changed_by_others has those fields as they read NOW. Keep their words in whatever you write next.';
+    }
+    if ($status === 'pending') {
+      $lines[] = 'The edits that are not under refused are stored and will go in by themselves. Do NOT send them again; tell the user they appear in a moment.';
+    }
     if (in_array($status, ['refused', 'partially_applied'], TRUE)) {
       $lines[] = 'Tell the user which change was refused and why, and what the page looks like now (sections_now). Do not report a refused change as done.';
     }
@@ -513,6 +555,7 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
   public static function summary(string $status, int $sent, int $applied, array $refused, array $warnings, ?array $sections, array $notices = []): string {
     $reasons = implode(' ', array_map(static fn(array $r): string => rtrim($r['op'] . ': ' . $r['reason'], '.') . '.', $refused));
     $summary = match ($status) {
+      'pending' => 'STORED, not on the page yet: the site was busy. They go in by themselves; do not send them again.' . ($refused === [] ? '' : ' ' . count($refused) . ' REFUSED: ' . $reasons),
       'refused' => ($sent === 1 ? 'REFUSED — the page edit was not applied' : sprintf('REFUSED — none of the %d page edits were applied', $sent)) . ', so the page did NOT change: ' . $reasons,
       'partially_applied' => sprintf('PARTIALLY applied — %d of %d page edits applied; %d REFUSED (those changed nothing): %s', $applied, $sent, count($refused), $reasons),
       'unverified' => sprintf('Sent %d page %s to the live preview (not verified against the draft)%s', $applied, $applied === 1 ? 'edit' : 'edits', $refused !== [] ? '; ' . count($refused) . ' REFUSED: ' . $reasons : '.'),
@@ -600,6 +643,146 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
 
     $key = md5((string) json_encode([$schema, $locked]));
     return ['key' => $key, 'base' => self::$chained[$key] ?? $schema, 'locked' => $locked];
+  }
+
+  /**
+   * The shared draft the person's tab is in, with the page as it is in there
+   * now; why it cannot be written; or NULL when the page has none (never saved,
+   * or a block), and the browser applies the edits.
+   *
+   * @return array{key: string, base: array, locked: bool, target: WorkingCopyTarget, draft: int, turn: string, seen: int}|WorkingCopyRefusal|null
+   */
+  private function sharedDraft(): array|WorkingCopyRefusal|null {
+    $state = isset($this->context['page_state']) ? $this->getContextValue('page_state') : NULL;
+    $state = is_string($state) ? json_decode($state, TRUE) : $state;
+    $draft = is_array($state) ? (int) ($state['working_draft'] ?? 0) : 0;
+    if (is_array($state) && !empty($state['working_draft_undecided'])) {
+      return new WorkingCopyRefusal(WorkingCopyRefusal::WATCHING, 'Somebody else’s work is in this page’s draft. The user has to choose first what to do with it.');
+    }
+    if ($draft < 1) {
+      return NULL;
+    }
+    $target = new WorkingCopyTarget('page', (string) ($state['working_node_id'] ?? ''), (string) ($state['working_langcode'] ?? ''));
+    $now = $this->draftAgent->read(new DraftSender($this->currentUser), $target, $draft);
+    if ($now instanceof WorkingCopyRefusal) {
+      return $now;
+    }
+    $shown = is_numeric($state['working_draft_version'] ?? NULL) ? (int) $state['working_draft_version'] : $now['version'];
+    $turn = "$draft:$shown";
+    return ['key' => '', 'base' => $now['document'], 'locked' => TRUE, 'target' => $target, 'draft' => $draft, 'turn' => $turn, 'seen' => self::$known[$turn] ?? $shown];
+  }
+
+  /**
+   * Write the ops into the shared draft, as the chat's agent of this person.
+   *
+   * @return array{refused: array<int, array{op: string, reason: string}>, sections: array, schema: array, others: list<array{field: string, now: string, removed?: string}>, pending: int, card: array}
+   *   As {@see dryRun()}, for what happened; `others`: what the agent was not
+   *   shown yet; `pending`: how many are stored and not in yet; `card`: what the browser shows.
+   */
+  private function write(array $ops, array $shared): array {
+    $done = $this->draftAgent->edit(new DraftSender($this->currentUser), 'chat', $shared['target'], $shared['draft'], $ops, $shared['seen']);
+    $schema = $done['after'] ?? $shared['base'];
+    $others = $done['expected'] === NULL ? [] : $this->summariser->changes(self::sameRows($done['expected'], $schema), $schema);
+    // It is told, so from now on it writes on this one.
+    self::$known[$shared['turn']] = $done['version'] ?? $shared['seen'];
+    $refused = [];
+    foreach ($done['refused'] as ['op' => $op, 'refusal' => $why]) {
+      $refused[] = ['op' => (string) ($op['op'] ?? ''), 'code' => $why->code, 'reason' => $why->reason, 'facts' => $why->facts];
+    }
+    return [
+      'refused' => array_values(array_map(static fn(array $r): array => ['op' => $r['op'], 'reason' => $r['reason']], array_filter($refused, static fn(array $r): bool => $r['code'] !== WorkingCopyRefusal::WAITING))),
+      'sections' => self::sectionList($schema['sections'] ?? []),
+      'schema' => $schema,
+      'others' => array_map(static fn(array $c): array => ['field' => $c['label'], 'now' => $c['text']] + ($c['gone'] === '' ? [] : ['removed' => $c['gone']]), $others),
+      'pending' => $done['pending'] ? count(array_keys(array_column($refused, 'code'), WorkingCopyRefusal::WAITING, TRUE)) : 0,
+      'card' => [
+        'written' => [
+          'draft' => $shared['draft'],
+          'changes' => self::written($done['written'], $this->summariser->changes($done['before'] ?? $schema, $schema), array_column($done['before']['sections'] ?? [], 'id')),
+          'refused' => $refused,
+          'stopped' => $done['stopped']?->toArray(),
+        ],
+      ],
+    ];
+  }
+
+  /**
+   * What was expected, its new rows under the ids they were stored with: a row
+   * gets a random one each time it is made.
+   */
+  private static function sameRows(array $expected, array $stored): array {
+    $there = array_column($stored['sections'] ?? [], 'props', 'id');
+    foreach ($expected['sections'] ?? [] as $i => $section) {
+      foreach ($section['props'] ?? [] as $prop => $rows) {
+        $now = $there[$section['id'] ?? ''][$prop] ?? NULL;
+        if (!RowIdentity::isRowList($rows) || !RowIdentity::isRowList($now)) {
+          continue;
+        }
+        // Only what neither side knows by its id, and only with the same words:
+        // any other pair is a row somebody took out and one they put in (two
+        // rows compare without their ids only inside a list).
+        $left = array_filter($now, static fn(array $row): bool => !in_array($row['id'] ?? NULL, array_column($rows, 'id'), TRUE));
+        foreach ($rows as $at => $row) {
+          if (in_array($row['id'] ?? NULL, array_column($now, 'id'), TRUE)) {
+            continue;
+          }
+          foreach ($left as $k => $candidate) {
+            if (RowIdentity::same([$row], [$candidate])) {
+              $expected['sections'][$i]['props'][$prop][$at] = $candidate;
+              unset($left[$k]);
+              break;
+            }
+          }
+        }
+      }
+    }
+    return $expected;
+  }
+
+  /**
+   * The changes these ops made, of all there are: somebody else may have written
+   * in the same moment. A new section is one change, not one per field.
+   *
+   * @param list<string> $had
+   *   The sections there were before.
+   *
+   * @return list<array{path: string, label: string}>
+   */
+  private static function written(array $ops, array $changes, array $had): array {
+    $own = PageDraftLifecycle::paths($ops);
+    $moved = in_array('reorder', array_column($ops, 'op'), TRUE);
+    $out = [];
+    foreach ($changes as $change) {
+      foreach ($change['paths'] as $path) {
+        [$top, $id] = explode('.', $path) + [1 => NULL];
+        if ($top === 'sections' && ($id === NULL ? !$moved : !in_array($id, $had, TRUE) && $path !== "sections.$id")) {
+          continue;
+        }
+        foreach ($own as $mine) {
+          if ($mine === $path || str_starts_with($mine, $path . '.') || str_starts_with($path, $mine . '.')) {
+            $out[$path] = ['path' => $path, 'label' => $top === 'sections' && $id !== NULL && !in_array($id, $had, TRUE) ? $change['label'] . ' (new)' : $change['label']];
+          }
+        }
+      }
+    }
+    return array_values($out);
+  }
+
+  /**
+   * The result when nothing can be written on this page now.
+   */
+  private static function stopped(WorkingCopyRefusal $why, array $ops): string {
+    $refused = array_map(static fn(mixed $op): array => ['op' => is_array($op) ? (string) ($op['op'] ?? '') : '', 'reason' => $why->reason], array_values($ops));
+    return (string) json_encode([
+      '__widget__' => 'page_preview',
+      'payload' => ['ops' => [], 'rejected' => [], 'warnings' => [], 'notices' => [], 'written' => ['draft' => 0, 'changes' => [], 'refused' => [], 'stopped' => $why->toArray()]],
+      'summary' => self::summary('refused', count($refused), 0, $refused, [], NULL),
+      'status' => 'refused',
+      'applied' => 0,
+      'refused_count' => count($refused),
+      'refused' => $refused,
+      'note' => 'Nothing can be written on this page right now. Tell the user why, and do not try again in this turn.',
+    ]);
   }
 
   /**
@@ -818,7 +1001,7 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
    * declarative makes the allowed shape self-documenting and lets the validator
    * name the exact offending key back to the agent so it self-corrects. Built at
    * runtime (not a const) so the metadata ops single-source their key lists from
-   * {@see PageStore::META_KEYS} / {@see PageStore::TEASER_KEYS}.
+   * {@see PageContent::META_KEYS} / {@see PageContent::TEASER_KEYS}.
    *
    * `fields` are the value-bearing keys that make the op DO something (a set_meta
    * / set_teaser with none of these is a no-op we reject rather than silently
@@ -829,9 +1012,9 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
    */
   private static function opSpecs(): array {
     return [
-      'set_meta' => ['fields' => array_merge(['type', 'title'], PageStore::META_KEYS), 'optional' => []],
-      'set_teaser' => ['fields' => PageStore::TEASER_KEYS, 'optional' => []],
-      'set_content' => ['fields' => PageStore::BLOG_CONTENT_KEYS, 'optional' => []],
+      'set_meta' => ['fields' => array_merge(['type', 'title'], PageContent::META_KEYS), 'optional' => []],
+      'set_teaser' => ['fields' => PageContent::TEASER_KEYS, 'optional' => []],
+      'set_content' => ['fields' => PageContent::BLOG_CONTENT_KEYS, 'optional' => []],
       'add_section' => ['fields' => ['component'], 'optional' => ['props', 'after', 'replaces']],
       'update_section' => ['fields' => ['id', 'index'], 'optional' => ['props', 'component']],
       'remove_section' => ['fields' => ['id', 'index'], 'optional' => []],
@@ -871,7 +1054,7 @@ final class PreviewPage extends CapabilityBase implements ExecutableCapabilityIn
       if (in_array($key, $allowed, TRUE)) {
         continue;
       }
-      if ($type === 'set_meta' && ($key === 'teaser' || in_array($key, PageStore::TEASER_KEYS, TRUE))) {
+      if ($type === 'set_meta' && ($key === 'teaser' || in_array($key, PageContent::TEASER_KEYS, TRUE))) {
         return sprintf('set_meta does not accept "%s" — teaser fields go on a separate set_teaser op (flat: {"op":"set_teaser","title":…}).', $key);
       }
       return sprintf('%s does not accept "%s" (allowed: %s).', $type, $key, implode(', ', $allowed));

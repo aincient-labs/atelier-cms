@@ -17,7 +17,7 @@
 # placeholder body) and `ToolUIs` (the `chrome_preview` chat card).
 #
 # `settings` is editor-only (no agent). Its UI entry is a SECOND file in the
-# same `ui/`: the rail for site email + font delivery + the Freeze & Live
+# same `ui/`: the rail for site email + brand fonts + the Freeze & Live
 # snapshots section, beside the same chrome preview. Its four snapshot action
 # routes are this module's (`routing.yml`); the read-only list and file routes
 # stay in `aincient_export`.
@@ -53,7 +53,7 @@ redirects:
   capabilities: [read_redirects, read_missing_addresses, propose_redirects]
 settings:
   label: 'Settings'
-  description: 'Site email, privacy and consent (font delivery), and Freeze & Live snapshots of the published site.'
+  description: 'Site email, where the brand fonts stand, and Freeze & Live snapshots of the published site.'
   help: 'These are set directly — the chat cannot reach them. Freeze the site to serve a snapshot; go Live to serve the current pages again.'
   weight: 30
   ui:

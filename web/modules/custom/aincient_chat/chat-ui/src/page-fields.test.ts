@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changedPaths, fieldChanges, fieldValue, flattenFields, withFieldValue } from "./page-fields";
+import { changedPaths, fieldChanges, fieldValue, flattenFields, withFieldValue, componentName, learnNames } from "./page-fields";
 import type { PageSchema } from "./page-state";
 
 const page = (over: Partial<PageSchema> = {}): PageSchema => ({
@@ -123,6 +123,14 @@ describe("fieldChanges", () => {
       { path: "sections.cta22", label: "Removed Cta section" },
     ]);
     expect(fieldChanges(page(), page({ sections: [cta, hero] }))).toEqual([{ path: "sections", label: "Section order" }]);
+  });
+
+  it("says what the form says, once the catalogue is known", () => {
+    const change = () => fieldChanges(page(), page({ sections: [page().sections![0], { id: "cta22", component: "cta", props: { cta_url: "/new", anchor: "x" } }] })).map((c) => c.label);
+    expect(change()).toEqual(expect.arrayContaining(["Cta section · Cta url"]));
+    learnNames([{ component: "cta", title: "CTA Band", props: [{ name: "cta_url", label: "Button link" }] }], { anchor: { label: "Link name for this section" } });
+    expect(change()).toEqual(expect.arrayContaining(["CTA Band section · Button link", "CTA Band section · Link name for this section"]));
+    expect(componentName("my_pack:price-table")).toBe("Price table");
   });
 
   it("is empty when nothing changed", () => {

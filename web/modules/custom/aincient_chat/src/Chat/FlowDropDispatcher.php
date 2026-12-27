@@ -6,7 +6,6 @@ namespace Drupal\aincient_chat\Chat;
 
 use Drupal\aincient_chat\Event\ChatEvent;
 use Drupal\flowdrop_session\DTO\TurnOptions;
-use Drupal\flowdrop_session\Exception\ConcurrentTurnException;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -26,13 +25,10 @@ use Psr\Log\LoggerInterface;
  *                    pipeline carries a resumable system Pause signal).
  * - failed         → an ERROR event.
  *
- * A second turn while one is still running is refused by FlowDrop with a
- * typed ConcurrentTurnException — surfaced as a friendly error instead of the
- * old fresh-session fallback. That refusal is only right about a LIVE turn:
- * FlowDrop's guard reads session status alone, so a turn whose process died
- * mid-graph would refuse the thread forever. {@see StaleTurnRecovery} is
- * consulted before giving up, and the turn is retried once if it released a
- * dead lock (DECISIONS 0333).
+ * Only called for a turn that came through the door ({@see TurnDoor}): this
+ * request holds the thread, and whatever died in it before is ended. Every end
+ * is settled together with what it writes last, and then shown. Stop ends a turn
+ * between two steps, and the answer then is written here ({@see self::stopped()}).
  *
  * FlowDrop services are resolved lazily (not constructor-injected): the
  * aincient_chat kernel-test container does not enable FlowDrop, so a hard
@@ -101,8 +97,15 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
     // max_execution_time 600s + nginx fastcgi_read_timeout 10m (see
     // .ddev/php/timeouts.ini); the appliance PHP max_execution_time 600s +
     // Apache Timeout 600s (see docker/Dockerfile).
-    'timeout' => 540,
+    // Below what the turn has (ChatProcessor::SECONDS), so that it is this one
+    // that ends a long loop, with its own sentence.
+    'timeout' => 480,
   ];
+
+  /**
+   * The answer of a run that ended well and said nothing.
+   */
+  private const FINISHED = 'The flow finished.';
 
   /**
    * FlowDrop services this dispatcher needs at runtime.
@@ -121,6 +124,9 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
     private readonly TurnPipelines $pipelines,
     private readonly TurnRecapRecorder $recaps,
     private readonly DocsAnswerVerifier $docsVerifier,
+    private readonly TurnControl $control,
+    private readonly TurnRecords $records,
+    private readonly TurnReply $reply,
   ) {}
 
   /**
@@ -136,7 +142,6 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
 
     $sessions = \Drupal::service('flowdrop_session.service');
     $turns = \Drupal::service('flowdrop_session.turn_service');
-    $interrupts = \Drupal::service('flowdrop_interrupt.manager');
 
     $workflowId = $this->workflowForFlow($flow, $workflow);
     $workflow = \Drupal::entityTypeManager()
@@ -158,8 +163,15 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
 
     // One FlowDrop session per console thread (reused), so repeated turns
     // don't spawn a new session each time.
-    $session = $this->sessionForThread($sessions, $interrupts, $workflow, $threadId);
+    $session = $this->sessionForThread($sessions, $workflow, $threadId);
+    $this->control->in((int) $session->id());
+    yield from $this->runTurn($sessions, $turns, $workflow, $workflowId, $session, $message, $flow, $clientContext);
+  }
 
+  /**
+   * One turn on a session this request holds.
+   */
+  private function runTurn(object $sessions, object $turns, object $workflow, string $workflowId, object $session, string $message, string $flow, array $clientContext): \Generator {
     try {
       // The wait path executes the turn inline within this request (we hold
       // it open to stream SSE anyway) and returns the final stop status with
@@ -177,40 +189,26 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
         new TurnOptions(wait: TRUE, inputs: $inputs),
       );
     }
-    catch (ConcurrentTurnException) {
-      // The refusal is only correct while a turn is actually running. A turn
-      // whose process died mid-graph leaves the session RUNNING with nobody to
-      // clear it, and FlowDrop's guard cannot tell the two apart — so every
-      // later message in this thread is refused forever, while the wording
-      // promises a recovery that never arrives (DECISIONS 0333).
-      //
-      // Retrying is safe: the guard throws BEFORE the turn posts the user
-      // message, so nothing has been persisted and the second call is a clean
-      // first attempt rather than a duplicate.
-      if ($this->staleTurns->recoverIfStale((string) $session->id())) {
-        try {
-          $turn = $turns->executeTurn(
-            (string) $session->id(),
-            $message,
-            new TurnOptions(wait: TRUE, inputs: $inputs),
-          );
-        }
-        catch (\Throwable $e) {
-          $this->logger->error('FlowDrop turn failed after releasing a stale lock: @m', ['@m' => $e->getMessage()]);
-          yield ChatEvent::error('The flow hit an unexpected error. Please try again.');
-          return;
-        }
+    catch (\Throwable $e) {
+      if ($this->control->isFresh()) {
+        // Nothing was stored, so there is nothing to answer in the conversation.
+        throw $this->control->stopping() ? new TurnStoppedException('Stopped before it began.', 0, $e) : $e;
       }
-      else {
-        yield ChatEvent::error('The operator is still working on your previous request — give it a moment and try again.');
+      if ($this->control->stopping()) {
+        yield from $this->stopped((int) $session->id());
         return;
       }
-    }
-    catch (\Throwable $e) {
       // Wait-path execution failures propagate rather than folding into the
       // result; turn them into a chat error instead of a broken stream.
       $this->logger->error('FlowDrop turn failed: @m', ['@m' => $e->getMessage()]);
-      yield ChatEvent::error('The flow hit an unexpected error. Please try again.');
+      yield from $this->failed((int) $session->id());
+      return;
+    }
+
+    // Pressed Stop, and it came in time. A turn that was through already
+    // answers as always.
+    if ($this->control->stopping() && $this->pipelineStatus($turn->pipelineId) !== 'completed') {
+      yield from $this->stopped((int) $session->id(), $turn->pipelineId);
       return;
     }
 
@@ -221,24 +219,10 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
     switch ($turn->status) {
       case $turn::STATUS_AWAITING_INPUT:
         // The workflow paused at an interrupt node (HITL): the input request
-        // IS the assistant's reply for this turn.
-        $pending = $interrupts->getPendingInterruptsForSession((int) $session->id());
-        if ($pending !== []) {
-          $interrupt = reset($pending);
-          yield ChatEvent::interrupt(
-            $interrupt->uuid(),
-            $interrupt->getMessage(),
-            $interrupt->getSchema(),
-            ['session_id' => (int) $session->id(), 'flow' => $flow],
-          );
-          // No RESULT — the turn pauses here. The console posts the answer to
-          // the interrupt endpoint, which resumes the workflow and streams
-          // the rest.
-          return;
-        }
-        // Awaiting input but no pending interrupt to render — surface what
-        // the session has rather than a dead stream.
-        yield from $this->resultEvents($this->finalAssistantText($sessions, (int) $session->id()));
+        // IS the assistant's reply for this turn. The console posts the answer
+        // to the interrupt endpoint, which resumes the workflow and streams the
+        // rest.
+        yield from $this->waits((int) $session->id(), $turn->pipelineId, $flow);
         return;
 
       case $turn::STATUS_PAUSED:
@@ -246,10 +230,7 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
           '@id' => $turn->pipelineId ?? '?',
           '@reason' => $this->pausedReason($turn->pipelineId),
         ]);
-        yield ChatEvent::result(
-          'The operator paused before finishing (it hit its run budget). '
-          . 'Send a follow-up message to pick the task back up.'
-        );
+        yield from $this->says((int) $session->id(), TurnReply::PAUSED, $turn->pipelineId);
         return;
 
       case $turn::STATUS_FAILED:
@@ -263,25 +244,19 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
         // nothing. (The deeper fix — a tool failure that degrades instead of
         // failing the run — is the reserved `error` port work in plans/.)
         $salvaged = $this->harvestTurnWidgets($turn->pipelineId);
-        foreach ($salvaged as $widget) {
-          yield ChatEvent::toolCall($widget['widget'], $widget['payload']);
-        }
-        $this->persistTurnWidgets((int) $session->id(), $salvaged, $turn->assistantMessageIds);
         $rescued = $this->chatOutputMessage($turn->pipelineId);
         if ($rescued !== '' && !$this->isNodeStatusEcho($rescued)) {
-          yield from $this->resultEvents($rescued);
-          return;
+          $this->repairStatusEcho($turn->assistantMessageIds, $rescued);
+          yield from $this->answer((int) $session->id(), $rescued, $salvaged, $turn->assistantMessageIds, $turn->pipelineId);
         }
-        if ($salvaged !== []) {
+        elseif ($salvaged !== []) {
           // Work landed but the agent never got to speak — say so plainly
           // rather than claiming failure over a preview the user can see.
-          yield ChatEvent::result(
-            'That ran into a problem partway through, but the changes above were applied to your '
-            . 'preview. Check them over, and send another message if something is missing.'
-          );
-          return;
+          yield from $this->answer((int) $session->id(), TurnReply::PARTLY, $salvaged, [], $turn->pipelineId);
         }
-        yield ChatEvent::error('The flow failed to complete. Please try again.');
+        else {
+          yield from $this->failed((int) $session->id(), $turn->pipelineId);
+        }
         return;
 
       default:
@@ -307,18 +282,109 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
           }
         }
         if ($text === '') {
-          $text = $this->chatOutputMessage($turn->pipelineId)
-            ?: $this->finalAssistantText($sessions, (int) $session->id());
+          $text = $this->chatOutputMessage($turn->pipelineId) ?: self::FINISHED;
         }
         $widgets = $this->harvestTurnWidgets($turn->pipelineId);
-        foreach ($widgets as $widget) {
-          yield ChatEvent::toolCall($widget['widget'], $widget['payload']);
-        }
-        $this->persistTurnWidgets((int) $session->id(), $widgets, $turn->assistantMessageIds);
-        $this->recaps->record((int) $session->id(), $widgets);
+        $text = $this->truthful($text, $widgets, (int) $session->id(), $turn->assistantMessageIds);
         $text = yield from $this->checkAgainstDocs($text, $turn->pipelineId, (int) $session->id(), $turn->assistantMessageIds, $message, $workflowId);
-        yield from $this->resultEvents($text);
+        yield from $this->answer((int) $session->id(), $text, $widgets, $turn->assistantMessageIds, $turn->pipelineId);
     }
+  }
+
+  /**
+   * The end of a turn that was done: its cards and text are kept together with
+   * its record, and only then shown.
+   */
+  private function answer(int $sessionId, string $text, array $widgets, array $messageIds, ?string $pipelineId, string $state = TurnRecords::DONE, string $interruptId = ''): \Generator {
+    // The same id live and in the history: what a card changes is done once.
+    $number = (string) $this->control->request()?->number;
+    $widgets = array_map(static fn(array $widget, int $i): array => $widget + ['id' => $number . ':' . $i], $widgets, array_keys($widgets));
+    $this->control->settle($state, function () use ($sessionId, $text, $widgets, $messageIds, $pipelineId, $interruptId): void {
+      // Nothing of the run carries the text yet: keep it, or a reload loses it.
+      $messageIds = $messageIds !== [] ? $messageIds : $this->reply->store($sessionId, $text, $pipelineId, $interruptId);
+      $this->persistTurnWidgets($sessionId, $widgets, $messageIds);
+    });
+    $this->recaps->record($sessionId, $widgets);
+    foreach ($widgets as $widget) {
+      yield ChatEvent::toolCall($widget['widget'], $widget['payload'], $widget['id']);
+    }
+    yield from $this->resultEvents($text);
+  }
+
+  /**
+   * The end of a turn in a sentence of ours: for a reload and for the model too.
+   */
+  private function says(int $sessionId, string $text, ?string $pipelineId = NULL, string $state = TurnRecords::DONE): \Generator {
+    $this->control->settle($state, fn() => $this->reply->store($sessionId, $text, $pipelineId));
+    $this->recaps->say($sessionId, $text);
+    yield $state === TurnRecords::FAILED ? ChatEvent::error($text) : ChatEvent::result($text);
+  }
+
+  private function failed(int $sessionId, ?string $pipelineId = NULL): \Generator {
+    yield from $this->says($sessionId, TurnReply::FAILED, $pipelineId, TurnRecords::FAILED);
+  }
+
+  /**
+   * The end of a turn whose run waits: for the person, or because a run below
+   * it is at its budget, which nobody can answer.
+   */
+  private function waits(int $sessionId, ?string $pipelineId, string $flow): \Generator {
+    $card = $this->pipelines->openCard($sessionId);
+    if ($card === NULL) {
+      $this->staleTurns->cancelCards($sessionId);
+      yield from $this->says($sessionId, TurnReply::PAUSED, $pipelineId);
+      return;
+    }
+    $this->control->settle(TurnRecords::NEEDS_YOU);
+    yield ChatEvent::interrupt($card->uuid(), $card->getMessage(), $card->getSchema(), ['session_id' => $sessionId, 'flow' => $flow]);
+  }
+
+  /**
+   * The answer of a turn the person stopped: the cards of what it did until
+   * then, and a sentence written here, kept for a reload and for the model.
+   */
+  private function stopped(int $sessionId, ?string $pipelineId = NULL): \Generator {
+    $pipelineId ??= $this->lastPipeline($sessionId);
+    if ($pipelineId !== NULL) {
+      $this->scratchpadSweeper->dropIfTerminal('cancelled', $pipelineId);
+    }
+    // A question of the last step goes with the turn it belongs to.
+    $this->staleTurns->cancelCards($sessionId);
+    $this->staleTurns->finish((string) $sessionId);
+    $widgets = $this->harvestTurnWidgets($pipelineId);
+    $text = $widgets === []
+      ? 'Stopped. Nothing was changed.'
+      : 'Stopped. The card' . (count($widgets) === 1 ? '' : 's') . ' above say' . (count($widgets) === 1 ? 's' : '') . ' what was done until then.';
+    // Stored first: the recap of the cards is added to what the model reads last.
+    $this->recaps->say($sessionId, $text);
+    yield from $this->answer($sessionId, $text, $widgets, [], $pipelineId, TurnRecords::STOPPED);
+  }
+
+  /**
+   * The newest top-level run of a session.
+   */
+  private function lastPipeline(int $sessionId): ?string {
+    $ids = \Drupal::entityTypeManager()->getStorage('flowdrop_pipeline')->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('session_id', $sessionId)
+      ->notExists('parent_pipeline_id')
+      ->sort('id', 'DESC')
+      ->range(0, 1)
+      ->execute();
+    return $ids === [] ? NULL : (string) reset($ids);
+  }
+
+  /**
+   * The brand assistant's reply, or what really happened when that differs.
+   */
+  private function truthful(string $text, array $widgets, int $sessionId, array $messageIds): string {
+    $outcome = BrandOutcome::reply($widgets);
+    if ($outcome === NULL) {
+      return $text;
+    }
+    $this->replaceStoredReply($messageIds, $text, $outcome);
+    $this->recaps->reviseLastReply($sessionId, $text, $outcome);
+    return $outcome;
   }
 
   /**
@@ -337,7 +403,7 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
     if (trim($text) === '' || WidgetEnvelope::decode($text) !== NULL) {
       return $text;
     }
-    $evidence = $this->docsEvidence($pipelineId);
+    [$evidence, $toolResults] = $this->toolResults($pipelineId);
     $agentSearched = $evidence !== [];
     if (!$agentSearched && $workflowId === WorkflowCatalog::FALLBACK_WORKFLOW && \Drupal::hasService('aincient_core.search_index')) {
       // The General assistant answered without searching (eval 2026-11-13:
@@ -352,7 +418,7 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
     }
     $facts = DocsAnswerVerifier::consoleFacts($workflowId !== '' ? $workflowId : WorkflowCatalog::FALLBACK_WORKFLOW);
     yield ChatEvent::status('Checking the answer against the docs…');
-    $check = $this->docsVerifier->verify($text, $facts === '' ? $evidence : array_merge($evidence, [$facts]));
+    $check = $this->docsVerifier->verify($text, $facts === '' ? $evidence : array_merge($evidence, [$facts]), $toolResults);
     yield ChatEvent::debugStatus(sprintf('Docs check: %s%s', $check['status'], $check['unsupported'] === [] ? '' : ' — removed: ' . implode(' | ', $check['unsupported'])), ['docs_check' => $check['status'], 'docs_removed' => $check['unsupported']]);
     if ($check['status'] === 'supported' && $agentSearched) {
       // A grounded answer names its source: add the top page when the reply
@@ -407,16 +473,17 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
   }
 
   /**
-   * The docs tools' results from a turn's job trail, in order.
+   * The tools' results from a turn's job trail, in order.
    *
-   * @return list<string>
+   * @return array{list<string>, list<string>}
+   *   What the docs tools returned, and what the others did.
    */
-  private function docsEvidence(?string $pipelineId): array {
+  private function toolResults(?string $pipelineId): array {
     if ($pipelineId === NULL || $pipelineId === '') {
-      return [];
+      return [[], []];
     }
     $storage = \Drupal::entityTypeManager()->getStorage('flowdrop_pipeline');
-    $evidence = [];
+    $evidence = $others = [];
     foreach ($storage->loadMultiple($this->pipelines->withDescendants($pipelineId)) as $pipeline) {
       if (!method_exists($pipeline, 'getJobs')) {
         continue;
@@ -435,13 +502,16 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
           }
           $inner = json_decode($content, TRUE);
           $candidate = is_array($inner) && isset($inner['message']) && is_string($inner['message']) ? $inner['message'] : $content;
-          if (DocsAnswerVerifier::isEvidence($candidate) && !in_array($candidate, $evidence, TRUE)) {
-            $evidence[] = $candidate;
+          if (DocsAnswerVerifier::isEvidence($candidate)) {
+            $evidence[$candidate] = $candidate;
+          }
+          else {
+            $others[$candidate] = $candidate;
           }
         }
       }
     }
-    return $evidence;
+    return [array_values($evidence), array_values($others)];
   }
 
   /**
@@ -509,93 +579,77 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
       return;
     }
 
+    $this->control->in($sessionId);
+    // Asked again under the lock: open, and its run is really waiting for it.
+    // One whose run died in between is answered for nobody.
+    $stored = \Drupal::entityTypeManager()->getStorage('flowdrop_interrupt')->loadUnchanged($interrupt->id());
+    if ($stored === NULL || !$stored->isPending() || $this->pipelineStatus($pipelineId) !== 'paused') {
+      $last = $this->records->lastOfCard((int) \Drupal::currentUser()->id(), $interruptId);
+      if ($last === NULL && $stored?->isPending()) {
+        // Its run died. Or it would stand in the way of the next message.
+        $this->staleTurns->cancelCards($sessionId);
+      }
+      yield ChatEvent::error($last === NULL ? 'This question is no longer open.' : 'That choice was already answered.');
+      return;
+    }
+    yield from $this->resumeTurn($sessions, $interrupts, $interruptId, $response, $sessionId, $pipelineId, $rootId, $nested);
+  }
+
+  /**
+   * Answers an interrupt on a session this request holds.
+   */
+  private function resumeTurn(object $sessions, object $interrupts, string $interruptId, mixed $response, int $sessionId, ?string $pipelineId, ?string $rootId, bool $nested): \Generator {
     yield ChatEvent::status('Recording your choice…', ['flow' => 'flowdrop']);
+    $turnId = $nested ? $rootId : $pipelineId;
+    $before = $sessions->getAssistantMessageIdsForExecution((string) $sessionId, (string) $turnId);
 
     // Resolving dispatches an event that resumes the pipeline synchronously
     // (routed to the workflow's declared orchestrator via the executor
     // resolver, so a stategraph agent loop resumes as a stategraph; a nested
     // interrupt resumes the engine and then the studio run above it).
-    $interrupts->resolveInterrupt($interruptId, $response, (int) \Drupal::currentUser()->id());
-
-    // The flow may pause again (chained HITL) or have finished.
-    $pending = $sessionId !== 0 ? $interrupts->getPendingInterruptsForSession($sessionId) : [];
-    if ($pending !== []) {
-      $next = reset($pending);
-      yield ChatEvent::interrupt(
-        $next->uuid(),
-        $next->getMessage(),
-        $next->getSchema(),
-        ['session_id' => $sessionId, 'flow' => 'flowdrop'],
-      );
+    try {
+      $interrupts->resolveInterrupt($interruptId, $response, (int) \Drupal::currentUser()->id());
+    }
+    catch (\Throwable $e) {
+      if (!$this->control->stopping()) {
+        throw $e;
+      }
+      if ($this->control->isFresh()) {
+        throw new TurnStoppedException('Stopped before it began.', 0, $e);
+      }
+      yield from $this->stopped($sessionId, $turnId);
       return;
     }
 
-    // No further interrupt, but the resumed run may still be non-terminal (e.g.
-    // a budget pause), so drop the scratchpad only on the turn's real status —
-    // the same rule as dispatch(). Unreadable status: keep (TTL).
-    $turnId = $nested ? $rootId : $pipelineId;
-    $this->scratchpadSweeper->dropIfTerminal($this->pipelineStatus($turnId), $turnId);
+    // How it ended is what its run says. The text comes from this run only: the
+    // last message of the conversation may be an older answer.
+    $status = $this->pipelineStatus($turnId);
+    if ($this->control->stopping() && $status !== 'completed') {
+      yield from $this->stopped($sessionId, $turnId);
+      return;
+    }
+    // The flow may pause again (chained HITL), or at its budget.
+    if ($status === 'paused') {
+      yield from $this->waits($sessionId, $turnId, 'flowdrop');
+      return;
+    }
+    $this->scratchpadSweeper->dropIfTerminal($status, $turnId);
+    if ($status !== 'completed') {
+      yield from $this->failed($sessionId, $turnId);
+      return;
+    }
 
-    // Surface any tool-produced widgets first (e.g. an approved weather lookup),
-    // then the agent's prose — mirrors the completed path in dispatch().
+    // Tool-produced widgets (e.g. an approved weather lookup), and the agent's
+    // prose. FlowDrop writes a resumed turn's reply only for an interrupt bound
+    // to a session, which a nested one is not: then it is stored with them.
     $widgets = $this->harvestTurnWidgets($turnId);
-    foreach ($widgets as $widget) {
-      yield ChatEvent::toolCall($widget['widget'], $widget['payload']);
+    $messageIds = array_values(array_diff($sessions->getAssistantMessageIdsForExecution((string) $sessionId, (string) $turnId), $before));
+    $text = $messageIds === [] ? $this->chatOutputMessage($turnId) : $this->assistantText($messageIds);
+    if ($this->isNodeStatusEcho($text) || $text === '') {
+      $text = $this->chatOutputMessage($turnId) ?: self::FINISHED;
+      $this->repairStatusEcho($messageIds, $text);
     }
-    // FlowDrop writes a resumed turn's reply only for an interrupt bound to a
-    // session, which a nested one is not — so the reply would stream once and
-    // be gone on reload. Persist the root's chat_output as the turn's
-    // assistant message here, and hang the widgets on it.
-    $text = $nested ? $this->chatOutputMessage($rootId) : '';
-    $messageIds = $text !== '' ? $this->persistNestedReply($sessions, $sessionId, (string) $rootId, $text, $interruptId) : [];
-    $this->persistTurnWidgets($sessionId, $widgets, $messageIds);
-    $this->recaps->record($sessionId, $widgets);
-    yield from $this->resultEvents($text !== '' ? $text : $this->finalAssistantText($sessions, $sessionId));
-  }
-
-  /**
-   * Stores a nested resume's reply as the turn's assistant message, once.
-   *
-   * Idempotent on the root run: if an assistant message with this text is
-   * already stamped with the root's execution id (a second resume, or a
-   * FlowDrop version that learns to write it), that one is returned.
-   *
-   * @return array<int, string>
-   *   The assistant message id(s) carrying the reply; empty on failure.
-   */
-  private function persistNestedReply(object $sessions, int $sessionId, string $rootId, string $text, string $interruptId): array {
-    if ($sessionId === 0) {
-      return [];
-    }
-    try {
-      $storage = \Drupal::entityTypeManager()->getStorage('flowdrop_session_message');
-      foreach ($sessions->getAssistantMessageIdsForExecution((string) $sessionId, $rootId) as $id) {
-        $existing = $storage->load($id);
-        if ($existing !== NULL && trim((string) $existing->getContent()) === $text) {
-          return [(string) $id];
-        }
-      }
-      $session = $sessions->getSession($sessionId);
-      if ($session === NULL) {
-        return [];
-      }
-      $message = $sessions->addAssistantMessage($session, $text, 'chat_output', [
-        'source' => 'aincient_nested_resume',
-        'interrupt_id' => $interruptId,
-        'execution_id' => $rootId,
-      ]);
-      $message->setExecutionId($rootId);
-      $message->setStatus('completed');
-      $message->save();
-      return [(string) $message->id()];
-    }
-    catch (\Throwable $e) {
-      $this->logger->warning('Could not persist a resumed turn reply (pipeline @id): @m', [
-        '@id' => $rootId,
-        '@m' => $e->getMessage(),
-      ]);
-      return [];
-    }
+    yield from $this->answer($sessionId, $this->truthful($text, $widgets, $sessionId, $messageIds), $widgets, $messageIds, $turnId, interruptId: $interruptId);
   }
 
   /**
@@ -689,11 +743,11 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
    * The reusable FlowDrop session for a console thread, or a new one.
    *
    * Keyed 1:1 to the console thread (session name "console:<threadId>") so a
-   * conversation maps to a single FlowDrop session instead of one per turn. Any
-   * interrupt still pending from an abandoned earlier turn is cancelled so the
-   * session is clean to reuse.
+   * conversation maps to a single FlowDrop session instead of one per turn. A
+   * question still open is cancelled in the moment the message that replaces it
+   * is stored ({@see \Drupal\aincient_chat\Hook\TurnHooks}), not before.
    */
-  private function sessionForThread(object $sessions, object $interrupts, object $workflow, string $threadId): object {
+  private function sessionForThread(object $sessions, object $workflow, string $threadId): object {
     $name = 'console:' . $threadId;
     $storage = \Drupal::entityTypeManager()->getStorage('flowdrop_session');
     // Only the caller's own session is reused (0511): ChatController refuses a
@@ -709,8 +763,6 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
     if ($ids !== []) {
       $session = $storage->load((int) reset($ids));
       if ($session !== NULL) {
-        // Drop any abandoned pause so the session can take a new turn.
-        $interrupts->cancelInterruptsForSession((int) $session->id());
         // Re-assert the pin on reused sessions. Only this dispatcher writes
         // console session settings, so the CURRENT pin is authoritative —
         // pin keys overwrite stale stored values (a session created under an
@@ -1027,16 +1079,16 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
       return;
     }
     $storage = \Drupal::entityTypeManager()->getStorage('flowdrop_session');
-    $session = $storage->load($sessionId);
+    $session = $storage->loadUnchanged($sessionId);
     if ($session === NULL) {
       return;
     }
     $meta = $session->getMetadata();
     $meta['ain_widgets'][(string) $seq] = array_map(
-      static fn(array $w): array => ['widget' => $w['widget'], 'payload' => $w['payload']],
+      static fn(array $w): array => ['widget' => $w['widget'], 'payload' => $w['payload'], 'id' => $w['id']],
       $widgets,
     );
-    $session->setMetadata($meta)->save();
+    SessionThreadStore::write($session, $meta);
   }
 
   /**
@@ -1114,28 +1166,6 @@ final class FlowDropDispatcher implements ResumableFlowDispatcherInterface {
       return 'unknown';
     }
     return (string) ($pipeline->getExecutionContext()['paused_reason'] ?? 'unknown');
-  }
-
-  /**
-   * The last assistant message in a session, or a fallback.
-   *
-   * `latest: TRUE` is load-bearing: getMessages() defaults to the FIRST 100
-   * rows of the session (ASC + limit), so on a long-running thread the
-   * "final" text silently came from a stale window — a resolve continuation
-   * then streamed an old turn's reply as the outcome (the two-tab approve
-   * bug). Anchoring on the end of the range reads the genuinely-latest tail.
-   */
-  private function finalAssistantText(object $sessions, int $sessionId): string {
-    $text = '';
-    foreach ($sessions->getMessages($sessionId, NULL, 100, NULL, TRUE) as $message) {
-      // A status echo is not a reply ({@see isNodeStatusEcho}); skipping it here
-      // lets an earlier real message stand rather than surfacing "success".
-      if ((string) $message->getRole() === 'assistant'
-        && !$this->isNodeStatusEcho((string) $message->getContent())) {
-        $text = (string) $message->getContent();
-      }
-    }
-    return $text !== '' ? $text : 'The flow finished.';
   }
 
 }

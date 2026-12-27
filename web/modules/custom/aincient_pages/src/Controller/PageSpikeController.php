@@ -13,10 +13,13 @@ use Drupal\aincient_pages\CollectionResolver;
 use Aincient\PageModel\Catalog\ComponentCatalogInterface;
 use Aincient\PageModel\Catalog\PageComponents;
 use Aincient\PageModel\ComponentCatalog;
+use Aincient\PageModel\LinkAddress;
+use Aincient\PageModel\PropSchema;
 use Drupal\aincient_pages\ConsentSettings;
 use Drupal\aincient_pages\EntityEmbedResolver;
 use Drupal\aincient_pages\MarkdownRenderer;
 use Drupal\aincient_pages\PageMetatags;
+use Drupal\aincient_pages\PageContent;
 use Drupal\aincient_pages\PageStore;
 use Drupal\aincient_pages\SiteIdentity;
 use Drupal\Core\Cache\CacheableMetadata;
@@ -28,6 +31,7 @@ use Drupal\Core\Url;
 use Drupal\aincient_pages\SiteChrome;
 use Drupal\Core\Extension\ModuleExtensionList;
 use Drupal\Core\Render\RendererInterface;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\node\Controller\NodeViewController;
 use Drupal\node\NodeInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -121,13 +125,12 @@ final class PageSpikeController implements ContainerInjectionInterface {
    */
   public function renderFragment(array $sections, string $title, ?string $langcode = NULL): Response {
     $inner = $this->composeLanding(['type' => 'landing', 'sections' => $sections], $langcode, TRUE);
-    $build = [
+    $content = $this->renderPage(static fn(array $sections): array => [
       '#type' => 'html_tag',
       '#tag' => 'main',
       '#attributes' => ['id' => 'main-content'],
-      'content' => $inner,
-    ];
-    $content = (string) $this->renderer->renderInIsolation($build);
+      'content' => $sections,
+    ], $inner, TRUE);
     $path = $this->moduleList->getPath('aincient_pages');
     $content .= $this->islands($content, $path);
     $css = base_path() . $path . '/assets/aincient-pages.css?v=' . AssetVersion::of("$path/assets/aincient-pages.css");
@@ -259,6 +262,71 @@ final class PageSpikeController implements ContainerInjectionInterface {
       ->view($node, $view_mode, $langcode);
   }
 
+  /**
+   * The markup of a page, without the sections that cannot be shown.
+   *
+   * One broken section must not take the page from its visitors. Only when
+   * the page as a whole fails are its sections tried one by one.
+   *
+   * @param callable(array): array $page
+   *   Puts the sections into the page around them.
+   * @param array $sections
+   *   The page's sections.
+   * @param bool $preview
+   *   Whether an editor looks at it: they are told where the section was.
+   */
+  private function renderPage(callable $page, array $sections, bool $preview): string {
+    try {
+      $build = $page($sections);
+      return (string) $this->renderer->renderInIsolation($build);
+    }
+    catch (\Throwable $e) {
+      $found = FALSE;
+      foreach ($sections as $i => $section) {
+        try {
+          $one = $section;
+          $this->renderer->renderInIsolation($one);
+        }
+        catch (\Throwable $why) {
+          $found = TRUE;
+          $sections[$i] = $this->leftOut(self::componentOf($section), $why, $preview) ?? [];
+        }
+      }
+      if (!$found) {
+        throw $e;
+      }
+      $build = $page($sections);
+      return (string) $this->renderer->renderInIsolation($build);
+    }
+  }
+
+  /**
+   * What stands where a section cannot be shown: nothing for visitors, a line
+   * for an editor. The reason goes to the log.
+   */
+  private function leftOut(string $component, \Throwable $why, bool $preview): ?array {
+    \Drupal::logger('aincient_pages')->error('A "@component" section could not be shown and was left out of the page: @reason', [
+      '@component' => $component,
+      '@reason' => $why->getMessage(),
+    ]);
+    return $preview ? [
+      '#type' => 'html_tag',
+      '#tag' => 'p',
+      '#attributes' => ['class' => ['ain-left-out'], 'role' => 'note', 'style' => 'margin:0;padding:2rem;text-align:center;border:1px dashed currentColor'],
+      '#value' => new TranslatableMarkup('This section (@component) cannot be shown. Visitors do not see it. Check its values, or remove it.', ['@component' => str_replace(['-', '_'], ' ', substr((string) strrchr(':' . $component, ':'), 1))]),
+    ] : NULL;
+  }
+
+  /**
+   * The component of a section's render array, inside its wrappers.
+   */
+  private static function componentOf(array $build): string {
+    while (!isset($build['#component']) && is_array($build['section'] ?? NULL)) {
+      $build = $build['section'];
+    }
+    return (string) ($build['#component'] ?? '');
+  }
+
   /** Shared: compose a page-schema → SDC → chrome-less HTML response. */
   private function respond(array $data, ?NodeInterface $node = NULL, ?string $langcode = NULL): Response {
     // The language to resolve embeds + global blocks + raw internal hrefs in:
@@ -275,19 +343,18 @@ final class PageSpikeController implements ContainerInjectionInterface {
 
     // Wrap every page in the brand header + footer (the site chrome), with the
     // page's own sections inside a <main> landmark (a11y: landmark-one-main).
-    $build = array_merge(
-      [$this->siteHeader()],
-      $node !== NULL ? $this->breadcrumb($node) : [],
-      [[
+    $before = array_merge([$this->siteHeader()], $node !== NULL ? $this->breadcrumb($node) : []);
+    $after = $this->siteFooter();
+    $content = $this->renderPage(static fn(array $sections): array => [
+      ...$before,
+      [
         '#type' => 'html_tag',
         '#tag' => 'main',
         '#attributes' => ['id' => 'main-content'],
-        'content' => $inner,
-      ]],
-      [$this->siteFooter()],
-    );
-
-    $content = (string) $this->renderer->renderInIsolation($build);
+        'content' => $sections,
+      ],
+      $after,
+    ], $inner, $node === NULL);
 
     // Operator chrome (the editor pill) — only on a REAL canonical render, never
     // the studio's stateless preview / spike briefs ($node === NULL, which live
@@ -423,7 +490,12 @@ final class PageSpikeController implements ContainerInjectionInterface {
         $group = [];
         foreach ($inner as $innerSection) {
           $innerSection['component'] = $innerComponents->forDiscovered((string) ($innerSection['component'] ?? ''));
-          $b = $this->renderSection($innerSection, $langcode, $identify);
+          try {
+            $b = $this->renderSection($innerSection, $langcode, $identify);
+          }
+          catch (\Throwable $e) {
+            $b = $this->leftOut((string) $innerSection['component'], $e, $identify);
+          }
           if ($b !== NULL) {
             $group[] = $b;
           }
@@ -439,7 +511,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
       }
 
       // Tone rhythm applies to the inline section palette only.
-      if (!isset($section['props']['tone']) && in_array($name, ['features', 'stats'], TRUE)) {
+      if (!isset($section['props']['tone']) && in_array($name, ComponentCatalog::TONE_RHYTHM, TRUE)) {
         $section['props']['tone'] = $rhythm[$r++ % 2];
       }
       // Slides opening the page is its hero (C-07): its first heading is the
@@ -447,7 +519,12 @@ final class PageSpikeController implements ContainerInjectionInterface {
       if ($name === 'slides') {
         $section['props']['opener'] = $build === [];
       }
-      $b = $this->renderSection($section, $langcode, $identify);
+      try {
+        $b = $this->renderSection($section, $langcode, $identify);
+      }
+      catch (\Throwable $e) {
+        $b = $this->leftOut($name, $e, $identify);
+      }
       if ($b !== NULL) {
         $b = $identify ? $this->identifySection($b, (string) ($section['id'] ?? '')) : $b;
         $build[] = $anchor !== '' ? $this->anchorSection($b, $anchor) : $b;
@@ -807,7 +884,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
     // A component that GAINS a `variant` enum (gallery, DECISIONS 0523) has
     // stored slots saved before it existed: an absent variant reaches the SDC
     // as "" and 500s the page. Backfill the declared default (the first listed),
-    // the same value PageStore::clampProps() writes on the next save.
+    // the same value PageContent::clampProps() writes on the next save.
     if (($props['variant'] ?? '') === '') {
       $variants = $this->catalog->discovered()->variantsFor($name);
       if ($variants) {
@@ -824,6 +901,15 @@ final class PageSpikeController implements ContainerInjectionInterface {
     // Typed row fields (pricing tiers: `features` list, `featured` bool),
     // atelier-cms#47 — also repairs rows a studio text box saved as strings.
     $props = ComponentCatalog::normalizeRows($props);
+    // The declared types (0667): a value stored before they were checked, or
+    // one that does not fit, must not break the page. The SDC throws on it.
+    $schema = $this->catalog->discovered()->placeable($name)['schema'] ?? [];
+    $props = PropSchema::coerce($props, $schema);
+    foreach ($schema as $prop => $entry) {
+      if (!empty($entry['link']) && is_string($props[$prop] ?? NULL) && !LinkAddress::isSafe($props[$prop])) {
+        unset($props[$prop]);
+      }
+    }
     // Image SLOTS: a (component, prop) mapped in VIEW_MODES renders through Rift
     // as a responsive <picture> render array in the named view mode, lifted OUT
     // of the validated string props into an SDC #slot (a render array can't live
@@ -833,14 +919,14 @@ final class PageSpikeController implements ContainerInjectionInterface {
     // Image fit (0552): crop | whole picks the view mode; absent = crop. An
     // unknown value never reaches the SDC enum (it would 500 the page).
     $fit = self::fitOf($props);
-    if (array_key_exists('fit', $props) && !in_array($props['fit'], PageStore::FITS, TRUE)) {
+    if (array_key_exists('fit', $props) && !PropSchema::hasOwnChoices($schema['fit'] ?? [], PageContent::FITS) && !in_array($props['fit'], PageContent::FITS, TRUE)) {
       unset($props['fit']);
     }
     // A stored card_tone outside the shared enum would trip the SDC (500).
-    if (array_key_exists('card_tone', $props) && !in_array($props['card_tone'], ComponentCatalog::TONES, TRUE)) {
+    if (array_key_exists('card_tone', $props) && !PropSchema::hasOwnChoices($schema['card_tone'] ?? [], ComponentCatalog::TONES) && !in_array($props['card_tone'], ComponentCatalog::TONES, TRUE)) {
       unset($props['card_tone']);
     }
-    if ($name === 'logos' && array_key_exists('size', $props) && !in_array($props['size'], PageStore::SIZES, TRUE)) {
+    if ($name === 'logos' && array_key_exists('size', $props) && !in_array($props['size'], PageContent::SIZES, TRUE)) {
       unset($props['size']);
     }
     $slots = [];
@@ -1001,7 +1087,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
       }
       $token = $row[$field] ?? NULL;
       $isToken = is_string($token) && $this->embed->isToken($token);
-      $fit = in_array($row['fit'] ?? NULL, PageStore::FITS, TRUE)
+      $fit = in_array($row['fit'] ?? NULL, PageContent::FITS, TRUE)
         ? $row['fit']
         : self::fitFromSize($isToken ? $this->embed->dimensions($token) : NULL);
       $props[$rowsProp][$i]['fit'] = $fit;
@@ -1181,30 +1267,11 @@ final class PageSpikeController implements ContainerInjectionInterface {
     $title = htmlspecialchars($title, ENT_QUOTES);
     // cssVariables() only ever emits ":root{--token:#hex;…}" — safe to inline.
     $brandStyle = $brandCss !== '' ? "\n  <style>$brandCss</style>" : '';
-    // Brand web fonts, per the operator's delivery choice (mirrors the themed
-    // render path in aincient_theme.theme):
-    //  - self-host → plain <link> to the woff2 vendored to our own origin;
-    //  - Google    → CONSENT-GATED <link> (media="not all" so it does not fetch
-    //                until consent.js flips it — no Google request, no IP leak,
-    //                until the visitor opts in);
-    //  - none      → nothing (system-font stack carries the page).
-    $webFont = $this->brand->webFont();
+    // The brand's own fonts, bundled or downloaded: plain links from this site,
+    // never Google (DECISIONS 0663). Mirrors aincient_theme.theme.
     $fontLink = '';
-    // Curated-pairing families ship with the module (DECISIONS 0513): plain
-    // links from our own origin, no consent gate, exported like local assets.
-    foreach ($webFont['bundled'] ?? [] as $bundledHref) {
-      $fontLink .= "\n  <link rel=\"stylesheet\" href=\"" . htmlspecialchars($bundledHref, ENT_QUOTES) . "\">";
-    }
-    if ($webFont['mode'] === 'selfhost') {
-      $href = htmlspecialchars($webFont['href'], ENT_QUOTES);
-      $fontLink .= "\n  <link rel=\"stylesheet\" href=\"$href\">";
-    }
-    elseif ($webFont['mode'] === 'google') {
-      // No href — a link with no href can't fetch (a media-gated link is still
-      // downloaded by Blink, leaking the IP). consent.js promotes data-href to
-      // href once consent is given.
-      $href = htmlspecialchars($webFont['href'], ENT_QUOTES);
-      $fontLink .= "\n  <link rel=\"stylesheet\" data-href=\"$href\" data-consent=\"fonts\">";
+    foreach ($this->brand->fontHrefs() as $fontHref) {
+      $fontLink .= "\n  <link rel=\"stylesheet\" href=\"" . htmlspecialchars($fontHref, ENT_QUOTES) . "\">";
     }
     // The always-on, self-hosted emoji font (DECISIONS 0058). This shell emits
     // raw HTML (no render array), so the library can't be #attached — link its
@@ -1238,7 +1305,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
     $faviconLink = "\n  <link rel=\"icon\" href=\"$href\" type=\"$type\">";
     // The GDPR consent banner — same files as the themed library, linked
     // directly (raw HTML can't #attach a library). Emitted only when something
-    // third-party is active (today: Google-delivered fonts); the config rides in
+    // third-party is active (today: the owner's analytics); the config rides in
     // a JSON <script> that consent.js reads (no drupalSettings here).
     // The banner is a LIVE-SITE GDPR affordance; the studio preview iframes
     // (chrome preview + the stateless page preview) suppress it — the Globals

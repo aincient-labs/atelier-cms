@@ -29,6 +29,7 @@ export default defineConfig({
   server: { fs: { allow: fsAllow } },
   test: {
     environment: "node",
+    setupFiles: ["./src/testing/xhr-by-fetch.ts"],
     include: ["src/**/*.test.{ts,tsx}", "../../../studio/*/ui/**/*.test.{ts,tsx}"],
   },
 });

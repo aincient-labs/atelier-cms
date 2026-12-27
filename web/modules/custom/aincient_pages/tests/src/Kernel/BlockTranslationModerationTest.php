@@ -182,4 +182,16 @@ final class BlockTranslationModerationTest extends KernelTestBase {
     $this->assertSame([], $this->blocks()->translationsOf('999999'), 'A missing block has none.');
   }
 
+  /**
+   * A block in review is read-only for an administrator too, like a page.
+   */
+  public function testReviewIsReadOnlyForAdministratorsToo(): void {
+    $id = $this->blocks()->store($this->fragment('EN'));
+    $admin = $this->createUser([], 'admin', TRUE);
+    $head = fn() => $this->container->get('aincient_pages.moderation')->loadHead($id, 'block', NULL, 'media');
+    $this->assertTrue($head()->access('update', $admin));
+    $this->assertNotNull($this->blocks()->transition($id, 'submit_for_review'));
+    $this->assertFalse($head()->access('update', $admin));
+  }
+
 }

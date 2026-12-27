@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_export;
 
+use Drupal\aincient_pages\SiteChrome;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Extension\ModuleHandlerInterface;
 
@@ -33,6 +34,7 @@ class Exporter {
     private readonly Packager $packager,
     private readonly EntityTypeManagerInterface $entityTypeManager,
     private readonly ModuleHandlerInterface $moduleHandler,
+    private readonly ?SiteChrome $chrome = NULL,
   ) {}
 
   /**
@@ -60,6 +62,11 @@ class Exporter {
     $redirects = [];
     foreach ($this->pathInventory->collect() as $path) {
       $outcome = $this->renderer->renderPath($path, $render);
+      // Good enough for one visitor, not for a copy that stays.
+      if ($this->chrome?->tookMenuMissing()) {
+        $result->failures[$path] = 'A menu could not be read, so the page came without it.';
+        continue;
+      }
       if ($outcome->error !== NULL) {
         $result->failures[$path] = $outcome->error;
         continue;
@@ -88,7 +95,7 @@ class Exporter {
     // No page at all is never a successful export: the base URL can't be
     // served (atelier-cms#56 reported "[OK] 0 pages") or nothing is published.
     if ($result->pages === []) {
-      $result->failures['/'] = sprintf('No page could be exported from %s: every page returned %s. Check the base URL; a site in a sub-folder is exported with the full address, e.g. https://you.github.io/your-repo.', $options->baseUrl, $result->skipped ? 'an error (' . implode(', ', array_unique($result->skipped)) . ')' : 'nothing');
+      $result->failures['/'] ??= sprintf('No page could be exported from %s: every page returned %s. Check the base URL; a site in a sub-folder is exported with the full address, e.g. https://you.github.io/your-repo.', $options->baseUrl, $result->skipped ? 'an error (' . implode(', ', array_unique($result->skipped)) . ')' : 'nothing');
     }
 
     $notify('Writing 404, robots.txt, redirects, sitemap …');
@@ -178,6 +185,18 @@ class Exporter {
       }
     }
 
+    // A font travels with its licence (DECISIONS 0663): <slug>.<n>.woff2 has it
+    // in licenses/<slug>.txt beside it or one directory up.
+    if (str_ends_with(strtolower($bare), '.woff2')) {
+      $licence = 'licenses/' . strtok(basename($bare), '.') . '.txt';
+      foreach ([dirname($bare), dirname($bare, 2)] as $directory) {
+        if (is_file(DRUPAL_ROOT . "$directory/$licence")) {
+          $this->exportAsset("$directory/$licence", $options, $out, $exported, $result, $basePath, $render);
+          break;
+        }
+      }
+    }
+
     // CSS pulls in fonts/images/@imports of its own; resolve relative refs
     // against the stylesheet location and recurse (seen-set bounds it).
     if ($css_content !== NULL) {
@@ -201,6 +220,10 @@ class Exporter {
    */
   private function exportNotFoundPage(ExportOptions $options, string $out, array &$exported, ExportResult $result, BasePath $basePath, string $render): void {
     $outcome = $this->renderer->renderPath('/aincient-export/404-probe', $render);
+    if ($this->chrome?->tookMenuMissing()) {
+      $result->failures['/404.html'] = 'A menu could not be read, so the page came without it.';
+      return;
+    }
     if ($outcome->status === 404 && $outcome->content !== NULL) {
       $this->write($out . '/404.html', $basePath->html($outcome->content));
       foreach (AssetExtractor::fromHtml($outcome->content) as $url) {

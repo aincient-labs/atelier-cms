@@ -12,15 +12,17 @@
  * when a document loads, the thread switches, or the user takes a next action.
  */
 
-export type DocEndKind = "denied" | "gone";
+export type DocEndKind = "denied" | "gone" | "failed";
 
 export type DocEnd = {
-  /** denied = 403 (no access); gone = 404 (missing/deleted). */
+  /** denied = 403 (no access); gone = 404 (missing/deleted); failed = no answer. */
   kind: DocEndKind;
   /** Which deep-link axis failed (drives the kept ?page=/?block=/?audit= query). */
   docKind: "page" | "block" | "audit" | "media";
   /** The node id the deep link named. */
   id: string;
+  /** Why, for `failed`. */
+  reason?: string;
 };
 
 let current: DocEnd | null = null;

@@ -1,0 +1,26 @@
+# Three more labels of the form (0667): "Link name for this section" is `anchor`,
+# Image fit "Crop to fill" is `fit: crop`, "Show as: The full list" is `mode: index`.
+name: form-words-looks
+workflow: aincient_pages_agent
+fixture:
+  draft:
+    type: landing
+    title: Eval page
+    sections:
+      - id: evalgall
+        component: gallery
+        props: { variant: grid, fit: whole, heading: 'From the deck', columns: 3, images: [] }
+      - id: evalcoll
+        component: collection
+        props: { mode: strip, source: blog, sort: newest, limit: 3, heading: 'Logbook' }
+turns:
+  - ask: "Set the gallery's image fit to Crop to fill and its link name to photos. Show the logbook as the full list."
+expect:
+  tools: [preview_page]
+  props:
+    sections.0.props.fit: crop
+    sections.0.props.anchor: photos
+    sections.1.props.mode: index
+  unchanged: [sections.0.props.heading, sections.0.props.columns, sections.1.props.heading]
+  sections: { count: 2 }
+  no_rejected_ops: true

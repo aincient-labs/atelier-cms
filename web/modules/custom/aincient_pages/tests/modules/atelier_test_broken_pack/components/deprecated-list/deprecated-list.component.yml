@@ -1,0 +1,11 @@
+name: A
+libraryOverrides:
+  js:
+    a.js: {}
+  deprecated: [a]
+props:
+  type: object
+  properties:
+    heading:
+      type: string
+      title: Heading

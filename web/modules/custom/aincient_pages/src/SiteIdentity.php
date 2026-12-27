@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_pages;
 
+use Drupal\Core\Config\Config;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\File\FileUrlGeneratorInterface;
 use Drupal\Core\Routing\RouteBuilderInterface;
@@ -49,6 +50,7 @@ final class SiteIdentity {
     private readonly FileUrlGeneratorInterface $fileUrlGenerator,
     private readonly EntityEmbedResolver $embed,
     private readonly RouteBuilderInterface $routeBuilder,
+    private readonly LockedConfig $locked,
   ) {}
 
   /** The brand-voice guidelines map (name/tagline/description/tone + imagery_style/imagery_avoid). */
@@ -116,7 +118,7 @@ final class SiteIdentity {
 
   /** Persist the logo for dark backgrounds as a `media:<id>` token ('' clears it). */
   public function setLogoDark(string $token): void {
-    $this->configFactory->getEditable(self::CONFIG)->set('logo_dark', trim($token))->save();
+    $this->replace(['logo_dark' => $token]);
   }
 
   /**
@@ -177,31 +179,52 @@ final class SiteIdentity {
    * @return string[]
    */
   public function update(array $guidelines = [], ?string $footerNote = NULL): array {
-    $config = $this->configFactory->getEditable(self::CONFIG);
-    $applied = [];
+    $applied = $this->locked->change(self::CONFIG, function (Config $config) use ($guidelines, $footerNote): array {
+      $applied = [];
 
-    $g = $config->get('guidelines') ?: [];
-    foreach ($guidelines as $key => $value) {
-      if (in_array($key, self::GUIDELINE_KEYS, TRUE) && is_string($value)) {
-        $g[$key] = trim($value);
-        $applied[] = $key;
+      $g = $config->get('guidelines') ?: [];
+      foreach ($guidelines as $key => $value) {
+        if (in_array($key, self::GUIDELINE_KEYS, TRUE) && is_string($value)) {
+          $g[$key] = trim($value);
+          $applied[] = $key;
+        }
       }
-    }
-    $config->set('guidelines', $g);
+      $config->set('guidelines', $g);
 
-    if ($footerNote !== NULL) {
-      $config->set('footer_note', trim($footerNote));
-      $applied[] = 'footer note';
-    }
+      if ($footerNote !== NULL) {
+        $config->set('footer_note', trim($footerNote));
+        $applied[] = 'footer note';
+      }
 
-    $config->save();
+      $config->save();
+      return $applied;
+    });
     $this->resetOverriddenSiteConfig();
     return $applied;
   }
 
+  /**
+   * Set fields as they are given, in one save.
+   *
+   * @param array<string, string> $fields
+   *   The guideline keys, `footer_note`, `logo`, `logo_dark`, `favicon`.
+   */
+  public function replace(array $fields): void {
+    if ($fields === []) {
+      return;
+    }
+    $this->locked->change(self::CONFIG, static function (Config $config) use ($fields): void {
+      foreach ($fields as $key => $value) {
+        $config->set(in_array($key, self::GUIDELINE_KEYS, TRUE) ? "guidelines.$key" : $key, trim($value));
+      }
+      $config->save();
+    });
+    $this->resetOverriddenSiteConfig();
+  }
+
   /** Persist the brand logo as a `media:<id>` token ('' clears it). */
   public function setLogo(string $token): void {
-    $this->configFactory->getEditable(self::CONFIG)->set('logo', trim($token))->save();
+    $this->replace(['logo' => $token]);
   }
 
   /** The favicon as a `media:<id>` token (or '' when none is set). */
@@ -239,7 +262,7 @@ final class SiteIdentity {
 
   /** Persist the favicon as a `media:<id>` token ('' clears it). */
   public function setFavicon(string $token): void {
-    $this->configFactory->getEditable(self::CONFIG)->set('favicon', trim($token))->save();
+    $this->replace(['favicon' => $token]);
   }
 
   /**
@@ -259,6 +282,24 @@ final class SiteIdentity {
   }
 
   /**
+   * Why {@see updateSite()} would skip one of these values, in words for the
+   * person who typed it; NULL when it takes them all.
+   */
+  public function siteError(array $values): ?string {
+    $mail = is_string($values['mail'] ?? NULL) ? trim($values['mail']) : '';
+    if ($mail !== '' && !filter_var($mail, FILTER_VALIDATE_EMAIL)) {
+      return sprintf('“%s” is not an email address.', $mail);
+    }
+    foreach (['front' => 'front page', 'page_403' => 'page for “no access”', 'page_404' => 'page for “not found”'] as $key => $name) {
+      $token = is_string($values[$key] ?? NULL) ? trim($values[$key]) : '';
+      if ($token !== '' && self::tokenToPath($token) === '') {
+        return sprintf('The %s has to be one of the pages.', $name);
+      }
+    }
+    return NULL;
+  }
+
+  /**
    * Merge + persist site-information changes. Keys are whitelisted; an invalid
    * value (a malformed email, a non-node token) is skipped, and '' clears a slot
    * back to the shipped system.site default. Returns what changed.
@@ -273,7 +314,7 @@ final class SiteIdentity {
       'page_404' => '404 page',
     ];
     $site = $this->site();
-    $applied = [];
+    $applied = $changed = [];
     $routingChanged = FALSE;
     foreach ($values as $key => $value) {
       if (!in_array($key, self::SITE_KEYS, TRUE) || !is_string($value)) {
@@ -297,11 +338,11 @@ final class SiteIdentity {
       if ($key !== 'mail' && $value !== ($site[$key] ?? '')) {
         $routingChanged = TRUE;
       }
-      $site[$key] = $value;
+      $changed[$key] = $value;
       $applied[] = $labels[$key];
     }
     if ($applied !== []) {
-      $this->configFactory->getEditable(self::CONFIG)->set('site', $site)->save();
+      $this->locked->change(self::CONFIG, static fn (Config $config) => $config->set('site', $changed + ((array) $config->get('site')) + $site)->save());
       $this->resetOverriddenSiteConfig();
       if ($routingChanged) {
         $this->routeBuilder->rebuild();

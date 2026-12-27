@@ -1,0 +1,1726 @@
+[
+ {
+  "name": "title and meta",
+  "before": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "after": {
+   "type": "landing",
+   "title": "New",
+   "meta": {
+    "description": "Us",
+    "canonical_url": "https://example.com/x"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "ops": [
+   {
+    "op": "set_meta",
+    "description": "Us",
+    "canonical_url": "https://example.com/x",
+    "og_title": null,
+    "title": "New"
+   }
+  ]
+ },
+ {
+  "name": "teaser cleared",
+  "before": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "after": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "ops": [
+   {
+    "op": "set_teaser",
+    "title": null
+   }
+  ]
+ },
+ {
+  "name": "a field changed, one cleared",
+  "before": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "after": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hello",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "ops": [
+   {
+    "op": "update_section",
+    "id": "aaaa",
+    "props": {
+     "heading": "Hello",
+     "subheading": null
+    }
+   }
+  ]
+ },
+ {
+  "name": "row changed, added and moved",
+  "before": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "after": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q003",
+        "question": "New?",
+        "answer": "Yes"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       },
+       {
+        "id": "q001",
+        "question": "Why not?",
+        "answer": "So"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "ops": [
+   {
+    "op": "update_section",
+    "id": "bbbb",
+    "props": {
+     "questions": [
+      {
+       "id": "q003",
+       "question": "New?",
+       "answer": "Yes"
+      },
+      {
+       "id": "q002",
+       "question": "How?",
+       "answer": "Thus"
+      },
+      {
+       "id": "q001",
+       "question": "Why not?",
+       "answer": "So"
+      }
+     ]
+    },
+    "rows": "replace"
+   }
+  ]
+ },
+ {
+  "name": "row replaced by a new one",
+  "before": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "after": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q009",
+        "question": "Another?"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "ops": [
+   {
+    "op": "update_section",
+    "id": "bbbb",
+    "props": {
+     "questions": [
+      {
+       "id": "q009",
+       "question": "Another?"
+      },
+      {
+       "id": "q002",
+       "question": "How?",
+       "answer": "Thus"
+      }
+     ]
+    },
+    "rows": "replace"
+   }
+  ]
+ },
+ {
+  "name": "row removed",
+  "before": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "after": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "ops": [
+   {
+    "op": "update_section",
+    "id": "bbbb",
+    "props": {
+     "questions": [
+      {
+       "id": "q002",
+       "question": "How?",
+       "answer": "Thus"
+      }
+     ]
+    },
+    "rows": "replace"
+   }
+  ]
+ },
+ {
+  "name": "row field cleared",
+  "before": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "after": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "ops": [
+   {
+    "op": "update_section",
+    "id": "bbbb",
+    "props": {
+     "questions": [
+      {
+       "id": "q001",
+       "question": "Why?"
+      },
+      {
+       "id": "q002",
+       "question": "How?",
+       "answer": "Thus"
+      }
+     ]
+    },
+    "rows": "replace"
+   }
+  ]
+ },
+ {
+  "name": "section added at the top",
+  "before": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "after": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "dddd",
+     "component": "cta",
+     "props": {
+      "heading": "Top"
+     }
+    },
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "ops": [
+   {
+    "op": "add_section",
+    "id": "dddd",
+    "component": "cta",
+    "props": {
+     "heading": "Top"
+    }
+   },
+   {
+    "op": "reorder",
+    "order": [
+     "dddd",
+     "aaaa",
+     "bbbb",
+     "cccc"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "sections added in the middle and at the end",
+  "before": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "after": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "dddd",
+     "component": "cta",
+     "props": {
+      "heading": "Mid"
+     }
+    },
+    {
+     "id": "eeee",
+     "component": "cta",
+     "props": {
+      "heading": "Mid 2"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    },
+    {
+     "id": "ffff",
+     "component": "cta",
+     "props": {
+      "heading": "End"
+     }
+    }
+   ]
+  },
+  "ops": [
+   {
+    "op": "add_section",
+    "id": "dddd",
+    "component": "cta",
+    "props": {
+     "heading": "Mid"
+    },
+    "after": "aaaa"
+   },
+   {
+    "op": "add_section",
+    "id": "eeee",
+    "component": "cta",
+    "props": {
+     "heading": "Mid 2"
+    },
+    "after": "dddd"
+   },
+   {
+    "op": "add_section",
+    "id": "ffff",
+    "component": "cta",
+    "props": {
+     "heading": "End"
+    },
+    "after": "cccc"
+   }
+  ]
+ },
+ {
+  "name": "section removed",
+  "before": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "after": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "ops": [
+   {
+    "op": "remove_section",
+    "id": "bbbb"
+   }
+  ]
+ },
+ {
+  "name": "all rows removed",
+  "before": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "after": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions"
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "ops": [
+   {
+    "op": "update_section",
+    "id": "bbbb",
+    "props": {
+     "questions": null
+    }
+   }
+  ]
+ },
+ {
+  "name": "all sections removed",
+  "before": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "after": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": []
+  },
+  "ops": [
+   {
+    "op": "remove_section",
+    "id": "aaaa"
+   },
+   {
+    "op": "remove_section",
+    "id": "bbbb"
+   },
+   {
+    "op": "remove_section",
+    "id": "cccc"
+   }
+  ]
+ },
+ {
+  "name": "sections moved",
+  "before": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "after": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    }
+   ]
+  },
+  "ops": [
+   {
+    "op": "reorder",
+    "order": [
+     "cccc",
+     "bbbb",
+     "aaaa"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "section converted in place",
+  "before": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "after": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "faq",
+     "props": {
+      "heading": "Big"
+     }
+    }
+   ]
+  },
+  "ops": [
+   {
+    "op": "update_section",
+    "id": "cccc",
+    "component": "faq",
+    "props": {
+     "heading": "Big",
+     "subheading": null
+    }
+   }
+  ]
+ },
+ {
+  "name": "everything at once",
+  "before": {
+   "type": "landing",
+   "title": "Home",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Hi",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    },
+    {
+     "id": "bbbb",
+     "component": "faq",
+     "props": {
+      "heading": "Questions",
+      "questions": [
+       {
+        "id": "q001",
+        "question": "Why?",
+        "answer": "So"
+       },
+       {
+        "id": "q002",
+        "question": "How?",
+        "answer": "Thus"
+       }
+      ]
+     }
+    },
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    }
+   ]
+  },
+  "after": {
+   "type": "landing",
+   "title": "All",
+   "meta": {
+    "description": "About us",
+    "og_title": "Card"
+   },
+   "teaser": {
+    "title": "Teaser"
+   },
+   "sections": [
+    {
+     "id": "cccc",
+     "component": "cta",
+     "props": {
+      "heading": "Go",
+      "subheading": "Now"
+     }
+    },
+    {
+     "id": "dddd",
+     "component": "cta",
+     "props": {
+      "heading": "Mid"
+     }
+    },
+    {
+     "id": "aaaa",
+     "component": "hero",
+     "props": {
+      "heading": "Moved and changed",
+      "subheading": "There",
+      "cta_label": "Go",
+      "variant": "centered"
+     }
+    }
+   ]
+  },
+  "ops": [
+   {
+    "op": "set_meta",
+    "title": "All"
+   },
+   {
+    "op": "remove_section",
+    "id": "bbbb"
+   },
+   {
+    "op": "add_section",
+    "id": "dddd",
+    "component": "cta",
+    "props": {
+     "heading": "Mid"
+    },
+    "after": "cccc"
+   },
+   {
+    "op": "update_section",
+    "id": "aaaa",
+    "props": {
+     "heading": "Moved and changed"
+    }
+   },
+   {
+    "op": "reorder",
+    "order": [
+     "cccc",
+     "dddd",
+     "aaaa"
+    ]
+   }
+  ]
+ }
+]

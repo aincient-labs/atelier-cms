@@ -1,5 +1,6 @@
+import { ask } from "./ask";
 import { useState } from "react";
-import { sendTurn, useConsoleThread } from "./aui";
+import { sendTurn } from "./turn-queue";
 import { Button } from "./kit/button";
 import { ArrowRightIcon } from "./kit/icons";
 import { makeSafeAssistantToolUI } from "./kit/error-boundary";
@@ -46,7 +47,6 @@ function Onboarding(payload: OnboardingPayload) {
   const providerLabel = payload.providerLabel ?? "your AI provider";
   const isHost = payload.auth === "host";
   const keyHelp = isHost ? undefined : KEY_HELP[provider];
-  const thread = useConsoleThread();
 
   const [apiKey, setApiKey] = useState("");
   const [status, setStatus] = useState<"idle" | "saving" | "done">(
@@ -63,16 +63,7 @@ function Onboarding(payload: OnboardingPayload) {
     setStatus("saving");
     setError(null);
     try {
-      const res = await fetch(saveUrl, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider, credential: key }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || `Request failed (HTTP ${res.status})`);
-      }
+      await ask(saveUrl, { json: { provider, credential: key } });
       setStatus("done");
     } catch (e) {
       setStatus("idle");
@@ -83,7 +74,7 @@ function Onboarding(payload: OnboardingPayload) {
   // Hand off to the next step of the happy path: the key now works, so this
   // appends a normal turn the agent answers with the brand picker.
   const toBranding = () => {
-    sendTurn(thread, "Help me set up my brand");
+    sendTurn("Help me set up my brand");
   };
 
   if (status === "done") {

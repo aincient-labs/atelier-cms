@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { makeSafeAssistantToolUI } from "@console/kit";
-import { consoleNav, ensureStudio } from "@console/sdk";
+import { consoleNav, ensureStudio, leaveCustomStudio } from "@console/sdk";
 import { SITE_SCOPE } from "./constraint-model";
 import {
   getComponentsState,
@@ -49,8 +49,10 @@ function ProposalCard({ payload, toolCallId }: { payload: ComponentProposal; too
   useEffect(() => {
     if (applied.has(toolCallId)) return;
     applied.add(toolCallId);
-    ensureStudio("components");
-    consoleNav.adoptRoom({ kind: "studio", studio: "components" });
+    leaveCustomStudio(() => {
+      ensureStudio("components");
+      consoleNav.adoptRoom({ kind: "studio", studio: "components" });
+    }, true);
     void adopt(payload).then(setSkipped);
   }, [payload, toolCallId]);
 

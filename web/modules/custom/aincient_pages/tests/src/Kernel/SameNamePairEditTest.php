@@ -148,6 +148,23 @@ final class SameNamePairEditTest extends KernelTestBase {
   }
 
   /**
+   * A person goes on editing such a page; only a second one of the pair waits.
+   */
+  public function testAPersonEditsAnOutdatedPage(): void {
+    $result = $this->store()->applyOps($this->outdatedSchema(), [
+      ['op' => 'update_section', 'id' => 'quote01', 'props' => ['heading' => 'Changed']],
+      ['op' => 'update_section', 'id' => 'hero01', 'props' => ['heading' => 'Hello']],
+      ['op' => 'add_section', 'component' => 'cta', 'props' => ['heading' => 'Go']],
+      ['op' => 'add_section', 'component' => 'testimonials', 'props' => ['quote' => 'New']],
+    ], TRUE, FALSE);
+    $this->assertCount(1, $result['rejected']);
+    $this->assertStringContainsString('older "testimonials" component', $result['rejected'][0]['reason']);
+    $this->assertSame(['hero', 'atelier:testimonials', 'cta'], array_column($result['schema']['sections'], 'component'));
+    $this->assertSame('Changed', $result['schema']['sections'][1]['props']['heading']);
+    $this->assertSame('Hello', $result['schema']['sections'][0]['props']['heading']);
+  }
+
+  /**
    * The switch converts every outdated section in place (same id, carried
    * props clamped to the new component); later ops in the batch then apply.
    */

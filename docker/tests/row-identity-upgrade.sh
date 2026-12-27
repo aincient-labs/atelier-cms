@@ -25,6 +25,7 @@
 #
 #   OLD_IMAGE=ghcr.io/aincient-labs/atelier-cms:v0.40.0 NEW_IMAGE=atelier-cms:candidate bash $0
 set -euo pipefail
+. "$(dirname "$0")/found.sh"
 
 DOCKER_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 OLD_IMAGE="${OLD_IMAGE:-ghcr.io/aincient-labs/atelier-cms:v0.40.0}"
@@ -74,7 +75,7 @@ page_text() { # the text of the page's <main>: what a visitor reads, not asset n
     | perl -0777 -pe 's/<[^>]+>/ /g; s/&nbsp;/ /g; s/[ \t\r\n]+/ /g'
 }
 price_shown() { # price_shown <path> <price> — that price in a pricing tier's price span
-  page_html "$1" | grep -qE "tracking-tight\">$2</span>"
+  page_html "$1" | found -E "tracking-tight\">$2</span>"
 }
 path_of() { # path_of <node> <langcode>
   local a
@@ -261,8 +262,8 @@ PHP
 [ "$res" = "OK" ] || bad "source price change: $res"
 price_shown "$FR" 15 || bad "the new source price did not reach the French page"
 price_shown "$FR" 9 && bad "the French page still shows the old price"
-page_text "$FR" | grep -q 'Débutant' || bad "the French tier name is gone"
-page_text "$FR" | grep -q 'For teams of five' || bad "the source's new description did not reach the French page"
+page_text "$FR" | found 'Débutant' || bad "the French tier name is gone"
+page_text "$FR" | found 'For teams of five' || bad "the source's new description did not reach the French page"
 ok "French page: its own tier name, the source's new price and description"
 price_shown "$DE" 9 || bad "the old German copy should keep its own price"
 ok "the old German copy keeps its own price (it never followed the source)"

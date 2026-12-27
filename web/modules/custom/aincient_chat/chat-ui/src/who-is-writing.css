@@ -1,0 +1,86 @@
+/*
+ * Who is writing on the open page (who-is-writing.tsx, DECISIONS 0658, 0660):
+ * the icons in a preview's bar, the panel, and the lines under it.
+ * System tokens only; an account's own hue comes in as --ain-who-hue.
+ */
+.ain-who {
+  display: inline-flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0;
+  padding: 4px 6px; border: 0; border-radius: var(--ain-radius-sm); background: none;
+  color: var(--ain-color-text); font: inherit; font-size: var(--ain-font-size-sm); cursor: pointer;
+}
+.ain-who:hover, .ain-who[data-state="open"] { background: var(--ain-color-surface-raised); }
+.ain-who:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: -2px; }
+.ain-who > svg { flex: none; width: 14px; height: 14px; color: var(--ain-color-text-muted); }
+.ain-who__headline { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* An assistant stands closer to its person than to anybody else. */
+.ain-who__avatars { display: inline-flex; align-items: center; gap: 20px; flex: none; padding-right: 8px; position: relative; }
+.ain-who__account { display: inline-flex; align-items: center; gap: 9px; }
+.ain-who__more { display: inline-flex; align-items: center; gap: 4px; color: var(--ain-color-text); font-weight: 500; }
+.ain-who__count {
+  display: inline-flex; align-items: center; height: 26px; box-sizing: border-box; margin-right: 4px; padding: 0 7px;
+  background: var(--ain-color-surface-raised);
+}
+.ain-who:is(:hover, [data-state="open"]) .ain-who__count { background: var(--ain-color-surface); }
+.ain-who__more .ain-who__badge { position: static; }
+
+
+.ain-who__avatar {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 26px; height: 26px; box-sizing: border-box;
+  background: oklch(0.46 0.085 var(--ain-who-hue)); color: oklch(1 0 0);
+  font-size: var(--ain-font-size-sm); font-weight: 500; line-height: 1;
+}
+.ain-who__avatar > svg:not(.ain-who__string) { width: 14px; height: 14px; }
+/* Can't write or only watches: pale with a dashed edge, still in its own hue, and an eye. */
+.ain-who__avatar[data-watches] { border: 1px dashed currentColor; background: var(--ain-color-surface); color: color-mix(in oklab, oklch(0.62 0.15 var(--ain-who-hue)) 55%, var(--ain-color-text)); }
+/* Its own ground: the frame's colour must not show through a transparent image. */
+.ain-who__photo { display: block; width: 22px; height: 22px; object-fit: cover; background: var(--ain-color-surface-raised); }
+.ain-who__avatar[data-watches] .ain-who__photo { opacity: 0.55; }
+.ain-who__badge {
+  position: absolute; right: -8px; bottom: -6px; display: inline-flex; align-items: center; justify-content: center;
+  width: 15px; height: 15px; box-sizing: border-box; border: 1px solid var(--ain-color-text-muted);
+  background: var(--ain-color-surface); color: var(--ain-color-text-muted);
+}
+.ain-who__badge > svg { width: 10px; height: 10px; }
+.ain-who__badge--pen { border-color: var(--ain-color-text); color: var(--ain-color-text); }
+.ain-who__badge--pen[data-writing] { background: var(--ain-color-text); color: var(--ain-color-surface); }
+/* A tied pen hangs beside its owner on a string: room for both. */
+.ain-who__avatar[data-tied] { margin-right: 18px; }
+.ain-who__avatar[data-tied] .ain-who__badge { left: 33px; right: auto; top: 0; bottom: auto; width: 17px; height: 17px; }
+.ain-who__string { position: absolute; left: 24px; top: -1px; width: 18px; height: 30px; overflow: visible; color: var(--ain-color-text); pointer-events: none; }
+
+.ain-popover.ain-who__panel { width: 372px; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 0; }
+.ain-who__head { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-bottom: 1px solid var(--ain-color-border); }
+.ain-who__head strong { font-weight: 500; }
+.ain-who__head span, .ain-who__where { color: var(--ain-color-text-muted); font-size: var(--ain-font-size-sm); }
+.ain-who__list { margin: 0; padding: 0; list-style: none; }
+.ain-who__row { display: flex; gap: 16px; padding: 12px 14px; }
+.ain-who__row + .ain-who__row { border-top: 1px solid var(--ain-color-border); }
+.ain-who__row[data-agent] { margin-left: 26px; border-top: 0; }
+.ain-who__about { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.ain-who__line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100%; }
+.ain-who__name { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.ain-who__state { flex: none; color: var(--ain-color-text-muted); font-size: var(--ain-font-size-sm); }
+.ain-who__state[data-on] { color: var(--ain-color-text); }
+.ain-who__about > .ain-topbtn { height: auto; max-width: 100%; padding-block: 5px; white-space: normal; text-align: start; }
+.ain-who__panel .ain-who__tiedpen { flex: none; width: 24px; height: 18px; }
+.ain-who__choice svg { flex: none; width: 15px; height: 15px; margin-right: 6px; }
+.ain-who__asked { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: var(--ain-font-size-sm); }
+.ain-who__error { margin: 0; padding: 0 14px 12px; color: var(--ain-color-danger); font-size: var(--ain-font-size-sm); }
+
+.ain-who__news {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; flex: none;
+  padding: 8px var(--ain-space-gutter); border-bottom: 1px solid var(--ain-color-border);
+  background: var(--ain-color-surface-raised); color: var(--ain-color-text); font-size: var(--ain-font-size-sm);
+}
+.ain-who__newsbtns { display: inline-flex; gap: 6px; }
+.ain-who__chat { margin: 0; padding: 8px 4px; color: var(--ain-color-text-muted); font-size: var(--ain-font-size-sm); }
+
+/* Beside the names the bar's own title gives way first; words stay longest. */
+.ain-panelbar--who .ain-panelbar__actions { flex: 0 1 auto; min-width: 0; }
+.ain-panelbar--who .ain-panelbar__title { flex: 0 1 auto; }
+@container preview (max-width: 640px) { .ain-panelbar--who .ain-panelbar__title { display: none; } .ain-panelbar--who .ain-panelbar__actions { flex: 1 1 auto; justify-content: flex-end; } }
+.ain-panelbar--who .ain-preview__open { flex: none; white-space: nowrap; }
+/* Little room, on a phone or beside the Checks lenses, while a pen is tied: only its holder and the whole sentence; the rest is in the panel. */
+@container preview (max-width: 480px) { .ain-who[data-said] :is(.ain-who__account:not([data-holds]), .ain-who__avatar[data-watches], .ain-who__more, .ain-who__left) { display: none; } }
+@container preview (max-width: 760px) { .ain-panelbar--lensed .ain-who[data-said] :is(.ain-who__account:not([data-holds]), .ain-who__avatar[data-watches], .ain-who__more, .ain-who__left) { display: none; } }

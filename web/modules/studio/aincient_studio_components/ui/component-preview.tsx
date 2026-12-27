@@ -1,15 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ComposingState, EmptyState, Notice, PanelBar, SegmentedControl, Select } from "@console/kit";
+import { ComposingState, EmptyState, Notice, PanelBar, SegmentedControl, Select, words } from "@console/kit";
 import {
   apiUrl,
   injectPreviewScrollbar,
   interceptPreviewLinks,
   neutralizePreviewTabbing,
+  askPreview,
 } from "@console/sdk";
 import {
   compareFrames,
   contactSheetItems,
-  humanizeName,
   isRecipe,
   kindContactSheetItems,
   overridePreview,
@@ -94,27 +94,24 @@ function useRender(body: string | null, subject: string): Rendered {
     setUpdating(true);
     const mine = ++seq.current;
     const timer = window.setTimeout(() => {
-      fetch(RENDER_URL, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body,
-      })
-        .then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
-        .then((text) => {
-          if (mine !== seq.current) return;
+      void askPreview(RENDER_URL, JSON.parse(body), {
+        wanted: () => mine === seq.current,
+        show: (text) => {
           setError(null);
           setHtml(text);
           setHtmlSubject(subject);
           setUpdating(false);
-        })
-        .catch((e) => {
-          if (mine !== seq.current) return;
-          setError(`Couldn’t render the preview: ${e instanceof Error ? e.message : e}`);
+        },
+        failed: (why) => {
+          setError(why);
           setUpdating(false);
-        });
+        },
+      });
     }, DEBOUNCE_MS);
-    return () => window.clearTimeout(timer);
+    return () => {
+      seq.current++;
+      window.clearTimeout(timer);
+    };
     // `subject` travels with `body` (it is derived from the same selection).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [body]);
@@ -291,7 +288,7 @@ export function ComponentPreview() {
     }
   };
 
-  const label = entry ? humanizeName(entry.name) : null;
+  const label = entry ? words(entry.name) : null;
 
   // The window bar's caption: what is in the frame, in the strip's own terms.
   const windowCaption: string[] = entry
@@ -332,7 +329,7 @@ export function ComponentPreview() {
                 label="Variant"
                 value={shownView(entry, view).variant}
                 onChange={(v) => setView({ variant: v })}
-                options={entry.variants.map((v) => ({ value: v, label: humanizeName(v) }))}
+                options={entry.variants.map((v) => ({ value: v, label: words(v) }))}
               />
             )}
             {entry.tones.length > 0 && (
@@ -340,7 +337,7 @@ export function ComponentPreview() {
                 label="Tone"
                 value={shownView(entry, view).tone}
                 onChange={(t) => setView({ tone: t })}
-                options={entry.tones.map((t) => ({ value: t, label: humanizeName(t) }))}
+                options={entry.tones.map((t) => ({ value: t, label: words(t) }))}
               />
             )}
             {mode === "switch" && (

@@ -29,6 +29,7 @@ APP_SERVICE="${APP_SERVICE:-app}"
 REQUEST=/shared/upgrade.request
 STATUS=/shared/upgrade.status
 RESULT=/shared/converge.result
+UPDATING=/shared/converge.updating
 # How long to wait for the recreated app to finish converging (seconds).
 CONVERGE_TIMEOUT="${AINCIENT_CONVERGE_TIMEOUT:-300}"
 
@@ -81,19 +82,21 @@ keep_tag() {
 # Wait for the recreated app to write its convergence outcome. Echoes the result
 # (ok|rolledback|install-failed|…) or "timeout". `restoring` is converge restoring
 # its snapshot: wait for what follows; if nothing does before the timeout, the
-# restore never finished and `restoring` is the answer.
+# restore never finished and `restoring` is the answer. `updating`: it has begun to
+# change the data (converge.updating) and says nothing yet. That may take long on a
+# large site, so it gets ten times the time.
 await_converge() {
   waited=0
   last=""
-  while [ "$waited" -lt "$CONVERGE_TIMEOUT" ]; do
+  while [ "$waited" -lt "$CONVERGE_TIMEOUT" ] || { [ -e "$UPDATING" ] && [ "$waited" -lt $((CONVERGE_TIMEOUT * 10)) ]; }; do
     last="$(cat "$RESULT" 2>/dev/null || true)"
     case "$last" in
-      ''|restoring) ;;
+      ''|restoring|no-database) ;;
       *) echo "$last"; return 0 ;;
     esac
     sleep 3; waited=$((waited + 3))
   done
-  echo "${last:-timeout}"
+  if [ -e "$UPDATING" ]; then echo "${last:-updating}"; else echo "${last:-timeout}"; fi
 }
 
 log "watching ${REQUEST} for upgrade requests"
@@ -114,7 +117,7 @@ while true; do
       KEEP=""
       log "WARN: could not keep the current image under a local name; going back relies on its ID or digest"
     fi
-    rm -f "$RESULT"
+    rm -f "$RESULT" "$UPDATING"
     log "current image: ${PREV_IMAGE:-unknown}${PREV_REF:+ ($PREV_REF)}"
 
     # Pull the newest image for the app service and recreate just that service.
@@ -136,16 +139,19 @@ while true; do
         [ -n "$KEEP" ] && docker rmi "$KEEP" >/dev/null 2>&1 || true
         set_status done
         ;;
-      restoring)
-        # The snapshot restore did not finish: the database is neither version's.
-        # The old code on it is worse than the maintenance page the app now
-        # serves (entrypoint.sh), so nothing is re-pinned; a person restores a backup.
-        log "WARN: the database restore did not finish — not re-pinning; the app serves its maintenance page until the database is restored from a backup"
+      restoring|backups-exist|updating|no-database)
+        # The snapshot restore did not finish, the database is empty beside
+        # backups, or it is in the middle of an update: it is neither version's.
+        # (A database that does not answer would not answer the old image either.)
+        # The old code on it is worse than the
+        # maintenance page the app now serves (entrypoint.sh): an older release
+        # would install a new site there. So nothing is re-pinned.
+        log "WARN: the database is not restored (${RESULT_VAL}) — not re-pinning; the app serves its maintenance page, its log says what to do"
         set_status failed
         ;;
       *)
-        # rolledback | install-failed | timeout → the new image is bad. The DB
-        # was already rolled back by converge; now re-pin the app to the
+        # rolledback | install-failed | a refusal | timeout → the new image is bad.
+        # The DB was rolled back by converge or never touched; now re-pin the app to the
         # previous image so code matches the restored DB. The old image is still
         # present locally, so --pull never avoids re-fetching the bad tag.
         # If a clean-up removed it meanwhile, pull the same image back by digest.

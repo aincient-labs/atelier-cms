@@ -102,6 +102,11 @@ final class InstallCapabilities {
    * needs no state, so no consumer has to build this whole service to ask.
    */
   public static function setupUrl(): string {
+    // The page's own permission: a link that answers "Access denied" helps
+    // nobody, and '' leaves the sentence without one.
+    if (!\Drupal::currentUser()->hasPermission('administer site configuration')) {
+      return '';
+    }
     return Url::fromRoute('aincient_core.model_roles')->toString();
   }
 

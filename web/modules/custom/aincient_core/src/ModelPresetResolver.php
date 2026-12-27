@@ -445,6 +445,8 @@ final class ModelPresetResolver {
    *     (which is what proxies like LiteLLM do). Guarded by a prefix requirement
    *     plus {@see self::FAMILY_MIN}, so a match means "the same family, less
    *     precisely named" and never "a shorter id that happens to share a prefix".
+   *     A point version is no snapshot: `claude-sonnet-5` is another model than
+   *     `claude-sonnet-5-6`, and must not win over the 5.5 that comes next.
    *
    * A proxy id carries its vendor as a path segment (`anthropic/claude-opus-5`);
    * the reverse direction compares the LAST segment — the model name proper, which
@@ -462,7 +464,9 @@ final class ModelPresetResolver {
       return TRUE;
     }
     $bare = str_contains($model, '/') ? substr($model, strrpos($model, '/') + 1) : $model;
-    return strlen($bare) >= self::FAMILY_MIN && str_starts_with($needle, $bare);
+    return strlen($bare) >= self::FAMILY_MIN
+      && str_starts_with($needle, $bare)
+      && !preg_match('/^[-.][1-9]\d?$/', substr($needle, strlen($bare)));
   }
 
   /**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_flows\Eval;
 
+use Drupal\aincient_flows\Hook\EvalMediaWatch;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\File\FileExists;
 use Drupal\Core\File\FileSystemInterface;
@@ -29,7 +30,7 @@ final class AgentEvalSeeder {
       $name = (string) $item['name'];
       $this->mustBeEval($name);
       $target = 'public://eval-' . substr(md5($name), 0, 8) . '.png';
-      $uri = $this->fileSystem->copy($source, $target, FileExists::Replace);
+      $uri = $this->fileSystem->copy($source, $target, FileExists::Rename);
       $file = $this->entityTypeManager->getStorage('file')->create(['uri' => $uri, 'status' => 1]);
       $file->save();
       $ctx->seeded['files'][] = (int) $file->id();
@@ -62,20 +63,24 @@ final class AgentEvalSeeder {
   }
 
   /**
-   * Media created since a mark (the highest media id before the turn).
+   * From now until cleanUp(), media this process creates is the run's own.
+   */
+  public function watchMedia(AgentEvalContext $ctx): void {
+    EvalMediaWatch::tell(static function (int $id) use ($ctx): void {
+      $ctx->createdMedia[] = $id;
+    });
+  }
+
+  /**
+   * Media the agent created since the last call.
    *
    * @return list<array{id: int, name: string, alt: string}>
    */
-  public function newMedia(int $mark, AgentEvalContext $ctx): array {
-    $storage = $this->entityTypeManager->getStorage('media');
-    $ids = $storage->getQuery()->accessCheck(FALSE)->condition('mid', $mark, '>')->sort('mid')->execute();
+  public function newMedia(AgentEvalContext $ctx): array {
+    $ids = array_slice($ctx->createdMedia, $ctx->toldMedia);
+    $ctx->toldMedia = count($ctx->createdMedia);
     $out = [];
-    foreach ($storage->loadMultiple($ids) as $media) {
-      $id = (int) $media->id();
-      if (in_array($id, $ctx->seeded['media'], TRUE) || in_array($id, $ctx->createdMedia, TRUE)) {
-        continue;
-      }
-      $ctx->createdMedia[] = $id;
+    foreach ($this->entityTypeManager->getStorage('media')->loadMultiple($ids) as $media) {
       $alt = '';
       try {
         $field = $media->getSource()->getConfiguration()['source_field'] ?? 'field_media_image';
@@ -83,14 +88,9 @@ final class AgentEvalSeeder {
       }
       catch (\Throwable) {
       }
-      $out[] = ['id' => $id, 'name' => (string) $media->label(), 'alt' => $alt];
+      $out[] = ['id' => (int) $media->id(), 'name' => (string) $media->label(), 'alt' => $alt];
     }
     return $out;
-  }
-
-  public function maxMediaId(): int {
-    $ids = $this->entityTypeManager->getStorage('media')->getQuery()->accessCheck(FALSE)->sort('mid', 'DESC')->range(0, 1)->execute();
-    return $ids === [] ? 0 : (int) max($ids);
   }
 
   /**
@@ -110,6 +110,7 @@ final class AgentEvalSeeder {
   }
 
   public function cleanUp(AgentEvalContext $ctx): void {
+    EvalMediaWatch::tell(NULL);
     $media = array_merge($ctx->seeded['media'], $ctx->createdMedia);
     $storage = $this->entityTypeManager->getStorage('media');
     $files = $ctx->seeded['files'];

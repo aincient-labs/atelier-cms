@@ -200,7 +200,7 @@ describe("every rail and the sidebar wire inert", () => {
   });
 
   it("makes the dropped phone conversation inert", () => {
-    const app = readFileSync(join(SRC, "App.tsx"), "utf8");
+    const app = readFileSync(join(SRC, "conversation.tsx"), "utf8");
     expect(app).toMatch(/<ThreadPrimitive\.Viewport className="ain-viewport"[^>]*inert=\{convoInert\}/);
   });
 });

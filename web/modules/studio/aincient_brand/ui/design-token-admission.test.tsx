@@ -13,6 +13,7 @@ const setBrandOverride = vi.fn();
 const setPendingFonts = vi.fn();
 const ensureStudio = vi.fn();
 const adoptRoom = vi.fn();
+let stay = false;
 
 // The card reaches the console through `@console/sdk` (the studio fence allows
 // nothing else), so that is the one seam to double — partially, keeping every
@@ -23,6 +24,8 @@ vi.mock("@console/sdk", async (importOriginal) => ({
   setPendingFonts: (...a: unknown[]) => setPendingFonts(...a),
   ensureStudio: (...a: unknown[]) => ensureStudio(...a),
   consoleNav: { adoptRoom: (...a: unknown[]) => adoptRoom(...a) },
+  // The question of a studio with unsaved changes, and its answer.
+  leaveCustomStudio: (go: () => void) => stay || go(),
 }));
 
 // Test the inner card component directly (the house pattern — see
@@ -66,6 +69,15 @@ describe("DesignTokenAdmission card", () => {
     // The card never writes — no publish path lives here (DECISIONS 0369).
     expect(fetchSpy).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+
+  it("changes nothing when the person stays in the studio they are in", () => {
+    stay = true;
+    renderCard(PAYLOAD);
+    fireEvent.click(screen.getByText("Preview"));
+    stay = false;
+    expect([setBrandOverride, setPendingFonts, ensureStudio].map((f) => f.mock.calls.length)).toEqual([0, 0, 0]);
+    expect(screen.getByText("Preview")).toBeTruthy();
   });
 
   it("has NO publish/apply button — the studio Publish is the one write", () => {

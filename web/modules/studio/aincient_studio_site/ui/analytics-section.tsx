@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useState } from "react";
-import { AlertCircleIcon, Button, EyeIcon, Field, Notice, PlusIcon, Select, TrashIcon } from "@console/kit";
-import { apiUrl, csrfTokenUrl } from "@console/sdk";
+import { AlertCircleIcon, Button, EyeIcon, FailedState, Field, Notice, PlusIcon, Select, TrashIcon } from "@console/kit";
+import { apiUrl, request, type NotOk } from "@console/sdk";
 
 /**
  * Analytics (DECISIONS 0550) — the Settings studio's bring-your-own analytics.
@@ -44,17 +44,6 @@ type SaveResponse = Partial<StateResponse> & { ok: boolean; error?: string; erro
 const STATE_URL = apiUrl("/analytics");
 const SAVE_URL = apiUrl("/analytics/save");
 
-async function sessionToken(): Promise<string> {
-  const url = csrfTokenUrl();
-  if (!url) return "";
-  try {
-    const res = await fetch(url, { credentials: "same-origin" });
-    return res.ok ? await res.text() : "";
-  } catch {
-    return "";
-  }
-}
-
 function clone(s: AnalyticsSettings): AnalyticsSettings {
   return JSON.parse(JSON.stringify(s)) as AnalyticsSettings;
 }
@@ -73,6 +62,8 @@ export function AnalyticsSection() {
   const labelId = useId();
   const [state, setState] = useState<StateResponse | null>(null);
   const [draft, setDraft] = useState<AnalyticsSettings | null>(null);
+  /** Why the settings could not be read. */
+  const [missing, setMissing] = useState<NotOk | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -85,18 +76,29 @@ export function AnalyticsSection() {
     }
   }, []);
 
+  const load = useCallback(
+    async (signal?: AbortSignal): Promise<void> => {
+      const got = await request<StateResponse>(STATE_URL, { signal });
+      if (signal?.aborted) return;
+      setMissing(got.kind === "ok" ? null : got);
+      if (got.kind === "ok") adopt(got.data);
+    },
+    [adopt],
+  );
   useEffect(() => {
-    let live = true;
-    fetch(STATE_URL, { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((d: StateResponse) => live && adopt(d))
-      // 403 = not the owner (the permission is restricted): no section at all.
-      .catch(() => live && setState(null));
-    return () => {
-      live = false;
-    };
-  }, [adopt]);
+    const left = new AbortController();
+    void load(left.signal);
+    return () => left.abort();
+  }, [load]);
 
+  // Refused = not the owner (the permission is restricted): no section at all.
+  if (missing && missing.kind !== "refused") {
+    return (
+      <FailedState reason={missing.reason} onRetry={() => void load()}>
+        The analytics settings could not be loaded.
+      </FailedState>
+    );
+  }
   if (!state || !draft) return null;
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(state.settings);
@@ -114,28 +116,20 @@ export function AnalyticsSection() {
     setError(null);
     setErrors({});
     setNotice(null);
-    try {
-      const token = await sessionToken();
-      const res = await fetch(SAVE_URL, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", ...(token ? { "X-CSRF-Token": token } : {}) },
-        body: JSON.stringify({ settings: draft }),
-      });
-      const d = (await res.json().catch(() => null)) as SaveResponse | null;
-      if (!res.ok || !d?.ok) {
-        if (d?.errors) setErrors(d.errors);
-        throw new Error(d?.error ?? `HTTP ${res.status}`);
-      }
-      adopt(d);
-      const connected = d.settings?.provider && d.settings.provider !== "none";
-      const frozenNote = d.frozen ? " Visitors are served a frozen snapshot: freeze a new one so they get this change." : "";
-      setNotice((connected ? "Analytics saved." : "Analytics turned off.") + frozenNote);
-    } catch (e) {
-      setError(`Couldn’t save: ${e instanceof Error ? e.message : e}`);
-    } finally {
-      setSaving(false);
+    const sent = await request<SaveResponse>(SAVE_URL, { json: { settings: draft } });
+    setSaving(false);
+    if (sent.kind !== "ok" || !sent.data?.ok) {
+      const said = (sent.kind === "ok" || sent.kind === "refused" ? sent.data : null) as SaveResponse | null;
+      if (said?.errors) setErrors(said.errors);
+      const why = sent.kind === "ok" ? (said?.error ?? "") : sent.reason;
+      setError(sent.kind === "unknown" ? `${why} It may have been saved: reload to see, or save again.` : `Couldn’t save: ${why}`);
+      return;
     }
+    const d = sent.data;
+    adopt(d);
+    const connected = d.settings?.provider && d.settings.provider !== "none";
+    const frozenNote = d.frozen ? " Visitors are served a frozen snapshot: freeze a new one so they get this change." : "";
+    setNotice((connected ? "Analytics saved." : "Analytics turned off.") + frozenNote);
   };
 
   const field = (path: string, label: string, value: string, set: (v: string) => void, placeholder = "") => {

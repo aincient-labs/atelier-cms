@@ -24,7 +24,7 @@ namespace Drupal\aincient_chat\Chat;
  * no evidence I removed that section, so I will remove it". Live state prevents
  * a wrong VALUE; only this clause prevents a wrong INFERENCE from silence.
  *
- * @see \Drupal\aincient_chat\Controller\ChatController::buildClientContext()
+ * @see \Drupal\aincient_chat\Chat\ChatContext::variables()
  */
 final class ContextPolicy {
 

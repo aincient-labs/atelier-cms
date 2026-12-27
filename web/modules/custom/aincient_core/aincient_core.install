@@ -7,6 +7,7 @@
 
 declare(strict_types=1);
 
+use Drupal\aincient_core\Once\Once;
 use Symfony\Component\Yaml\Yaml;
 
 /**
@@ -195,7 +196,8 @@ function aincient_core_schema(): array {
       'source_ref' => ['source', 'ref'],
     ],
   ];
-  return $schema;
+  $schema[Once::TABLE] = Once::schema();
+  return $schema + aincient_core_draft_tables();
 }
 
 /**
@@ -761,4 +763,286 @@ function aincient_core_update_11015(): void {
     return;
   }
   $schema->createTable('aincient_search_chunk', aincient_core_schema()['aincient_search_chunk']);
+}
+
+/**
+ * The shared drafts tables (docs/shared-drafts.md, 0623–0627).
+ *
+ * Drafts only: everything recorded lives in Drupal's own revisions, so
+ * emptying these tables loses only unrecorded work. JSON columns are
+ * `text:big`, as every other Atelier JSON blob.
+ *
+ * - `aincient_draft_document`: one row per document (kind, name, variant), the
+ *   row its lock takes (`SELECT … FOR UPDATE`); names the active draft, if any.
+ * - `aincient_draft`: a draft, active or locked (locked drafts are dead).
+ * - `aincient_draft_version`: the draft's document after each change.
+ * - `aincient_channel`: a channel the server made for one account.
+ * - `aincient_op`: the ops pool, one row per batch a channel sent.
+ */
+function aincient_core_draft_tables(): array {
+  $uint = ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE, 'default' => 0];
+  $uintNull = ['type' => 'int', 'unsigned' => TRUE, 'not null' => FALSE];
+  $channel = ['type' => 'varchar_ascii', 'length' => 36, 'not null' => TRUE, 'default' => ''];
+  $json = ['type' => 'text', 'size' => 'big', 'not null' => FALSE];
+  $tables['aincient_draft_document'] = [
+    'description' => "One row per document with a shared draft (0648): its key (kind, name, variant) and the row its lock takes.",
+    'fields' => [
+      'id' => ['type' => 'serial', 'unsigned' => TRUE, 'not null' => TRUE],
+      'kind' => ['description' => 'What it is: page, …', 'type' => 'varchar_ascii', 'length' => 32, 'not null' => TRUE, 'default' => ''],
+      'name' => ['description' => "Its name in the kind; a page's node id.", 'type' => 'varchar_ascii', 'length' => 64, 'not null' => TRUE, 'default' => ''],
+      'variant' => ['description' => "Which one of the name; a page's language code, the source's too. Empty when the kind has none.", 'type' => 'varchar_ascii', 'length' => 64, 'not null' => TRUE, 'default' => ''],
+      'active_draft' => ['description' => 'The active draft, or NULL when it has none.'] + $uintNull,
+    ],
+    'primary key' => ['id'],
+    'unique keys' => ['target' => ['kind', 'name', 'variant']],
+  ];
+  $tables['aincient_draft'] = [
+    'description' => 'A shared draft of one document: active (edited together) or locked (dead, read-only, deleted by cron).',
+    'fields' => [
+      'id' => ['type' => 'serial', 'unsigned' => TRUE, 'not null' => TRUE],
+      'document' => ['description' => 'The {aincient_draft_document} it is a draft of.'] + $uint,
+      'format' => ['description' => 'The format of its documents: page/1 (0649).', 'type' => 'varchar_ascii', 'length' => 64, 'not null' => TRUE, 'default' => ''],
+      'state' => ['description' => 'active or locked.', 'type' => 'varchar_ascii', 'length' => 8, 'not null' => TRUE, 'default' => 'active'],
+      'base' => ['description' => "The page's base fingerprint the draft started from (moves on Record).", 'type' => 'varchar_ascii', 'length' => 128, 'not null' => TRUE, 'default' => ''],
+      'base_document' => ['description' => "The page's document at the base fingerprint: Record and update from page merge against it; NULL = version 1 (never recorded)."] + $json,
+      'version' => ['description' => 'The latest version number.'] + $uint,
+      'recorded_version' => ['description' => 'The version the page holds: edits after it are not in a revision yet.'] + $uint,
+      'tied_uid' => ['description' => 'Whose pen is tied: only that person, or their agent, may write.'] + $uint,
+      'tied_kind' => ['description' => 'person or machine: which of the two holds it.', 'type' => 'varchar_ascii', 'length' => 8, 'not null' => TRUE, 'default' => ''],
+      'tied_until' => ['description' => 'When the pen comes loose by itself; 0 or past: not tied.'] + $uint,
+      'tied_version' => ['description' => 'The version when it was tied: a later edit by anybody else would be a fault.'] + $uint,
+      'created_by' => $uint,
+      'created' => $uint,
+      'changed' => ['description' => 'Last activity, for the idle limit.'] + $uint,
+      'locked_by' => $uintNull,
+      'locked_at' => $uintNull,
+      'lock_reason' => ['description' => 'The optional reason given with Start new.', 'type' => 'varchar', 'length' => 255, 'not null' => TRUE, 'default' => ''],
+    ],
+    'primary key' => ['id'],
+    'indexes' => [
+      'document_state' => ['document', 'state'],
+      'state_locked' => ['state', 'locked_at'],
+      'state_changed' => ['state', 'changed'],
+    ],
+  ];
+  $tables['aincient_draft_version'] = [
+    'description' => "A shared draft's document after each change; kept while a queued batch uses it as its base.",
+    'fields' => [
+      'draft' => $uint,
+      'version' => $uint,
+      'document' => $json,
+      'created' => $uint,
+    ],
+    'primary key' => ['draft', 'version'],
+  ];
+  $tables['aincient_channel'] = [
+    'description' => 'A channel the server made for one account: the sender of batches.',
+    'fields' => [
+      'id' => ['description' => 'Made by the server (UUID).'] + $channel,
+      'uid' => ['description' => 'The account that owns the channel; batches are checked as it.'] + $uint,
+      'kind' => ['description' => 'person or machine.', 'type' => 'varchar_ascii', 'length' => 8, 'not null' => TRUE, 'default' => 'person'],
+      'type' => ['description' => 'What opened it: editor, chat, mcp…', 'type' => 'varchar_ascii', 'length' => 32, 'not null' => TRUE, 'default' => ''],
+      'opened' => $uint,
+      'last_seen' => $uint,
+    ],
+    'primary key' => ['id'],
+    'indexes' => ['uid' => ['uid']],
+  ];
+  $tables['aincient_op'] = [
+    'description' => 'The ops pool: one row per batch a channel sent to a draft, queued then done.',
+    'fields' => [
+      'id' => ['type' => 'serial', 'unsigned' => TRUE, 'not null' => TRUE],
+      'draft' => $uint,
+      'kind' => ['description' => 'edit, start_new, record, update or deleted (a system batch: the page or translation was deleted).', 'type' => 'varchar_ascii', 'length' => 16, 'not null' => TRUE, 'default' => 'edit'],
+      'channel' => $channel,
+      'seq' => ['description' => "The channel's idempotency key: rises, gaps allowed.", 'type' => 'int', 'size' => 'big', 'unsigned' => TRUE, 'not null' => TRUE, 'default' => 0],
+      'hash' => ['description' => 'Hash of the batch: same seq with another hash is refused.', 'type' => 'varchar_ascii', 'length' => 64, 'not null' => TRUE, 'default' => ''],
+      'base_version' => ['description' => 'The draft version the batch was typed on.'] + $uint,
+      'format' => ['description' => 'The format its changes are in.', 'type' => 'varchar_ascii', 'length' => 64, 'not null' => TRUE, 'default' => ''],
+      'changes' => $json,
+      'state' => ['description' => 'queued or done.', 'type' => 'varchar_ascii', 'length' => 8, 'not null' => TRUE, 'default' => 'queued'],
+      'outcome' => ['description' => 'applied, adjusted, merged or rejected; empty while queued.', 'type' => 'varchar_ascii', 'length' => 16, 'not null' => TRUE, 'default' => ''],
+      'reason' => ['description' => 'Why it was rejected, by change.', 'type' => 'text', 'not null' => FALSE],
+      'result_version' => $uintNull,
+      'result_page' => ['description' => 'For a Record: the fingerprint of the page version it saved.', 'type' => 'varchar_ascii', 'length' => 128, 'not null' => FALSE],
+      'received' => $uint,
+      'finished' => $uintNull,
+    ],
+    'primary key' => ['id'],
+    'unique keys' => ['channel_seq' => ['channel', 'seq']],
+    'indexes' => [
+      'draft_state' => ['draft', 'state', 'id'],
+      // Cron's "pages with a queued batch" and the pool pruning (m3-5).
+      'state_draft' => ['state', 'draft'],
+    ],
+  ];
+  $tables['aincient_draft_actor'] = [
+    'description' => 'Who has a shared draft open, as a person or as their agent, and what they chose there.',
+    'fields' => [
+      'draft' => $uint,
+      'uid' => $uint,
+      'kind' => ['description' => 'person or machine.', 'type' => 'varchar_ascii', 'length' => 8, 'not null' => TRUE, 'default' => 'person'],
+      'seen' => ['description' => 'When it last looked at the draft.'] + $uint,
+      'watch' => ['description' => '1 when it only watches: its changes are refused.', 'type' => 'int', 'size' => 'tiny', 'unsigned' => TRUE, 'not null' => TRUE, 'default' => 0],
+      'asked' => ['description' => 'When it asked the holder of a tied pen to write again; 0: it did not.'] + $uint,
+    ],
+    'primary key' => ['draft', 'uid', 'kind'],
+  ];
+  return $tables;
+}
+
+/**
+ * Add the shared drafts tables (0623–0627). Nothing uses them while the
+ * feature flag is off.
+ */
+function aincient_core_update_11016(): void {
+  $schema = \Drupal::database()->schema();
+  foreach (aincient_core_draft_tables() as $name => $table) {
+    if (!$schema->tableExists($name)) {
+      $schema->createTable($name, $table);
+    }
+  }
+}
+
+/**
+ * Shared drafts M3: a batch's kind (Start new, Record, update from page, pen,
+ * page deleted), the draft's base document, and an index leading with the
+ * pool's state for cron. Nothing uses them while the feature flag is off.
+ */
+function aincient_core_update_11017(): void {
+  $schema = \Drupal::database()->schema();
+  $tables = aincient_core_draft_tables();
+  // On a site that ran 11016 with these tables already (fresh from this
+  // code) every step below is already done.
+  foreach (['aincient_op' => 'kind', 'aincient_draft' => 'base_document'] as $table => $field) {
+    if ($schema->tableExists($table) && !$schema->fieldExists($table, $field)) {
+      $schema->addField($table, $field, $tables[$table]['fields'][$field]);
+    }
+  }
+  if ($schema->tableExists('aincient_op') && !$schema->indexExists('aincient_op', 'state_draft')) {
+    $schema->addIndex('aincient_op', 'state_draft', $tables['aincient_op']['indexes']['state_draft'], $tables['aincient_op']);
+  }
+  // A draft made before this update was never recorded, so its base is the
+  // document it started from: version 1. Copy it in now, before cleanup may
+  // prune version 1.
+  if ($schema->tableExists('aincient_draft') && $schema->tableExists('aincient_draft_version')) {
+    \Drupal::database()->query(
+      'UPDATE {aincient_draft} SET [base_document] = (SELECT v.[document] FROM {aincient_draft_version} v WHERE v.[draft] = {aincient_draft}.[id] AND v.[version] = 1) WHERE [base_document] IS NULL'
+    );
+  }
+}
+
+/**
+ * Shared drafts M4: up to which version a draft is saved in the page.
+ */
+function aincient_core_update_11018(): void {
+  $schema = \Drupal::database()->schema();
+  if ($schema->tableExists('aincient_draft') && !$schema->fieldExists('aincient_draft', 'recorded_version')) {
+    $schema->addField('aincient_draft', 'recorded_version', aincient_core_draft_tables()['aincient_draft']['fields']['recorded_version']);
+  }
+}
+
+/**
+ * Shared drafts: a Record says which version of the page it saved.
+ */
+function aincient_core_update_11019(): void {
+  $schema = \Drupal::database()->schema();
+  if ($schema->tableExists('aincient_op') && !$schema->fieldExists('aincient_op', 'result_page')) {
+    $schema->addField('aincient_op', 'result_page', aincient_core_draft_tables()['aincient_op']['fields']['result_page']);
+  }
+}
+
+/**
+ * Shared drafts: who has a draft open and whose pen is tied (0658); the pen
+ * that only sorted changes and the Keep mark go.
+ */
+function aincient_core_update_11020(): void {
+  $schema = \Drupal::database()->schema();
+  $tables = aincient_core_draft_tables();
+  if (!$schema->tableExists('aincient_draft_actor')) {
+    $schema->createTable('aincient_draft_actor', $tables['aincient_draft_actor']);
+  }
+  if ($schema->tableExists('aincient_draft')) {
+    foreach (['tied_uid', 'tied_kind', 'tied_until', 'tied_version'] as $field) {
+      if (!$schema->fieldExists('aincient_draft', $field)) {
+        $schema->addField('aincient_draft', $field, $tables['aincient_draft']['fields'][$field]);
+      }
+    }
+    foreach (['pen', 'keep'] as $field) {
+      $schema->dropField('aincient_draft', $field);
+    }
+  }
+  $policy = \Drupal::configFactory()->getEditable('aincient_core.shared_drafts');
+  if (!$policy->isNew() && $policy->get('pen_first') !== NULL) {
+    $policy->clear('pen_first')->save(TRUE);
+  }
+}
+
+/**
+ * Shared drafts: one table of documents of any kind, which the drafts point to
+ * (0648). Only a site that followed the development version has drafts to carry
+ * over: no release had the old tables.
+ */
+function aincient_core_update_11021(): string {
+  $database = \Drupal::database();
+  $schema = $database->schema();
+  if (!$schema->tableExists('aincient_draft_page')) {
+    return 'Shared drafts: nothing to carry over.';
+  }
+  $tables = aincient_core_draft_tables();
+  $drafts = (int) $database->query('SELECT COUNT(*) FROM {aincient_draft}')->fetchField();
+  $active = 'SELECT COUNT(*) FROM {aincient_draft} d INNER JOIN {%s} p ON p.[active_draft] = d.[id]';
+  $open = (int) $database->query(sprintf($active, 'aincient_draft_page'))->fetchField();
+  // PostgreSQL takes table changes back with the rest: all of it, or nothing.
+  $transaction = $database->startTransaction();
+  try {
+    $schema->createTable('aincient_draft_document', $tables['aincient_draft_document']);
+    $database->query("INSERT INTO {aincient_draft_document} ([kind], [name], [variant], [active_draft]) SELECT 'page', CAST([nid] AS varchar), [langcode], [active_draft] FROM {aincient_draft_page} ORDER BY [nid], [langcode]");
+    $database->query("INSERT INTO {aincient_draft_document} ([kind], [name], [variant]) SELECT DISTINCT 'page', CAST(d.[nid] AS varchar), d.[langcode] FROM {aincient_draft} d ON CONFLICT ([kind], [name], [variant]) DO NOTHING");
+    $schema->addField('aincient_draft', 'document', $tables['aincient_draft']['fields']['document']);
+    $database->query("UPDATE {aincient_draft} SET [document] = t.[id] FROM {aincient_draft_document} t WHERE t.[kind] = 'page' AND t.[name] = CAST({aincient_draft}.[nid] AS varchar) AND t.[variant] = {aincient_draft}.[langcode]");
+    $carried = (int) $database->query('SELECT COUNT(*) FROM {aincient_draft} d INNER JOIN {aincient_draft_document} t ON t.[id] = d.[document]')->fetchField();
+    $opened = (int) $database->query(sprintf($active . ' AND p.[id] = d.[document]', 'aincient_draft_document'))->fetchField();
+    if ($carried !== $drafts || $opened !== $open) {
+      throw new \RuntimeException(sprintf('Shared drafts: %d of %d drafts and %d of %d open ones would be carried over. Nothing was changed.', $carried, $drafts, $opened, $open));
+    }
+    $schema->dropIndex('aincient_draft', 'page_state');
+    $schema->dropField('aincient_draft', 'nid');
+    $schema->dropField('aincient_draft', 'langcode');
+    $schema->addIndex('aincient_draft', 'document_state', $tables['aincient_draft']['indexes']['document_state'], $tables['aincient_draft']);
+    $schema->dropTable('aincient_draft_page');
+    $transaction->commitOrRelease();
+  }
+  catch (\Throwable $e) {
+    $transaction->rollBack();
+    throw $e;
+  }
+  return sprintf('Shared drafts: %d drafts carried over, %d of them open.', $drafts, $open);
+}
+
+/**
+ * Shared drafts: drafts and waiting changes say which format they are in
+ * (0649). All there are today are in the first one of their kind.
+ */
+function aincient_core_update_11022(): void {
+  $database = \Drupal::database();
+  $schema = $database->schema();
+  $tables = aincient_core_draft_tables();
+  foreach (['aincient_draft', 'aincient_op'] as $table) {
+    if (!$schema->fieldExists($table, 'format')) {
+      $schema->addField($table, 'format', $tables[$table]['fields']['format']);
+    }
+  }
+  $database->query("UPDATE {aincient_draft} SET [format] = CONCAT(t.[kind], '/1') FROM {aincient_draft_document} t WHERE t.[id] = {aincient_draft}.[document] AND {aincient_draft}.[format] = ''");
+  $database->query("UPDATE {aincient_op} SET [format] = d.[format] FROM {aincient_draft} d WHERE d.[id] = {aincient_op}.[draft] AND {aincient_op}.[format] = ''");
+}
+
+/**
+ * Work that is done once: the table of its answers.
+ */
+function aincient_core_update_11023(): void {
+  $schema = \Drupal::database()->schema();
+  if (!$schema->tableExists(Once::TABLE)) {
+    $schema->createTable(Once::TABLE, Once::schema());
+  }
 }

@@ -17,7 +17,9 @@ use Aincient\PageModel\TokenGrounding;
  * how the "two contradictory currents" defect (DECISIONS 0408) would come back
  * with no symptom in the eval.
  *
- * Payload shape: `{overrides: {css_var: value}, fonts: [name]}`. Rendered as
+ * Payload shape: `{overrides: {css_var: value}, fonts: [name], draft?, draft_version?,
+ * draft_undecided?}`; the last three say which shared draft the turn is about, for
+ * the preview applier only: the agent reads the same lines with and without one. Rendered as
  * readable `- token = value (grounding)` lines rather than raw JSON so the
  * model parses it easily. NULL when there is nothing to send (no draft → no
  * injection).
@@ -38,6 +40,7 @@ final class BrandTurnContext {
    * @return array<string, string>|null
    */
   public function variables(mixed $brandContext): ?array {
+    $this->previewApplier?->setTurnDraft(is_array($brandContext) ? $brandContext : []);
     $draft = $this->render($brandContext);
     if ($draft === NULL) {
       return NULL;

@@ -85,6 +85,42 @@ only from a database proven empty, and asserts that again on entry.
 So restarting on a new image *is* the upgrade — there is no separate migrate step to
 remember, and a failed upgrade leaves the previous database intact.
 
+### An update that is cut off
+
+A container can be killed at any moment (a reboot, `docker stop`, too little memory).
+Before the first change, converge writes a **note** to the private volume
+(`private/converge.note`: the backup and the old version) and the same
+token into the database (State `aincient.appliance_updating`; the recorded version and build
+fingerprint are taken out with it). At the next start:
+
+- **Note and token agree** → the update was cut off: the backup is put back, then the update
+  starts again from it. No new backup is taken.
+- **They don't** (the backup is back, a person restored a database, or an older release ran
+  since and wrote its own version) → the note is dropped; nobody's later work is lost for an
+  old backup.
+
+The backup has a second name while it is needed (`unfinished-…`, and `first-try-…` until an
+update works), which no older release's clean-up touches. Two converges never run at once
+(`private/converge.lock`).
+
+A restore is **one transaction that stops at the first error** and compares the number of
+tables; its `COMMIT` is sent only after the whole backup was read, so the database is always whole: the backup, or what it was before. When it cannot
+be done, the result stays `restoring`, the log names the backup, and every start tries again.
+
+- **No room for the backup** → `no-snapshot`: nothing is changed, the log says how many MB
+  are missing.
+- **An emptied database beside backups** → `backups-exist`: never a new install. Emptied, not
+  new: it still has the `vector` extension. A new database volume gets a new site, as Manager's
+  restore onto one needs, and the newest backup is kept as `site-before-*`.
+- **Somebody else's restore that was cut off** (an older release's rollback, Manager's) leaves
+  all tables and only some rows, and no note. A database whose `users` table has no primary key
+  is such a half: `backups-exist`, nothing is changed, the log lists the backups and the steps.
+  Which backup it was to be cannot be known here.
+- **Maintenance mode the owner switched on** is off during the health check and on again
+  after it.
+
+Test: `docker/tests/update-cut-off.sh` (real Docker, killed at every step).
+
 Pre-upgrade snapshots land in `private/snapshots/pre-converge-<UTC timestamp>.sql.gz`,
 the newest `AINCIENT_SNAPSHOT_KEEP` (default 5) retained. They used to share one fixed
 filename, so during an incident — exactly when restarts come in bursts — each attempt
@@ -265,6 +301,14 @@ Provider credentials live in Drupal **State** (named by a Key entity), not confi
 so they were never at risk — and since the per-vendor `ai_provider_*` modules were
 removed there is no per-provider config object left to fence off.)
 
+**Roles** are merged instead of ignored (`aincient_core/src/Hook/OwnRoles.php`, 0684): a role we do not
+ship stays as it is; a role we ship gets our permissions and keeps the ones the owner added. So
+**taking a permission or a role away needs an update hook** (`user_role_revoke_permissions()`); leaving
+it out of `config/sync` changes fresh installs only. Permissions of something that goes away with the
+import are left out, or core would refuse the import; those of a component pack come back with the pack.
+On development sites the merging is off (`$settings['aincient_keep_roles'] = FALSE`), so `cim` shows what
+`config/sync` really says.
+
 Two consequences worth knowing:
 
 - **The ignore is bidirectional** (config_ignore `simple` mode). `drush cex` won't
@@ -308,8 +352,10 @@ updater sidecar sees the flag      →  records the running image digest
 app restarts on the new image      →  entrypoint runs converge.sh
 converge reports its outcome       →  writes /shared/converge.result (ok|rolledback|…)
 updater reads the result           →  ok: status=done
-                                   →  restoring: status=failed, no re-pin (the
-                                                  restore did not finish)
+                                   →  restoring, updating, backups-exist,
+                                                  no-database: status=failed, no
+                                                  re-pin (the database is neither
+                                                  version's, or gone)
                                    →  anything else: RE-PIN app to the previous
                                                   image (kept as atelier-keep/
                                                   <project>:previous; pulled by
@@ -317,12 +363,14 @@ updater reads the result           →  ok: status=done
 ```
 
 The sidecar can't trust container-start alone: the app entrypoint starts the
-webserver even when converge fails. After a rollback (or a refusal, or an
-unfinished restore) it serves only a static **maintenance page** (HTTP 503, no
+webserver even when converge fails (only a database that does not answer is waited
+for, `no-database`). After a rollback, a refusal, an unfinished restore, or any result it
+does not know, it serves only a static **maintenance page** (HTTP 503, no
 PHP; frozen snapshot and static files still served), because the database is
 the previous version's, not this image's (DECISIONS 0562). The outcome is also
 written to `/run/atelier/converge.result` inside the container, which is how the
-entrypoint decides without `/shared`. So the updater reads `converge.result` to
+entrypoint decides without `/shared`. While the data is being changed,
+`/shared/converge.updating` is there, and the updater waits ten times as long. So the updater reads `converge.result` to
 tell a healthy upgrade from a rolled-back one, and on rollback it re-pins the
 app to the image it was running before the pull — DB *and* code return to the
 last-known good state, not just the DB.
@@ -438,7 +486,7 @@ rollback); the appliance install gate is closed (see `.dev` DECISIONS 2026-06-16
 - ✅ Upgrade branch: recreating the container on the existing DB takes the upgrade
   path → snapshot → `drush updatedb` → cache rebuild → health check (under the
   rollback trap) → healthy.
-- ✅ Rollback: the snapshot → `sql:drop` → `sql:cli` round-trip reverts a mutation
+- ✅ Rollback: the snapshot → `sql:cli` round-trip reverts a mutation
   (`GOOD-STATE` → `BROKEN` → restore → `GOOD-STATE`).
 - ✅ `settings.appliance.php` reads `DATABASE_URL` / `HASH_SALT` from the env; the AI
   provider is connected in the console's first-run onboarding wizard (no env key).
@@ -475,7 +523,7 @@ gone now that converge installs **from `config/sync`** (`site:install minimal
 
 **Remaining release gate (external):** FlowDrop 2.0 publish on drupal.org — see `.dev/STATE.md`.
 
-- CI is wired (`.github/workflows/ci.yml`): `composer test` (PHP Kernel), `converge.bats`,
+- CI is wired (`.github/workflows/ci.yml`): PHPUnit on PostgreSQL, `converge.bats`,
   and the `smoke.sh` appliance build on every push/PR to `main`. The
   [`Release image`](../.github/workflows/release.yml) workflow publishes the smoke-tested
   image to GHCR. `upgrade-e2e.sh` is not yet a CI lane (heavy; run it on demand).

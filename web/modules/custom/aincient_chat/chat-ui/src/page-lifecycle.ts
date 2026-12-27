@@ -95,3 +95,9 @@ const TRANSITION_NOTICE: Record<string, string> = {
 export function transitionNotice(t: Transition): string {
   return TRANSITION_NOTICE[t.id] ?? `Moved to ${t.to_label}`;
 }
+
+/** The line after "Update from page" put the page's newer values in the draft. */
+export function updatedNotice(dropped: number, noun = "page"): string {
+  if (dropped === 0) return `Updated from the ${noun}`;
+  return `Updated from the ${noun} · ${dropped} of the draft’s changes replaced by the ${noun}’s`;
+}

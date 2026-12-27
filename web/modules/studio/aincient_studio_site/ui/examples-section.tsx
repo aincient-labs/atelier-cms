@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { TrashIcon, Button, Notice } from "@console/kit";
-import { apiUrl } from "@console/sdk";
+import { ask, apiUrl } from "@console/sdk";
 
 /**
  * Example content (plans/studio-modules.md "Demo content", DECISIONS 0441) —
@@ -42,9 +42,8 @@ export function ExamplesSection() {
 
   useEffect(() => {
     let live = true;
-    fetch(LIST_URL, { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((data: ListResponse) => {
+    ask<ListResponse>(LIST_URL)
+      .then((data) => {
         if (!live) return;
         adopt(data);
         if (!Array.isArray(data.studios)) setStudios([]);
@@ -66,14 +65,7 @@ export function ExamplesSection() {
     setError(null);
     setNotice(null);
     try {
-      const res = await fetch(CLEAR_URL, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(studio ? { studio: studio.id } : {}),
-      });
-      const data = (await res.json().catch(() => null)) as ClearResponse | null;
-      if (!res.ok || !data?.ok) throw new Error(data?.error ?? `HTTP ${res.status}`);
+      const data = await ask<ClearResponse>(CLEAR_URL, { json: studio ? { studio: studio.id } : {}, limit: "long" });
       adopt(data);
       setNotice(`Removed ${plural(data.deleted ?? 0, "example", "examples")}.`);
     } catch (e) {

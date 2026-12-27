@@ -7,6 +7,7 @@ namespace Drupal\aincient_core\Capability;
 use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
 use Drupal\Core\Plugin\ContextAwarePluginTrait;
 use Drupal\Core\Plugin\PluginBase;
+use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
@@ -69,6 +70,27 @@ abstract class CapabilityBase extends PluginBase implements ExecutableCapability
    */
   public function setOutput(string $output): void {
     $this->stringOutput = $output;
+  }
+
+  /**
+   * Whether the account may use one of these studios.
+   *
+   * An assistant's tool asks for what the console asks for when the person
+   * does the same by hand: the studio's own permission (0096). Whoever
+   * administers pages may use them all.
+   *
+   * @param \Drupal\Core\Session\AccountInterface $account
+   *   The person the assistant works for.
+   * @param string ...$studios
+   *   Studio ids; one of them is enough.
+   */
+  protected static function mayUseStudio(AccountInterface $account, string ...$studios): bool {
+    foreach ($studios as $studio) {
+      if ($account->hasPermission('use aincient studio ' . $studio)) {
+        return TRUE;
+      }
+    }
+    return $account->hasPermission('administer aincient pages');
   }
 
   /**

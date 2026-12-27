@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Drupal\Tests\aincient_core\Unit\File;
 
 use Drupal\aincient_core\File\ImageUploadValidator;
+use Drupal\aincient_core\File\UploadTooLargeException;
 use Drupal\aincient_core\File\ValidatedImage;
 use Drupal\Tests\UnitTestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
+use Symfony\Component\HttpFoundation\Request;
 
 /**
  * @coversDefaultClass \Drupal\aincient_core\File\ImageUploadValidator
@@ -169,6 +171,26 @@ class ImageUploadValidatorTest extends UnitTestCase {
     $result = $validator->validate($upload, 'png gif jpg jpeg webp', NULL);
 
     $this->assertStringNotContainsString('<?php', $result->bytes);
+  }
+
+  /**
+   * A file PHP itself refused says which size works, not "did not complete".
+   */
+  public function testTooLargeForTheServerNamesTheLimit(): void {
+    $upload = new UploadedFile(__FILE__, 'photo.jpg', 'image/jpeg', UPLOAD_ERR_INI_SIZE, TRUE);
+    // The smaller one of the field's limit and this server's.
+    $this->expectException(UploadTooLargeException::class);
+    $this->expectExceptionMessage('The largest that can be uploaded here is 1 MB.');
+    (new ImageUploadValidator())->validate($upload, 'jpg', '1 MB');
+  }
+
+  /**
+   * PHP drops a request over post_max_size whole: no file arrives at all.
+   */
+  public function testNoFileBecauseTheRequestWasTooLarge(): void {
+    $server = ['CONTENT_LENGTH' => (string) (1024 ** 4)];
+    $this->assertStringContainsString('too large', ImageUploadValidator::noFile(new Request(server: $server)));
+    $this->assertSame('Expected a multipart "file" upload.', ImageUploadValidator::noFile(new Request()));
   }
 
 }

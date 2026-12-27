@@ -9,15 +9,16 @@ use Drupal\Core\Config\ConfigFactoryInterface;
 /**
  * The GDPR consent model for a site's PUBLIC pages.
  *
- * AIncient is an EU-first product, so third-party requests (web fonts and the
- * owner's own analytics provider now; embeds later) are consent-GATED by default rather than fired on page
+ * AIncient is an EU-first product, so third-party requests (the owner's own
+ * analytics provider now; embeds later) are consent-GATED by default rather than fired on page
  * load. This service computes the consent categories + whether the banner is
  * even needed, and hands the front-end ({@see js/consent.js}) a JSON descriptor.
  *
  * Honest by construction: a category is "active" only when something on the page
  * actually uses it right now, and the banner auto-shows ONLY when at least one
- * non-essential category is active. So a site whose fonts are self-hosted (and
- * with no analytics/embeds) shows NO banner — we never put up cookie-banner
+ * non-essential category is active. Fonts are always
+ * served from the site itself (DECISIONS 0663), so a site with no analytics or
+ * embeds shows NO banner — we never put up cookie-banner
  * theatre when nothing third-party loads.
  *
  * The banner lives on the END-USER's site and is styled from THEIR brand tokens
@@ -31,7 +32,6 @@ final class ConsentSettings {
   public const COOKIE = 'aincient_consent';
 
   public function __construct(
-    private readonly BrandRepository $brand,
     private readonly ConfigFactoryInterface $configFactory,
     private readonly AnalyticsSettings $analytics,
   ) {}
@@ -60,10 +60,6 @@ final class ConsentSettings {
    * @return list<array{id: string, label: string, required: bool, active: bool, desc: string}>
    */
   public function categories(): array {
-    // Fonts are a live third-party request only under Google delivery; under
-    // self-host (or system fonts) nothing leaves the origin for typography.
-    $fontsActive = ($this->brand->webFont()['mode'] ?? 'none') === BrandRepository::DELIVERY_GOOGLE;
-
     // Analytics is live when the owner connected a provider and did not waive
     // the gate for it (DECISIONS 0550). A waived provider loads as a plain
     // script and so asks for nothing here.
@@ -77,13 +73,6 @@ final class ConsentSettings {
         'required' => TRUE,
         'active' => TRUE,
         'desc' => 'Essential for the site to function. Always on.',
-      ],
-      [
-        'id' => 'fonts',
-        'label' => 'External fonts',
-        'required' => FALSE,
-        'active' => $fontsActive,
-        'desc' => 'Loads brand typefaces from Google Fonts. Your IP address is shared with Google while enabled.',
       ],
       [
         'id' => 'analytics',

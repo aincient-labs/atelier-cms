@@ -41,7 +41,7 @@ export type PageMeta = {
  *  block. `image` is a `media:<id>` token (resolved like every other image in
  *  the schema), not a URL. Flows through the same staged-draft → Publish loop;
  *  the Presence editor and the agent's `set_teaser` op both stage into it. Each
- *  key maps to a dedicated `field_teaser_*` field (see PageStore::TEASER_KEYS). */
+ *  key maps to a dedicated `field_teaser_*` field (see PageContent::TEASER_KEYS). */
 export type PageTeaser = {
   title?: string;
   description?: string;
@@ -68,7 +68,7 @@ export type PageSchema = {
  *  rendered through the branded `prose` component. `cover` is a `media:<id>`
  *  token. These live directly on the PageSchema (not nested) and are staged by
  *  the studio's blog editor and the agent's `set_content` op alike; they map to
- *  PageStore::BLOG_CONTENT_KEYS. */
+ *  PageContent::BLOG_CONTENT_KEYS. */
 export type PageBlog = {
   category?: string;
   lead?: string;
@@ -79,16 +79,7 @@ export type PageBlog = {
   body_md?: string;
 };
 
-/** The blog body keys, in editor display order (mirrors PageStore::BLOG_CONTENT_KEYS). */
-export const BLOG_FIELDS: (keyof PageBlog)[] = [
-  "category",
-  "lead",
-  "author",
-  "author_bio",
-  "date",
-  "cover",
-  "body_md",
-];
+export { BLOG_FIELDS };
 
 /** The empty landing draft a fresh studio session starts from. Matches the
  *  shape PageStore::validate() normalises to, so a blank draft round-trips. */
@@ -110,18 +101,22 @@ export const EMPTY_BLOCK: PageSchema = {
  *  no translation governance; otherwise the editor is the same. */
 export type StudioKind = "page" | "block";
 
+import { homeThread } from "./thread-working-node";
 import { ensureStudio, activeStudioKey } from "./flow";
 import type { StudioKey } from "./studios";
 import { clearDocEnd } from "./doc-end-state";
 import { changedPaths, fieldValue } from "./page-fields";
-import {
-  acquireLock,
-  releaseLock,
-  lockToken,
-  markLockLost,
-  type LockHolder,
-} from "./page-lock";
 import { apiUrl } from "./console-config";
+import { typedText, type DraftOp } from "./draft-ops";
+import { BLOG_FIELDS, pageOps } from "./page-ops";
+import type { DraftSync } from "./draft-sync";
+import { draftWords, type Refused } from "./draft-words";
+import { earlier, requestOnce, safeAgain } from "./once";
+import { request, type NotOk, type Reply } from "./request";
+import { NotYetError, WAITS, within } from "./wait";
+import { leaveReplacedField, sharedDraft, SharedRecordError } from "./shared-draft";
+
+export { PAGE_LEFT, SharedRecordError, type DraftProgress, type LockedDraft, type LockedDraftContent, type WhoIsHere } from "./shared-draft";
 
 /**
  * Thrown by the deep-link loaders when the schema endpoint refuses the node, so
@@ -167,6 +162,8 @@ export type Moderation = {
   /** The current state is a published one (the page is live in it). */
   statePublished: boolean;
   hasPendingDraft: boolean;
+  /** Visitors who open the site land on this page. */
+  frontPage?: boolean;
   canEdit: boolean;
   transitions: Transition[];
   baseVid: number | null;
@@ -197,58 +194,45 @@ export class RevisionConflictError extends Error {
   }
 }
 
-/**
- * Thrown on an HTTP 409 `lock_conflict` from a write: another session holds the
- * editor lock (a second tab or another user took the pen), so the fence rejected
- * the write. Distinct from {@link RevisionConflictError} — this isn't a stale
- * revision, it's a lost lock; the studio offers "take over" (re-acquire), not
- * "reload latest". Carries the current holder for the banner copy.
- */
-export class LockConflictError extends Error {
-  constructor(public readonly holder: LockHolder | null) {
-    super("Another session is editing this page.");
-    this.name = "LockConflictError";
-  }
-}
-
 let current: PageSchema | null = null;
 /**
- * The aincient_page node this draft edits, once it has one — set either by
- * loading an existing page (loadPageIntoStudio) or by the studio's first
- * Publish. A second Publish revisions this node instead of creating a duplicate.
- * Lives here (not in the studio component) so the deep-link entry point and the
- * datatable row-action can point the studio at an existing page before it mounts.
+ * Which document the studio has open: one value, replaced whole when another
+ * one opens ({@link openDoc}). Lives here, not in the studio component, so that
+ * a deep link or a row action can open a page before the studio mounts.
  */
-let currentNode: string | null = null;
-/**
- * Whether the studio is currently editing a full page or a reusable global
- * block. Drives which save/load endpoints the studio uses and which chrome it
- * shows. Owned here (not in the component) so the block picker can switch the
- * studio into block-authoring before it re-renders.
- */
-let currentKind: StudioKind = "page";
-/**
- * The live URL of the page this draft edits, once it has one — set by loading an
- * existing page or by Publish. null for an unsaved/new draft and for blocks
- * (a global block isn't a standalone viewable page). Drives the preview's
- * "Open ↗" link; lives here so the preview (a sibling of the studio) can read it.
- */
-let currentUrl: string | null = null;
-/** A page is being fetched into the studio (loadPageIntoStudio in flight). */
+type OpenDoc = {
+  /** Its aincient_page node (a block: its media id), once it has one: from
+   *  loading it, or from its first save, so the next save makes a version of it
+   *  instead of a second page. */
+  node: string | null;
+  /** A page, or a reusable block. Says which endpoints are used and which
+   *  chrome the studio shows. */
+  kind: StudioKind;
+  /** The live URL of the page, for the preview's "Open ↗"; null for a new page
+   *  and for blocks, which are no page of their own. */
+  url: string | null;
+  /** The language it is open in: null = the source (the canonical page). Says
+   *  which translation Publish writes and whether the structure is locked. */
+  lang: string | null;
+  /** The translation's layout mode: 'symmetric' inherits the source's structure
+   *  (locked here), 'asymmetric' owns its layout; null for the source. */
+  mode: string | null;
+  /** The non-source langcodes the page already has a translation for. */
+  translations: string[];
+  /**
+   * Whether the person started a fresh document on purpose ("New page", "New
+   * block"), against an idle studio with nothing open: both have no node and an
+   * empty draft. Idle shows the content browser, this the "build it" placeholder.
+   */
+  authoring: boolean;
+};
+const NOTHING_OPEN: OpenDoc = { node: null, kind: "page", url: null, lang: null, mode: null, translations: [], authoring: false };
+let doc: OpenDoc = NOTHING_OPEN;
+/** The read of a page or block somebody still waits for, or 0. An abandoned one
+ *  goes on in the background and is not loading any more. */
 let pageLoading = 0;
-/**
- * The language this draft is being edited in: null = the source/default language
- * (the canonical page), a langcode = that translation. Drives which translation
- * Publish writes and whether the structural controls are locked (a symmetric
- * translation inherits the source layout, so it may only translate the words).
- */
-let currentLang: string | null = null;
-/** The loaded translation's layout mode ('symmetric'|'asymmetric'), or null for
- *  the source language / a monolingual page. 'symmetric' ⇒ structure is inherited
- *  (locked here); 'asymmetric' ⇒ this language owns its layout. */
-let currentMode: string | null = null;
-/** The non-source langcodes this page already has a translation for. */
-let currentTranslations: string[] = [];
+/** Numbers the reads. */
+let reads = 0;
 /**
  * The editorial-state of the doc the studio currently edits. Seeded from
  * {@link loadPageIntoStudio}/{@link loadBlockIntoStudio}, reset to {@link NEW_DRAFT}
@@ -257,17 +241,6 @@ let currentTranslations: string[] = [];
  * studio mounts and the write helpers below can update it from one place.
  */
 let currentModeration: Moderation = { ...NEW_DRAFT };
-/**
- * Whether the user is DELIBERATELY authoring a fresh doc (clicked "New page"/
- * "New block") vs just sitting on an idle, nothing-open studio. Both states have
- * `currentNode === null` and an empty draft, so this flag is what lets the
- * Content preview tell them apart: idle (false) → show the content browser to
- * pick/start something; authoring (true) → show the "build it" placeholder so a
- * deliberate New isn't buried under a directory. Set true by startNew*, cleared
- * by loadPage/BlockIntoStudio; flips inside the same calls that already notify
- * the node/load subscribers, so the preview re-evaluates for free.
- */
-let authoringNew = false;
 /**
  * The section slot-id the user last clicked in the live preview (click-to-focus),
  * or null. It's a transient UI signal, not part of the draft: the preview paints
@@ -349,6 +322,7 @@ function readModeration(data: unknown): Moderation {
     stateWeight: typeof d.state_weight === "number" ? d.state_weight : 0,
     statePublished: typeof d.state_published === "boolean" ? d.state_published : d.moderation_state === "published",
     hasPendingDraft: d.has_pending_draft === true,
+    frontPage: d.front_page === true,
     canEdit: d.can_edit !== false,
     transitions: Array.isArray(d.transitions) ? (d.transitions as Transition[]) : [],
     baseVid: typeof d.base_vid === "number" ? d.base_vid : null,
@@ -359,18 +333,44 @@ function readModeration(data: unknown): Moderation {
  * Replace the working draft and notify the preview + studio. `source` says who
  * made the change (the agent's staged ops pass "agent"); each field it touches
  * is recorded in the origin map — or dropped from it when the field is back at
- * its baseline value, so a revert removes the origin.
+ * its baseline value, so a revert removes the origin. `discard`: everything
+ * since the last saved version goes, or nothing ({@link DraftSync.discard}).
  */
-export function setPageDraft(schema: PageSchema | null, opts: { source?: DraftSource } = {}): void {
-  const source = opts.source ?? "user";
-  if (schema && current) {
-    for (const path of changedPaths(current, schema)) {
-      if (fieldValue(schema, path) === fieldValue(baseline, path)) origins.delete(path);
-      else origins.set(path, source);
-    }
-  }
+export function setPageDraft(schema: PageSchema | null, opts: { source?: DraftSource; discard?: boolean } = {}): void {
+  if (schema && current) recordOrigins(current, schema, opts.source ?? "user");
+  const by = doc.node === null ? conversation() : null;
+  if (by) composedKinds.set(by, doc.kind);
   current = schema;
+  if (schema) draft.edit(schema, opts.discard);
   emit();
+}
+
+/**
+ * The agent's edits on a page without a shared draft: `edited` is `sent` with
+ * them done to it. What the person changed since `sent` stays; where both
+ * changed the same the agent's stays, and the person is told what they lost,
+ * as on a shared draft. `base` is `sent` as the server tidies it: what differs
+ * from that is the agent's, what differs from `sent` may be only tidied.
+ */
+export function stageAgentEdit(sent: PageSchema, edited: PageSchema, base: PageSchema = sent): void {
+  const typed = current ?? EMPTY_PAGE;
+  if (typed === sent) {
+    setPageDraft(edited, { source: "agent" });
+    return;
+  }
+  const { schema, lost, clashes, clashed, gone, kept } = pageOps.rebase(sent, typed, edited, { known: base });
+  if (clashes.length > 0 || gone) leaveReplacedField();
+  setPageDraft(schema, { source: "agent" });
+  if (clashes.length > 0) draft.refuse({ reason: "The assistant changed the same part of the page while you did.", text: [...new Set([...clashed.values()].flat())] });
+  if (kept) draft.refuse({ reason: "The assistant changed a part of the page you removed, so it is still there.", text: [] });
+  if (gone) draft.refuse({ reason: `The assistant removed the part of the page you were ${lost.length > 0 ? "typing in" : "changing"}.`, text: lost });
+}
+
+function recordOrigins(before: PageSchema, after: PageSchema, source: DraftSource): void {
+  for (const path of changedPaths(before, after)) {
+    if (fieldValue(after, path) === fieldValue(baseline, path)) origins.delete(path);
+    else origins.set(path, source);
+  }
 }
 
 /** The last saved schema of the open doc (null = nothing loaded: the empty page). */
@@ -421,17 +421,22 @@ export function getPageDraft(): PageSchema | null {
   return current;
 }
 
-/** Drop the draft entirely (revert the preview to nothing — Discard on a fresh page). */
-export function resetPageDraft(): void {
-  current = null;
-  currentLang = null;
-  currentMode = null;
-  emit();
-}
-
 /** Whether the studio is editing a page or a global block. */
 export function getPageKind(): StudioKind {
-  return currentKind;
+  return doc.kind;
+}
+
+/** Another document takes the place of the open one, whose draft was left
+ *  ({@link leaveShared}). The one place that sets it. */
+function openDoc(next: OpenDoc, schema: PageSchema, moderation: Moderation = { ...NEW_DRAFT }): void {
+  opened++;
+  doc = next;
+  current = schema;
+  setModeration(moderation);
+  resetBaseline(current);
+  for (const cb of loadSubscribers) cb(doc.node);
+  emitNode();
+  emit();
 }
 
 /**
@@ -441,47 +446,23 @@ export function getPageKind(): StudioKind {
  * browser tab, so each unsaved draft lives in its own independent JS context.
  */
 export function startNewPage(): void {
-  authoringNew = true;
-  currentKind = "page";
-  currentNode = null;
-  currentUrl = null;
-  currentLang = null;
-  currentMode = null;
-  currentTranslations = [];
-  current = { ...EMPTY_PAGE, sections: [] };
-  setModeration({ ...NEW_DRAFT });
-  resetBaseline(current);
-  for (const cb of loadSubscribers) cb(currentNode);
-  emitNode();
-  emit();
+  dropWanted();
+  leaveShared();
+  openDoc({ ...NOTHING_OPEN, kind: "page", authoring: true }, { ...EMPTY_PAGE, sections: [] });
   ensureStudio("content");
-  // A fresh draft holds no node yet, so no lock to fence — release any prior
-  // page's lock and clear local state (the first save acquires the new one).
-  void releaseLock();
 }
 
 /**
  * Start a fresh global block in the studio (block-authoring mode): a blank
  * sections-only fragment with no node identity yet. The first Publish creates
- * the aincient_block node. Switches the console to the (shared) Page studio.
+ * the `block` media item. Switches the console to the (shared) Page studio.
  */
 export function startNewBlock(): void {
-  authoringNew = true;
-  currentKind = "block";
-  currentNode = null;
-  currentUrl = null;
-  currentLang = null;
-  currentMode = null;
-  currentTranslations = [];
-  current = { ...EMPTY_BLOCK, sections: [] };
-  setModeration({ ...NEW_DRAFT });
-  resetBaseline(current);
-  for (const cb of loadSubscribers) cb(currentNode);
-  emitNode();
-  emit();
+  dropWanted();
+  leaveShared();
+  openDoc({ ...NOTHING_OPEN, kind: "block", authoring: true }, { ...EMPTY_BLOCK, sections: [] });
   ensureStudio("content");
   // Release any prior page lock (blocks aren't lock-scoped in v1).
-  void releaseLock();
 }
 
 /**
@@ -489,102 +470,124 @@ export function startNewBlock(): void {
  * draft back to the idle state so the preview shows the content browser (the
  * "back to the listing" step of the studio's X — distinct from {@link startNewPage},
  * which is a deliberate New and keeps the build placeholder). Unlike New it sets
- * {@link authoringNew} FALSE, which is what surfaces the directory. Stays on the
+ * `authoring` FALSE, which is what surfaces the directory. `left`: it
+ * could be changed while another one loaded ({@link leaveShared}). Stays on the
  * current studio (no {@link ensureStudio}); url-sync drops ?page=/?block= when
  * the node clears.
  */
-export function closeDocToListing(): void {
+export function closeDocToListing(left?: LeftDoc): void {
+  dropWanted();
   // Nothing open (idle studio, no node, no draft being composed) → no-op. The
   // console machine's close-on-leave (commitSwitch) may call this on any switch
   // that isn't a node/audit room; without this guard it would reset state + fire
-  // every subscriber + releaseLock on studio→studio hops that never had a doc.
-  // Uses the shared composing test, not a bare authoringNew check: an
-  // agent-built draft (sections, no node, authoringNew=false) MUST clear here,
+  // every subscriber on studio→studio hops that never had a doc.
+  // Uses the shared composing test, not a bare `authoring` check: an
+  // agent-built draft (sections, no node, authoring=false) MUST clear here,
   // else it lingers in memory and the next New builds on top of its sections.
-  if (currentNode === null && !isComposingDraft()) return;
-  authoringNew = false;
-  currentNode = null;
-  currentUrl = null;
-  currentLang = null;
-  currentMode = null;
-  currentTranslations = [];
-  current = currentKind === "block" ? { ...EMPTY_BLOCK, sections: [] } : { ...EMPTY_PAGE, sections: [] };
-  setModeration({ ...NEW_DRAFT });
-  resetBaseline(current);
-  for (const cb of loadSubscribers) cb(currentNode);
-  emitNode();
-  emit();
-  // Closing the doc releases its editor lock (clean exit — the pen is free for
-  // another session). Fire-and-forget; local lock state clears regardless.
-  void releaseLock();
+  if (doc.node === null && !isComposingDraft()) {
+    // Edits on their way into it (a page being built again) are not wanted.
+    opened++;
+    return;
+  }
+  leaveShared(left);
+  // The next thing composed is a page, unless it is started as a block.
+  openDoc(NOTHING_OPEN, { ...EMPTY_PAGE, sections: [] });
+}
+
+/**
+ * The conversation is left for another one in the same room: the page or block
+ * being composed in it, never saved, is not the next one's. In the draft room
+ * (`again`) an empty one of the same kind takes its place; elsewhere it closes.
+ */
+export function startUnsavedDocOver(again: boolean): void {
+  if (doc.node !== null) return;
+  if (!again) closeDocToListing();
+  else if (doc.kind === "block") startNewBlock();
+  else startNewPage();
+}
+
+/** {@link closeDocToListing} for a saved document; a page being composed
+ *  stays, and so does unsaved text that no shared draft holds. */
+export function closeSavedDoc(): void {
+  if (doc.node === null) return;
+  if (!draft.sync() && current && baseline && changedPaths(baseline, current).length > 0) return;
+  closeDocToListing();
 }
 
 /**
  * Open an existing global block in the studio for editing — the parallel of
- * loadPageIntoStudio for the `aincient_block` bundle. Editing + Publishing the
+ * loadPageIntoStudio for a `block` media item (`node` is its media id). Editing + Publishing the
  * block updates every page that references it. `langcode` opens one translation
  * (null = the source); a block translation always inherits the source layout.
  */
 export async function loadBlockIntoStudio(node: string, langcode?: string | null): Promise<void> {
-  const qs = langcode ? `?langcode=${encodeURIComponent(langcode)}` : "";
-  const res = await fetch(apiUrl(`/block/${encodeURIComponent(node)}/schema${qs}`), {
-    credentials: "same-origin",
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok || !data?.schema) {
-    throw new DocLoadError(res.status, data?.error ?? `Couldn’t load block ${node} (HTTP ${res.status}).`);
+  const over = startReading();
+  try {
+    await fetchBlockIntoStudio(node, langcode);
+  } finally {
+    over();
   }
+}
+
+async function fetchBlockIntoStudio(node: string, langcode?: string | null): Promise<void> {
+  const qs = langcode ? `?langcode=${encodeURIComponent(langcode)}` : "";
+  const asked = `block:${node}:${langcode ?? ""}`;
+  wanted = asked;
+  const left = leftDoc();
+  const got = await request(apiUrl(`/block/${encodeURIComponent(node)}/schema${qs}`));
+  if (wanted !== asked) return;
+  const data = readable(got);
   // Loaded — any prior deep-link dead-end no longer applies.
+  leaveShared(left);
   clearDocEnd();
-  authoringNew = false;
-  currentKind = "block";
-  currentNode = String(data.node_id ?? node);
   // A global block has no standalone page to open.
-  currentUrl = null;
-  current = data.schema as PageSchema;
-  currentLang = langcode ?? null;
-  currentMode = (data.layout_mode as string | null) ?? null;
-  currentTranslations = Array.isArray(data.translations) ? (data.translations as string[]) : [];
-  setModeration(readModeration(data));
-  resetBaseline(current);
-  for (const cb of loadSubscribers) cb(currentNode);
-  emitNode();
-  emit();
+  openDoc({ ...loadedDoc(data, node, langcode), kind: "block" }, data.schema as PageSchema, readModeration(data));
   ensureStudio("content");
+}
+
+/** What a read of a stored page or block says about it. */
+function loadedDoc(data: Record<string, unknown>, node: string, langcode?: string | null): OpenDoc {
+  return {
+    ...NOTHING_OPEN,
+    node: String(data.node_id ?? node),
+    lang: langcode ?? null,
+    mode: (data.layout_mode as string | null) ?? null,
+    translations: Array.isArray(data.translations) ? (data.translations as string[]) : [],
+  };
 }
 
 /** The language the draft is edited in (null = source/default). */
 export function getPageLang(): string | null {
-  return currentLang;
+  return doc.lang;
 }
 
 /** The loaded translation's layout mode ('symmetric'|'asymmetric'|null=source). */
 export function getPageMode(): string | null {
-  return currentMode;
+  return doc.mode;
 }
 
 /** The non-source langcodes this page already has translations for. */
 export function getPageTranslations(): string[] {
-  return currentTranslations;
+  return doc.translations;
 }
 
 /** The node this draft edits, or null for an unsaved/new page. */
 export function getPageNode(): string | null {
-  return currentNode;
+  return doc.node;
 }
 
 /** Whether the user deliberately started a fresh doc (vs an idle studio with
- *  nothing open). {@link authoringNew} — the Content preview reads this to choose
+ *  nothing open). `authoring` — the Content preview reads this to choose
  *  the "build it" placeholder over the content browser. */
 export function getAuthoringNew(): boolean {
-  return authoringNew;
+  return doc.authoring;
 }
 
 /**
  * Whether the studio holds an in-flight, node-less draft — a deliberate New
- * ({@link authoringNew}) OR an agent-built page that already has composed
+ * (`authoring`) OR an agent-built page that already has composed
  * sections but no node yet (the agent's `page_preview` tool stages content
- * without ever setting `authoringNew`). This is the SINGLE definition of "a
+ * without ever setting `authoring`), or only a title or other settings. This is the SINGLE definition of "a
  * draft is being composed", shared by the draft-room derivation
  * (`deriveRoomFromStores`), the studio's back/close affordance (`backOrClose`),
  * and {@link closeDocToListing}'s no-op guard — so all three agree on when
@@ -592,7 +595,8 @@ export function getAuthoringNew(): boolean {
  * "nothing open": the X left the studio to General instead of the listing, and
  * the close left the stale draft in memory to corrupt the next New. */
 export function isComposingDraft(): boolean {
-  return authoringNew || (current?.sections?.length ?? 0) > 0;
+  if (doc.authoring || (current?.sections?.length ?? 0) > 0) return true;
+  return doc.node === null && current !== null && changedPaths(baseline ?? EMPTY_PAGE, current).length > 0;
 }
 
 /**
@@ -600,26 +604,48 @@ export function isComposingDraft(): boolean {
  * Called by the studio after a first Publish so the next Publish revisions it.
  */
 export function setPageNode(node: string | null): void {
-  if (node === currentNode) return;
-  currentNode = node;
+  if (node === null) dropWanted();
+  if (node === doc.node) return;
+  doc = { ...doc, node };
   emitNode();
 }
 
 /** The live URL of the page this draft edits, or null (unsaved/new, or a block). */
 export function getPageUrl(): string | null {
-  return currentUrl;
+  return doc.url;
 }
 
 /** Remember the live URL of the page this draft edits (the preview's "Open ↗"). */
 export function setPageUrl(url: string | null): void {
-  currentUrl = url || null;
+  doc = { ...doc, url: url || null };
 }
 
-/** True while a page is being fetched into the studio — the preview shows the
+/** True while a page or block is being fetched into the studio — the preview shows the
  *  composing wireframe instead of the listing or an empty placeholder. Changes
  *  are announced through {@link subscribePageNode}. */
 export function isPageLoading(): boolean {
-  return pageLoading > 0;
+  return pageLoading !== 0;
+}
+
+/** A read begins, in place of any other; call the result when it is over. */
+function startReading(): () => void {
+  const mine = (pageLoading = ++reads);
+  emitNode();
+  return () => {
+    if (pageLoading === mine) stopReading();
+  };
+}
+
+function stopReading(): void {
+  if (pageLoading === 0) return;
+  pageLoading = 0;
+  emitNode();
+}
+
+/** Whatever is on its way in comes too late now. */
+function dropWanted(): void {
+  wanted = "";
+  stopReading();
 }
 
 /** Subscribe to "an existing page was loaded" — the studio resets its baseline
@@ -658,71 +684,273 @@ export function subscribePageNode(cb: () => void): () => void {
  * draft is single-writer-safe across the two studios (Plan A lock).
  */
 export async function loadPageIntoStudio(node: string, langcode?: string | null, studio: StudioKey = "content"): Promise<void> {
-  pageLoading++;
-  emitNode();
+  const over = startReading();
+  let draft: { entering: Promise<void> } | null = null;
   try {
-    await fetchPageIntoStudio(node, langcode, studio);
+    draft = await fetchPageIntoStudio(node, langcode, studio);
   } finally {
-    pageLoading--;
-    emitNode();
+    over();
+  }
+  // The page is there; its draft may take as long as the server needs.
+  await draft?.entering;
+}
+
+/** The document last asked for: an answer about another one comes too late. */
+let wanted = "";
+
+/** Whether this page (not a block with its number) is the one that is open. */
+export function isOpenPage(node: string, langcode: string | null): boolean {
+  return doc.kind === "page" && doc.node === node && doc.lang === langcode;
+}
+
+/** The open document stays: what is still on its way does not replace it,
+ *  the same page read again neither: it would undo what is typed by then. If the
+ *  page did change, the next save is refused as out of date. */
+export function keepOpenDoc(): void {
+  dropWanted();
+}
+
+async function fetchPageIntoStudio(node: string, langcode: string | null | undefined, studio: StudioKey): Promise<{ entering: Promise<void> } | null> {
+  const asked = `page:${node}:${langcode ?? ""}`;
+  wanted = asked;
+  const left = leftDoc();
+  // What was typed on the page being left goes in before its place is taken
+  // (it may be the same page, read again).
+  // Not for ever: it goes on arriving after the page is left.
+  // What does not get in is told on the next page ({@link leaveShared}).
+  const sync = draft.sync();
+  if (sync) await within(() => sync.flush(), WAITS.leave).catch(() => undefined);
+  const data = await readPage(node, langcode ?? null).catch((e) => {
+    if (wanted === asked) throw e;
+    return null;
+  });
+  if (data === null || wanted !== asked) return null;
+  leaveShared(left);
+  // Loaded — any prior deep-link dead-end no longer applies.
+  clearDocEnd();
+  const url = typeof data.url === "string" && data.url ? data.url : null;
+  openDoc({ ...loadedDoc(data, node, langcode), url }, data.schema as PageSchema, readModeration(data));
+  ensureStudio(studio);
+  const here = watchOpenDoc();
+  // Without edit access there is nothing to join, and the saved page is what
+  // there is to read.
+  if (!currentModeration.canEdit) return null;
+  return { entering: draft.join(Promise.resolve().then(() => (here() && !draft.sync() ? draft.enter() : undefined))) };
+}
+
+/** The stored page and its editorial envelope, as the studio reads them. */
+async function readPage(node: string, langcode: string | null): Promise<Record<string, unknown>> {
+  const qs = langcode ? `?langcode=${encodeURIComponent(langcode)}` : "";
+  return readable(await request(apiUrl(`/page/${encodeURIComponent(node)}/schema${qs}`)));
+}
+
+/** A stored document, or why it cannot be shown. */
+function readable(got: Reply<Record<string, unknown>>): Record<string, unknown> {
+  if (got.kind !== "ok") throw new DocLoadError(got.kind === "refused" && !got.signedOut ? got.status : 0, got.reason);
+  if (!got.data?.schema) throw new DocLoadError(got.status, "The server’s answer was not readable.");
+  return got.data;
+}
+
+/* ----------------------------------------------------------- shared draft */
+
+/** The open page's shared draft ({@link sharedDraft}): what it asks of the page. */
+const draft = sharedDraft<PageSchema>({
+  ops: pageOps,
+  title: () => baseline?.title ?? "",
+  target: () => (doc.node === null || doc.kind !== "page" ? null : { kind: "page", name: doc.node, variant: doc.lang ?? "" }),
+  watch: () => watchOpenDoc(),
+  current: () => current,
+  saved: () => baseline,
+  empty: EMPTY_PAGE,
+  show: (schema) => {
+    current = schema;
+    emit();
+  },
+  agentEdited: (before, after) => {
+    recordOrigins(before, after, "agent");
+    emit();
+  },
+  agentWrote: (paths) => {
+    for (const path of paths) if (current && fieldValue(current, path) !== fieldValue(baseline, path)) origins.set(path, "agent");
+    emit();
+  },
+  adopt: (sync, here) => adoptSaved(sync, here),
+  isShown: (version) => {
+    const vid = vidOf(version);
+    return vid === null || vid === currentModeration.baseVid;
+  },
+});
+export const {
+  getWhoIsHere,
+  choosePen,
+  assistantRefusal,
+  subscribeSharedDraft,
+  getSharedDraft,
+  getDraftRefusals,
+  getOffers,
+  chooseText,
+  dismissDraftRefusal,
+  sharedEditsPending,
+  sharedEditsStuck,
+  getLockedDraftCount,
+  listLockedDrafts,
+  readLockedDraft,
+  listVersions,
+  readVersion,
+  takeVersion,
+  getDraftGate,
+  replaceUnreadableDraft,
+  passDraftGate,
+  applyAgentOps,
+  reopenSharedDraft,
+  updateFromPage,
+  progress: pageDraftProgress,
+  startNewDraft: startNewPageDraft,
+  othersIn: othersInPageDraft,
+} = draft;
+
+/** Show what the agent wrote into the shared draft, when it is the open one. */
+export const agentWrote = draft.agentWrote;
+
+/** The shared draft a chat turn is about, with everything typed in it: the
+ *  agent's edits are written there by the server. Null: the page has none, or
+ *  this tab is not in it, and the browser applies them. `page`: what
+ *  the draft has at `draft_version`, which is not all that is on the screen
+ *  while a text is still to be chosen; `draft_undecided`: the person has yet to
+ *  say what to do with somebody else's work in it, so nothing is written.
+ *  Throws a {@link NotYetError} while the server does not answer: the assistant
+ *  would work on another page than the one on the screen. Typed words that are
+ *  held back for good, by a tied pen say, are no reason to wait: `ask` throws a
+ *  {@link HeldBackError}, so that the person decides. `now` waits for nothing. */
+export async function draftForChat(patience: "wait" | "ask" | "now" = "wait"): Promise<{ draft: number; draft_version: number; page?: PageSchema } | { draft_undecided: true } | null> {
+  if (doc.kind !== "page" || doc.node === null) return null;
+  await draft.readyForChat(patience);
+  if (draft.getDraftGate()) return { draft_undecided: true };
+  const sync = draft.sync();
+  const [now, page] = [sync?.getState(), sync?.stored()];
+  return now?.draft ? { draft: now.draft, draft_version: now.version, ...(page ? { page } : {}) } : null;
+}
+
+/** The open document as it was when another one was asked for. */
+export type LeftDoc = { draft: PageSchema | null; saved: PageSchema | null };
+export const leftDoc = (): LeftDoc => ({ draft: current, saved: baseline });
+
+/** What changed on a saved document since `left`, and was not saved meanwhile.
+ *  What was unsaved before is not in it: the person was asked about that. */
+function changedSince(left: LeftDoc): DraftOp[] {
+  if (doc.node === null || !current || !baseline || !left.draft) return [];
+  // What is being saved right now is told by the save, should it fail.
+  const sent = saving?.at === opened ? saving.schema : null;
+  return pageOps.opsBetween(sent ?? (left.saved === baseline ? left.draft : baseline), current);
+}
+
+/** Leave the page's draft. `left`: the document stayed open, and could be
+ *  changed, while the next one loaded. Without a draft, nothing holds what was
+ *  typed: say so. */
+function leaveShared(left?: LeftDoc): void {
+  const page = baseline?.title ?? "";
+  // A new page has its title only now.
+  if (draft.leave(page, current?.title ?? page)) return;
+  // Left before its draft was open, or at the question about it.
+  if (doc.kind === "page") {
+    const typed = doc.node !== null && baseline && current ? typedText(pageOps.opsBetween(baseline, current)) : [];
+    if (typed.length > 0) draft.refuse({ reason: "You left before the page’s draft was open, so your changes are not in it.", text: typed, page });
+    return;
+  }
+  const late = left ? changedSince(left) : [];
+  if (late.length > 0) draft.refuse({ reason: "These changes were not saved before the page was closed.", text: typedText(late), page });
+}
+
+/** What a save or publish is sending, and which opened document it is of. */
+let saving: { schema: PageSchema; at: number } | null = null;
+
+/** Send it. When that fails after the document was left, nobody sees the
+ *  studio's error: its words are told on the page opened meanwhile. */
+async function sending(schema: PageSchema | null, here: () => boolean, send: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
+  const before = baseline;
+  const page = before?.title ?? "";
+  const node = doc.node;
+  const mine = schema ? { schema, at: opened } : null;
+  if (mine) saving = mine;
+  try {
+    return await send();
+  } catch (e) {
+    const lost = schema && before && node !== null && !here() ? pageOps.opsBetween(before, schema) : [];
+    if (lost.length > 0) draft.refuse({ reason: "Saving failed after you left the page, so your changes are not on it.", text: typedText(lost), page });
+    throw e;
+  } finally {
+    if (saving === mine) saving = null;
   }
 }
 
-async function fetchPageIntoStudio(node: string, langcode: string | null | undefined, studio: StudioKey): Promise<void> {
-  const qs = langcode ? `?langcode=${encodeURIComponent(langcode)}` : "";
-  const res = await fetch(apiUrl(`/page/${encodeURIComponent(node)}/schema${qs}`), {
-    credentials: "same-origin",
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok || !data?.schema) {
-    throw new DocLoadError(res.status, data?.error ?? `Couldn’t load page ${node} (HTTP ${res.status}).`);
+/** Give the page a translation in the language it is open in, then join its
+ *  draft: a page has no draft in a language it is not written in. */
+export async function createSharedTranslation(): Promise<void> {
+  if (!draft.sync() || !doc.node) return;
+  const here = watchOpenDoc();
+  await draft.translate();
+  if (here()) await loadPageIntoStudio(doc.node, doc.lang, activeStudioKey());
+}
+
+/** Whether the page has a title. An emptied one is never sent: the draft keeps
+ *  the last until something is typed. */
+export function hasTitle(schema: PageSchema | null): boolean {
+  return (schema?.title ?? "").trim() !== "";
+}
+
+/** Read the saved page of a draft: what it is compared with from now on, when
+ *  it is still the open one. */
+async function adoptSaved(sync: DraftSync<PageSchema>, here: () => boolean): Promise<Record<string, unknown>> {
+  const data = await readPage(sync.target.name, sync.target.variant || null);
+  if (here()) {
+    applyWriteResult(data);
+    sync.saved(data.schema as PageSchema);
+    resetBaseline(data.schema as PageSchema);
   }
-  // Loaded — any prior deep-link dead-end no longer applies.
-  clearDocEnd();
-  authoringNew = false;
-  currentKind = "page";
-  currentNode = String(data.node_id ?? node);
-  currentUrl = typeof data.url === "string" && data.url ? (data.url as string) : null;
-  current = data.schema as PageSchema;
-  currentLang = langcode ?? null;
-  currentMode = (data.layout_mode as string | null) ?? null;
-  currentTranslations = Array.isArray(data.translations) ? (data.translations as string[]) : [];
-  setModeration(readModeration(data));
-  resetBaseline(current);
-  for (const cb of loadSubscribers) cb(currentNode);
-  emitNode();
-  emit();
-  ensureStudio(studio);
-  // Take the single-writer editor lock for this page (dropping any prior page's
-  // lock first). A held/denied result doesn't block loading — it drives the
-  // studio's take-over banner; read-only users simply hold no token. Page kind
-  // only (the lock is aincient_page-scoped for v1).
-  await releaseLock();
-  await acquireLock(currentNode, currentLang, studio).catch(() => undefined);
+  return data;
+}
+
+/** Save the shared draft as a version of the page (a draft: nothing goes live).
+ *  `vid` is that version; `page` is the page as it is now, which may be newer. */
+async function recordShared(shown?: Shown): Promise<{ page: Record<string, unknown>; vid: number | null }> {
+  const here = watchOpenDoc();
+  if (!hasTitle(current)) throw new Error("A page needs a title.");
+  const { answer, sync } = await draft.act("record", shown?.draft === undefined ? undefined : { shown: { version: shown.version, page: shown.page } });
+  const vid = vidOf(answer.page);
+  return { page: await adoptSaved(sync, here), vid };
+}
+
+/** The version id in a page's fingerprint. */
+function vidOf(page: string | null | undefined): number | null {
+  const vid = /^vid:(\d+)/.exec(page ?? "")?.[1];
+  return vid === undefined ? null : Number(vid);
+}
+
+/** A write waits until the page's draft is open; none goes past the choice at
+ *  the gate. */
+async function joinedDraft(kind: StudioKind, node: string | null): Promise<void> {
+  if (kind !== "page" || node === null) return;
+  await draft.entering();
+  if (draft.getDraftGate()) throw new Error("Choose first what to do with the draft in progress.");
 }
 
 /**
  * Flip a translation's layout mode (copy-on-write diverge / re-inherit converge),
- * then reload it so the editor reflects the new structure + mode. Returns the
- * resulting mode. The source language has no mode and can't be flipped.
+ * then reload it so the editor reflects the new structure + mode. It is saved
+ * as a draft: visitors see it after Publish. The source language has no mode and can't be flipped.
  */
 export async function setTranslationMode(
   node: string,
   langcode: string,
   mode: "asymmetric" | "symmetric",
 ): Promise<void> {
+  const here = watchOpenDoc();
   const verb = mode === "asymmetric" ? "diverge" : "converge";
-  const res = await fetch(apiUrl(`/page/${encodeURIComponent(node)}/${verb}`), {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ langcode }),
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw new Error(data?.error ?? `Couldn’t ${verb} ${langcode} (HTTP ${res.status}).`);
-  }
-  await loadPageIntoStudio(node, langcode);
+  const seen = doc.node === node ? currentModeration.baseVid : null;
+  const done = await requestOnce(apiUrl(`/page/${encodeURIComponent(node)}/${verb}`), { json: { langcode, ...(seen === null ? {} : { base_vid: seen }) } });
+  if (done.kind !== "ok") throw new Error(notDone(done));
+  // In the studio the person is in by now: Checks works on the same page.
+  if (here()) await loadPageIntoStudio(node, langcode, activeStudioKey());
 }
 
 /* ---------------------------------------------------- editorial writes */
@@ -738,28 +966,59 @@ function apiBase(kind: StudioKind): string {
  * can offer "Reload latest" instead of blind-retrying, and a plain Error on any
  * other failure (the message is the server's where it sent one).
  */
-async function writeRequest(path: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const res = await fetch(path, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-  if (res.status === 409 && data?.lock_conflict === true) {
-    // Lost the editor lock (a second tab / another user took over) — record it
-    // so the studio drops to a take-over prompt rather than a rebase offer.
-    const holder = (data.holder as LockHolder | null) ?? null;
-    markLockLost(holder);
-    throw new LockConflictError(holder);
+async function writeRequest(path: string, body: Record<string, unknown>, name?: string): Promise<Record<string, unknown>> {
+  const done = await requestOnce<Record<string, unknown> | null>(path, { json: body }, name);
+  if (done.kind === "ok") return done.data ?? {};
+  // A page is written in its shared draft, and this tab is not in it (0656).
+  if (done.kind === "refused" && done.status === 409 && done.data?.code !== "reload") {
+    throw new RevisionConflictError(typeof done.data?.current_vid === "number" ? done.data.current_vid : null);
   }
-  if (res.status === 409) {
-    throw new RevisionConflictError(typeof data?.current_vid === "number" ? data.current_vid : null);
-  }
-  if (!res.ok) {
-    throw new Error((data?.error as string) ?? `HTTP ${res.status}`);
-  }
-  return data ?? {};
+  throw new Error(notDone(done));
+}
+
+const notDone = safeAgain;
+
+/** Counts the documents opened, so that two new ones are not taken for one. */
+let opened = 0;
+/** The open document, by its place in the console. */
+export const docKey = (): string => (doc.node === null ? `new:${opened}` : `${doc.kind}:${doc.node}:${doc.lang ?? ""}`);
+
+/** The document the person is at, as its {@link docKey}: the one last asked for,
+ *  also while it loads and when it did not come. */
+export const askedDocKey = (): string => wanted || docKey();
+
+/**
+ * Remember which document is open; the returned check says whether it still
+ * is. An answer that comes after the person went elsewhere must not be folded
+ * into the document they have open by then. A new page stays the same one when
+ * its first save gives it a node.
+ */
+export function watchOpenDoc(): () => boolean {
+  const [key, at, isNew] = [docKey(), opened, doc.node === null];
+  return () => docKey() === key || (isNew && opened === at);
+}
+
+/**
+ * The new page being composed, as a number of its own; null while a saved page
+ * is open or loading. What builds a page from a conversation asks this.
+ */
+export function composingDoc(): number | null {
+  return doc.node === null && wanted === "" ? opened : null;
+}
+
+/** What the conversations compose that nobody saved: their edits do not say
+ *  so. This tab knows it for its own, the server for those before a reload. */
+const composedKinds = new Map<string, StudioKind>();
+export const composedBlock = (thread: string): boolean => composedKinds.get(thread) === "block";
+/** The server's word, which may be older than what this tab saw. */
+export function rememberComposedKind(thread: string, kind: StudioKind): void {
+  if (!composedKinds.has(thread)) composedKinds.set(thread, kind);
+}
+
+/** The open conversation's id (console-nav knows it). */
+let conversation: () => string | null = () => null;
+export function setConversation(read: () => string | null): void {
+  conversation = read;
 }
 
 /** Fold a write's returned envelope back into the shared store: track the (maybe
@@ -767,9 +1026,9 @@ async function writeRequest(path: string, body: Record<string, unknown>): Promis
  *  node into the URL only when it actually changed (first publish mints it). */
 function applyWriteResult(data: Record<string, unknown>): void {
   const node = data.node_id != null ? String(data.node_id) : null;
-  const nodeChanged = node !== null && node !== currentNode;
-  if (node !== null) currentNode = node;
-  if (typeof data.url === "string") currentUrl = data.url || null;
+  const nodeChanged = node !== null && node !== doc.node;
+  if (node !== null) doc = { ...doc, node };
+  if (typeof data.url === "string") doc = { ...doc, url: data.url || null };
   setModeration(readModeration(data));
   if (nodeChanged) emitNode();
 }
@@ -777,22 +1036,84 @@ function applyWriteResult(data: Record<string, unknown>): void {
 /** The base revision the next write pins to (optimistic concurrency), as a body
  *  fragment — absent for a never-saved draft (the create path skips the check). */
 function baseVidArg(): Record<string, number> {
-  return currentModeration.baseVid != null ? { base_vid: currentModeration.baseVid } : {};
+  return pinTo(currentModeration.baseVid);
+}
+const pinTo = (vid: number | null): Record<string, number> => (vid != null ? { base_vid: vid } : {});
+
+/** The `studio` a write happens in, stamped as a revision co-author. */
+function writeMeta(): Record<string, unknown> {
+  return { studio: activeStudioKey() };
 }
 
 /**
- * The lock + provenance fragment every write carries: the fencing `token` (so
- * the server can confirm we still hold the pen — omitted for a never-locked new
- * draft) and the `studio` this save happens in (stamped as a revision co-author
- * for provenance). The agent + thread co-authors are added by the caller when an
- * agent produced the change.
+ * The schema as the one-person save sends it. A section of a component that is
+ * not installed (it reads as `pack:name`) replaced by the site's own `name`
+ * says what it replaces; without that the server takes it for an old tab and
+ * keeps the stored section.
  */
-function writeMeta(): Record<string, unknown> {
-  const token = lockToken();
+function toWrite(schema: PageSchema): PageSchema {
+  const before = new Map((baseline?.sections ?? []).map((s) => [s.id, s.component]));
   return {
-    ...(token ? { token } : {}),
-    studio: activeStudioKey(),
+    ...schema,
+    ...(schema.sections
+      ? {
+          sections: schema.sections.map((s) => {
+            const was = s.id ? before.get(s.id) : undefined;
+            return was?.endsWith(`:${s.component}`) ? { ...s, from: was } : s;
+          }),
+        }
+      : {}),
   };
+}
+
+/** What a person looked at before they said yes; only that is saved (0653).
+ *  `document`: what was here, where that goes along and not a shared draft. */
+export type Shown = { draft?: number; version?: number; page?: string; vid?: number; document?: PageSchema };
+
+/** Without a shared draft: what is about to be saved is what was shown. */
+function asShown(schema: PageSchema, shown?: Shown): void {
+  if (shown?.document && !pageOps.same(shown.document, schema)) throw new SharedRecordError({ code: "not_as_shown", reason: "It was changed since you looked at it." });
+}
+
+/** What goes live, compared with the live page, and who changed it. */
+export type GoingLive = {
+  /** Nothing of it is live yet: `changes` is what is on it. */
+  first: boolean;
+  changes: { label: string; text: string; gone?: string; by: string[] }[];
+  /** Who else took part, with nothing in the list known to be theirs. */
+  others: string[];
+  shown: Shown;
+};
+
+/** Why it cannot be said what would go live. Asking changed nothing. */
+export function notListed(e: NotOk, noun = "page"): Error {
+  if (e.kind !== "refused") return new Error("the server can’t be reached right now. Try again in a moment.");
+  const why: Refused = { code: String(e.data?.code ?? ""), reason: e.reason, facts: e.data?.facts as Refused["facts"] };
+  return e.status === 409 ? new SharedRecordError(why, noun) : new Error(draftWords(why, noun));
+}
+
+/**
+ * What would change for visitors if the open document went live now, with
+ * everything typed (`saved`: only its saved version goes on). Of a document
+ * never saved: what is on it.
+ */
+export async function goingLive({ saved = false } = {}): Promise<GoingLive> {
+  const { node, lang } = doc;
+  const kind = getPageKind();
+  await joinedDraft(kind, node);
+  const inDraft = kind === "page" && draft.sync() !== null;
+  if (inDraft && !saved) await draft.settled();
+  const document = !saved && !inDraft ? current : null;
+  const { baseVid } = currentModeration;
+  const said = await request<GoingLive>(`${apiBase(kind)}/going-live`, {
+    limit: "read",
+    json: { ...(node === null ? {} : { node_id: node }), ...(lang ? { langcode: lang } : {}), ...(saved ? { saved } : document ? { schema: toWrite(document) } : {}) },
+  });
+  if (said.kind !== "ok") throw notListed(said);
+  const list = said.data;
+  // It goes on from the version it was read in: one saved since is not in the
+  // list, and the server says so.
+  return document ? { ...list, shown: { ...(baseVid === null ? {} : { vid: baseVid }), document } } : list;
 }
 
 /**
@@ -805,23 +1126,53 @@ export async function saveDraft(
   kind: StudioKind,
   node: string | null,
   langcode: string | null,
+  shown?: Shown,
 ): Promise<Record<string, unknown>> {
-  const data = await writeRequest(`${apiBase(kind)}/save`, {
-    schema,
+  // It got its page meanwhile, by a save whose answer was lost: never a second one.
+  node ??= kind === getPageKind() ? doc.node : null;
+  const by = node === null ? conversation() : null;
+  const here = watchOpenDoc();
+  const name = node === null ? `save ${docKey()}` : undefined;
+  await joinedDraft(kind, node);
+  if (draft.sync() && kind === "page" && node === doc.node) {
+    const { page, vid } = await recordShared(shown);
+    return { ...page, recorded_vid: vid };
+  }
+  asShown(schema, shown);
+  // It may be made since the last try, whose answer was lost.
+  const made = name && (await earlier<Record<string, unknown>, { schema: PageSchema }>(name));
+  if (made) {
+    const id = String(made.answer.node_id);
+    if (by) homeThread(by, { nid: Number(id), langcode, doc: kind, ...(schema.title ? { title: schema.title } : {}) });
+    if (!here()) {
+      const since = typedText(pageOps.opsBetween(made.sent.schema, schema));
+      if (since.length > 0) draft.refuse({ reason: "The page was saved, but without what you typed after that.", text: since, page: schema.title ?? "" });
+      return made.answer;
+    }
+    applyWriteResult(made.answer);
+    resetBaseline(made.sent.schema);
+    // Others may have found it meanwhile, and work in it.
+    if (kind === "page") await draft.enter();
+    if (kind === "page" && shown) {
+      await joinedDraft(kind, id);
+      throw new SharedRecordError({ code: "not_as_shown", reason: "It was saved before. Look at it again." });
+    }
+    return saveDraft(schema, kind, id, langcode, shown);
+  }
+  const data = await sending(schema, here, () => writeRequest(`${apiBase(kind)}/save`, {
+    schema: toWrite(schema),
     ...(node ? { node_id: node } : {}),
     ...(langcode ? { langcode } : {}),
     ...baseVidArg(),
     ...writeMeta(),
     ...originArg(),
-  });
+  }, name));
+  if (by && data.node_id) homeThread(by, { nid: Number(data.node_id), langcode, doc: kind, ...(schema.title ? { title: schema.title } : {}) });
+  if (!here()) return data;
   applyWriteResult(data);
   resetBaseline(schema);
-  // A brand-new page just minted its node — acquire its lock so subsequent saves
-  // hold the pen (the create path had no lock to fence). Page kind only (the
-  // lock + co-authors are aincient_page-scoped for v1).
-  if (!node && kind === "page" && typeof data.node_id !== "undefined" && data.node_id !== null) {
-    await acquireLock(String(data.node_id), langcode, activeStudioKey()).catch(() => undefined);
-  }
+  // From here on everybody works in its shared draft.
+  if (!node && kind === "page" && data.node_id != null) await draft.joinOpen();
   return data;
 }
 
@@ -836,7 +1187,7 @@ export async function saveDraft(
  * folds in), so opening the form over another page can't bleed that page's state
  * into the new node, and it doesn't mutate the shared draft store. The caller
  * navigates to the new Node room; the load path ({@link loadPageIntoStudio})
- * hydrates page-state and takes the editor lock.
+ * hydrates page-state and joins its shared draft.
  *
  * @returns the new node's id.
  */
@@ -865,15 +1216,31 @@ export async function publishDoc(
   kind: StudioKind,
   node: string,
   langcode: string | null,
+  shown?: Shown,
 ): Promise<Record<string, unknown>> {
-  const data = await writeRequest(`${apiBase(kind)}/publish`, {
+  const here = watchOpenDoc();
+  await joinedDraft(kind, node);
+  if (draft.sync() && kind === "page" && node === doc.node) {
+    // The draft becomes a version first; that version is what goes live, also
+    // when the person has opened another page by then. Never the newest one:
+    // somebody else may have saved since, and the server then says so (409).
+    const vid = schema ? (await recordShared(shown)).vid : currentModeration.baseVid;
+    if (vid === null) throw new Error("the server did not say which version it saved. Nothing went live.");
+    const pin = pinTo(vid);
+    const data = await writeRequest(`${apiBase(kind)}/publish`, { node_id: node, ...(langcode ? { langcode } : {}), ...pin, studio: activeStudioKey() });
+    if (here()) applyWriteResult(data);
+    return data;
+  }
+  if (schema) asShown(schema, shown);
+  const data = await sending(schema, here, () => writeRequest(`${apiBase(kind)}/publish`, {
     node_id: node,
-    ...(schema ? { schema } : {}),
+    ...(schema ? { schema: toWrite(schema) } : {}),
     ...(langcode ? { langcode } : {}),
     ...baseVidArg(),
     ...writeMeta(),
     ...(schema ? originArg() : {}),
-  });
+  }));
+  if (!here()) return data;
   applyWriteResult(data);
   if (schema) resetBaseline(schema);
   return data;
@@ -894,29 +1261,39 @@ const TRANSITION_PATHS: Record<string, string> = {
 /**
  * Apply a pure editorial transition (submit-for-review / approve / reject /
  * archive / restore) — a state change on a new revision, no schema write. Returns
- * the post-transition envelope.
+ * the post-transition envelope. `vid`: the version that moves, where the person
+ * was shown one; the server refuses when it is not the newest any more.
  */
 export async function runTransition(
   transitionId: string,
   kind: StudioKind,
   node: string,
+  vid?: number | null,
 ): Promise<Record<string, unknown>> {
   if (transitionId === "publish" || transitionId === "create_new_draft") {
     throw new Error(`“${transitionId}” writes the page — use publishDoc / saveDraft.`);
   }
   const suffix = TRANSITION_PATHS[transitionId];
+  const here = watchOpenDoc();
   const data = await writeRequest(`${apiBase(kind)}/${suffix ?? "transition"}`, {
     ...(suffix ? {} : { transition: transitionId }),
     node_id: node,
-    ...baseVidArg(),
+    ...(vid == null ? baseVidArg() : pinTo(vid)),
     // Translations are moderated independently: say which one moves (the
     // server can infer it from base_vid, but only narrowly).
-    ...(currentLang ? { langcode: currentLang } : {}),
+    ...(doc.lang ? { langcode: doc.lang } : {}),
     // Studio provenance (a transition isn't lock-fenced — a reviewer needn't
     // hold the pen — so no token, just the co-author studio).
     studio: activeStudioKey(),
   });
+  if (!here()) return data;
   applyWriteResult(data);
+  // Taken back to draft: whoever only read it, or was stopped, may write again.
+  // The step is done whatever comes of that: the draft's own notice says it.
+  if (kind === "page" && currentModeration.canEdit) {
+    const joining = !draft.sync() ? draft.join(draft.enter()) : draft.sync()!.getState().status === "stopped" ? reopenSharedDraft() : null;
+    await joining?.catch(() => undefined);
+  }
   return data;
 }
 

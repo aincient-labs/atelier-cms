@@ -27,7 +27,7 @@
 # Bumped only on a BREAKING shape change. A client that doesn't understand the
 # value ignores the whole document and keeps its bundled copy.
 schema: 1
-updated: '2026-12-17'
+updated: '2026-12-27'
 
 # ---------------------------------------------------------------------------
 # Quality labels — which providers and models we back.
@@ -171,9 +171,8 @@ models:
 # alias that silently re-points to whatever ships next. Where a vendor publishes a
 # dated snapshot as the canonical id (`ministral-8b-2512`), we use it.
 #
-# VERIFIED 2026-12-16 against the vendors' model, deprecation and pricing pages
-# (docs, not a live API listing; anthropic + nanobanana were last checked against
-# the live catalogues 2026-07-25):
+# VERIFIED 2026-12-27 against the vendors' model, deprecation and pricing pages;
+# anthropic, gemini and nanobanana also against the live catalogues that day:
 #   anthropic — https://platform.claude.com/docs/en/about-claude/models/overview
 #   openai   — https://developers.openai.com/api/docs/models/all
 #   gemini   — https://aistudio.google.com/docs/models (was ai.google.dev, now redirects)
@@ -185,6 +184,9 @@ profiles:
 # PREVIOUS-GENERATION FALLBACKS (2026-11-28). Each Claude 5.5 pick is followed by
 # the model it replaced; since 2026-12-16 each GPT-6 pick is followed by its GPT-5.6
 # counterpart, and gemini-3.8-flash by gemini-3.6-flash, for the same reason.
+# 2026-12-27: Sonnet 5.6 goes before 5.5, gemini-4-hydrogen before 3.8-flash. Not in a
+# profile: `gemini-helium` (no version in the id, and Google does not say it is pinned,
+# 0247) and Opus 5.6 (5.5 is good enough for our work, owner 2026-12-27).
 # A catalogue that lists 5.5 binds 5.5 (first match wins); one that does not yet —
 # a LiteLLM proxy pinned to older ids, typically — still
 # lands on the same Claude tier instead of falling through to tierHints() and an
@@ -230,11 +232,13 @@ profiles:
     description: Good results at a sensible price. The right choice for most sites.
     roles:
       reasoning:
+        - anthropic:claude-sonnet-5-6
         - anthropic:claude-sonnet-5-5
         - anthropic:claude-sonnet-5
         - openai:gpt-6.2-sol
         - openai:gpt-5.6-terra
         - mistral:mistral-large-4-0
+        - gemini:gemini-4-hydrogen
         - gemini:gemini-3.8-flash
         - gemini:gemini-3.6-flash
       task:
@@ -243,6 +247,7 @@ profiles:
         - openai:gpt-6-luna
         - openai:gpt-5.6-luna
         - mistral:mistral-small-2603
+        - gemini:gemini-4-hydrogen
         - gemini:gemini-3.8-flash
         - gemini:gemini-3.6-flash
       fast:
@@ -253,10 +258,12 @@ profiles:
         - mistral:ministral-8b-2512
         - gemini:gemini-3.5-flash-lite
       vision:
+        - anthropic:claude-sonnet-5-6
         - anthropic:claude-sonnet-5-5
         - anthropic:claude-sonnet-5
         - openai:gpt-6.2-sol
         - openai:gpt-5.6-terra
+        - gemini:gemini-4-hydrogen
         - gemini:gemini-3.8-flash
         - gemini:gemini-3.6-flash
       image:
@@ -271,10 +278,12 @@ profiles:
         - anthropic:claude-opus-5
         - openai:gpt-6.3-astra
         - openai:gpt-5.6-sol
+        - anthropic:claude-sonnet-5-6
         - anthropic:claude-sonnet-5-5
         - anthropic:claude-sonnet-5
         - mistral:mistral-large-4-0
       task:
+        - anthropic:claude-sonnet-5-6
         - anthropic:claude-sonnet-5-5
         - anthropic:claude-sonnet-5
         - openai:gpt-6.2-sol
@@ -292,10 +301,12 @@ profiles:
       # Vision is Sonnet, not Opus: describing an image is not a reasoning task,
       # and Opus would cost several times as much for no better alt text.
       vision:
+        - anthropic:claude-sonnet-5-6
         - anthropic:claude-sonnet-5-5
         - anthropic:claude-sonnet-5
         - openai:gpt-6.2-sol
         - openai:gpt-5.6-sol
+        - gemini:gemini-4-hydrogen
         - gemini:gemini-3.8-flash
         - gemini:gemini-3.6-flash
       # Nano Banana Pro — studio-quality output, and the one place in this profile

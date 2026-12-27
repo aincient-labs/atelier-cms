@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useState } from "react";
-import { Button, LockIcon, Notice } from "@console/kit";
-import { apiUrl, csrfTokenUrl } from "@console/sdk";
+import { Button, FailedState, LockIcon, Notice } from "@console/kit";
+import { apiUrl, request, type NotOk } from "@console/sdk";
 
 /**
  * Managers (Manager Instances M4: m4-1 + the console half of m4-3) — the
@@ -14,7 +14,7 @@ import { apiUrl, csrfTokenUrl } from "@console/sdk";
  * seconds; the list updates when the engine republishes it.
  *
  * Renders NOTHING when the engine is not enabled on this site (no outbox
- * mount) or the list can't be fetched: a default install never sees it.
+ * mount): a default install never sees it.
  */
 
 export type Pairing = {
@@ -47,20 +47,11 @@ export function viaText(via: string, pairings: Pairing[]): string {
   return by ? `approved on ${by.name}` : via;
 }
 
-async function sessionToken(): Promise<string> {
-  const url = csrfTokenUrl();
-  if (!url) return "";
-  try {
-    const res = await fetch(url, { credentials: "same-origin" });
-    return res.ok ? await res.text() : "";
-  } catch {
-    return "";
-  }
-}
-
 export function ManagersSection() {
   const labelId = useId();
   const [data, setData] = useState<ListResponse | null>(null);
+  /** Why the list could not be read, last time. */
+  const [missing, setMissing] = useState<NotOk | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [waiting, setWaiting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,15 +64,11 @@ export function ManagersSection() {
   }, []);
 
   const load = useCallback(async (): Promise<ListResponse | null> => {
-    try {
-      const r = await fetch(LIST_URL, { credentials: "same-origin" });
-      if (!r.ok) return null;
-      const d = (await r.json()) as ListResponse;
-      adopt(d);
-      return d;
-    } catch {
-      return null;
-    }
+    const got = await request<ListResponse>(LIST_URL);
+    setMissing(got.kind === "ok" ? null : got);
+    if (got.kind !== "ok") return null;
+    adopt(got.data);
+    return got.data;
   }, [adopt]);
 
   useEffect(() => {
@@ -109,26 +96,30 @@ export function ManagersSection() {
     setBusy(p.id);
     setError(null);
     setNotice(null);
-    try {
-      const token = await sessionToken();
-      const res = await fetch(REVOKE_URL, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", ...(token ? { "X-CSRF-Token": token } : {}) },
-        body: JSON.stringify({ id: p.id }),
-      });
-      const d = (await res.json().catch(() => null)) as RevokeResponse | null;
-      adopt(d);
-      if (!res.ok || !d?.ok) throw new Error(d?.error ?? `HTTP ${res.status}`);
-      setNotice(`Revoke sent. The engine acts on it within a few seconds; “${p.name}” leaves this list when it does.`);
-      setWaiting(p.id);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(null);
+    const sent = await request<RevokeResponse>(REVOKE_URL, { json: { id: p.id } });
+    setBusy(null);
+    if (sent.kind === "failed" || sent.kind === "unknown") {
+      setError(sent.kind === "unknown" ? `${sent.reason} The revoke may have been sent: the list shows it.` : sent.reason);
+      if (sent.kind === "unknown") setWaiting(p.id);
+      return;
     }
+    adopt(sent.data as RevokeResponse | null);
+    if (sent.kind === "refused" || !sent.data?.ok) {
+      setError(sent.kind === "refused" ? sent.reason : (sent.data?.error ?? "The revoke was not sent."));
+      return;
+    }
+    setNotice(`Revoke sent. The engine acts on it within a few seconds; “${p.name}” leaves this list when it does.`);
+    setWaiting(p.id);
   };
 
+  // Refused: not theirs to see. Not answered: that is no "there are none".
+  if (!data && missing && missing.kind !== "refused") {
+    return (
+      <FailedState reason={missing.reason} onRetry={() => void load()}>
+        The list of Managers could not be loaded.
+      </FailedState>
+    );
+  }
   if (!data || data.state === "absent") return null;
 
   return (

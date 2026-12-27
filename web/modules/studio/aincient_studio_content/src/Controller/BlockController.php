@@ -88,7 +88,8 @@ final class BlockController implements ContainerInjectionInterface {
    *
    * No longer publishes (editorial workflow): persists a forward draft revision;
    * the live block is untouched. With a `node_id` it updates that block; else a
-   * new draft block is created. Body: `{ schema, node_id?, langcode?, base_vid? }`.
+   * new draft block is created. Body: `{ schema, node_id?, langcode?, base_vid? }`;
+   * `base_vid` is required with a `node_id`.
    */
   public function save(Request $request): JsonResponse {
     $data = $this->body($request);
@@ -98,6 +99,9 @@ final class BlockController implements ContainerInjectionInterface {
     [$nodeId, $langcode, $baseVid] = $this->writeArgs($data);
     if ($nodeId !== NULL && ($denied = $this->denyIfNoUpdate($nodeId, $langcode)) !== NULL) {
       return $denied;
+    }
+    if ($nodeId !== NULL && $baseVid === NULL) {
+      return self::reload();
     }
     try {
       $result = $this->blocks->saveDraft($data['schema'], $nodeId, $langcode, $baseVid);
@@ -116,7 +120,7 @@ final class BlockController implements ContainerInjectionInterface {
 
   /**
    * POST /atelier/block/publish — write the latest fragment then PUBLISH it.
-   * Body: `{ schema?, node_id, langcode?, base_vid? }`.
+   * Body: `{ schema?, node_id, langcode?, base_vid }`.
    */
   public function publish(Request $request): JsonResponse {
     $data = $this->body($request);
@@ -126,6 +130,9 @@ final class BlockController implements ContainerInjectionInterface {
     }
     if (($denied = $this->denyIfNoUpdate($nodeId, $langcode)) !== NULL) {
       return $denied;
+    }
+    if ($baseVid === NULL) {
+      return self::reload();
     }
     $schema = is_array($data['schema'] ?? NULL) ? $data['schema'] : NULL;
     try {
@@ -145,7 +152,7 @@ final class BlockController implements ContainerInjectionInterface {
 
   /**
    * POST /atelier/block/transition — run ANY transition of the block's workflow.
-   * Body: `{ transition, node_id, base_vid?, langcode? }`.
+   * Body: `{ transition, node_id, base_vid, langcode? }`.
    *
    * The generic path the lifecycle bar uses for a site-built workflow
    * (DECISIONS 0454): the store still refuses a transition the user doesn't
@@ -218,6 +225,9 @@ final class BlockController implements ContainerInjectionInterface {
     if ($requireUpdate && ($denied = $this->denyIfNoUpdate($nodeId, $langcode)) !== NULL) {
       return $denied;
     }
+    if ($baseVid === NULL) {
+      return self::reload();
+    }
     try {
       $result = $this->blocks->transition($nodeId, $transitionId, $baseVid, $langcode);
     }
@@ -258,6 +268,10 @@ final class BlockController implements ContainerInjectionInterface {
       return new JsonResponse(['error' => "You don’t have access to edit this block."], 403);
     }
     return NULL;
+  }
+
+  private static function reload(): JsonResponse {
+    return new JsonResponse(['error' => 'It is not clear which version of the block you saw. Copy what you typed, then load the block again.', 'code' => 'reload'], 422);
   }
 
   private function conflict(RevisionConflictException $e): JsonResponse {

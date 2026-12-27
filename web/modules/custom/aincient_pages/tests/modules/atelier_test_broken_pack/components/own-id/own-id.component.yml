@@ -1,0 +1,8 @@
+name: A
+id: hero
+props:
+  type: object
+  properties:
+    heading:
+      type: string
+      title: Heading

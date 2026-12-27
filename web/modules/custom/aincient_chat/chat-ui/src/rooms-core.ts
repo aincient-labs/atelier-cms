@@ -42,7 +42,7 @@ export type Room =
   | { kind: "draft"; thread?: string }
   /**
    * A Content document room. `doc` distinguishes the two Content editables — an
-   * `aincient_page` (`loadPageIntoStudio`) or a global `aincient_block`
+   * `aincient_page` (`loadPageIntoStudio`) or a global block, a media item
    * (`loadBlockIntoStudio`). Both are translatable, so both carry a langcode, and
    * both edit in the Content studio.
    */

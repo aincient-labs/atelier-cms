@@ -35,6 +35,20 @@
 /** The contract version this console speaks. */
 export const STUDIO_MOUNT_API_VERSION = 1;
 
+/**
+ * Where a mounted studio is:
+ *
+ *  - `loading`  `mount()` returned `loading: true` and `ctx.ready()` is still to come.
+ *               Inside `mount()` it is `ready` still.
+ *  - `ready`    nothing is on its way.
+ *  - `leaving`  the person is going to another room; `unmount()` follows. Another
+ *               conversation in this room is not leaving.
+ *
+ * It is also on the element you mount into, as `data-phase`, so CSS alone can fade.
+ * It is there to be read. Nothing waits for it: an animation never holds the person up.
+ */
+export type StudioPhase = "loading" | "ready" | "leaving";
+
 /** What the console hands `mount()`. */
 export type StudioMountContext = {
   /** The contract version the console speaks (equal to the studio's own, or it would not be mounted). */
@@ -72,7 +86,27 @@ export type StudioMountContext = {
     /** Opens a URL: a console URL in place (no reload), anything else as a normal navigation. */
     open(href: string): void;
   };
-  /** Leaves the studio, back to the console's default room. */
+  /** The phase now ({@link StudioPhase}). Read it whenever you need it. */
+  readonly phase: StudioPhase;
+  /**
+   * Calls `fn` on every change of the phase, not for the one it is in now. Returns
+   * the way to stop; it stops by itself when the studio unmounts. An error in `fn`
+   * is logged and stops nothing.
+   */
+  onPhase(fn: (phase: StudioPhase) => void): () => void;
+  /**
+   * Your content is there. Only for a studio whose `mount()` returned
+   * `loading: true`; the console stops waiting by itself after 10 seconds,
+   * and a `ready()` after that is not announced again.
+   */
+  ready(): void;
+  /**
+   * Whether leaving now would lose something. While it is true the console asks
+   * before it goes to another room or conversation, and the browser asks before it
+   * closes the tab. Set it to false once the changes are saved.
+   */
+  setDirty(dirty: boolean): void;
+  /** Leaves the studio, back to the console's default room. Asks first while dirty. */
   close(): void;
   /** Aborted when the studio unmounts — hand it to your fetches and listeners. */
   readonly signal: AbortSignal;
@@ -82,6 +116,11 @@ export type StudioMountContext = {
 export type StudioMountHandle = {
   /** Undo `mount()`. The console also empties `el` afterwards. */
   unmount?(): void;
+  /**
+   * True: the studio is still fetching what it shows, and calls `ctx.ready()` when it
+   * is there. Without it the studio is ready once `mount()` returns.
+   */
+  readonly loading?: boolean;
 };
 
 /** The shape of a pack studio's module. */

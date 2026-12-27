@@ -394,7 +394,10 @@ final class EffectiveCatalog {
     ];
     foreach ($this->sections as $name => $def) {
       $lines[] = sprintf('- %s — %s', $name, $def['use']);
-      $lines[] = '    props: ' . $this->describeProps($def['props'], $name);
+      $lines[] = '    props: ' . $this->describeProps(self::hints($def), $name);
+      if (($meanings = self::meanings($def)) !== NULL) {
+        $lines[] = $meanings;
+      }
       if (($fewShot = $this->fewShot($name, $def)) !== NULL) {
         $lines[] = $fewShot;
       }
@@ -403,7 +406,10 @@ final class EffectiveCatalog {
     $lines[] = 'LAYOUT containers (only when no named section fits; one level, never nested):';
     foreach ($this->layout as $name => $def) {
       $lines[] = sprintf('- %s — %s', $name, $def['use']);
-      $lines[] = '    props: ' . $this->describeProps($def['props'], $name);
+      $lines[] = '    props: ' . $this->describeProps(self::hints($def), $name);
+      if (($meanings = self::meanings($def)) !== NULL) {
+        $lines[] = $meanings;
+      }
       if (($fewShot = $this->fewShot($name, $def)) !== NULL) {
         $lines[] = $fewShot;
       }
@@ -412,7 +418,10 @@ final class EffectiveCatalog {
     $lines[] = 'REFERENCE placeables (point at real content instead of typing it; only when the user names it, token from find_reference):';
     foreach ($this->reference as $name => $def) {
       $lines[] = sprintf('- %s — %s', $name, $def['use']);
-      $lines[] = '    props: ' . $this->describeProps($def['props'], $name);
+      $lines[] = '    props: ' . $this->describeProps(self::hints($def), $name);
+      if (($meanings = self::meanings($def)) !== NULL) {
+        $lines[] = $meanings;
+      }
       if (($fewShot = $this->fewShot($name, $def)) !== NULL) {
         $lines[] = $fewShot;
       }
@@ -432,7 +441,7 @@ final class EffectiveCatalog {
    */
   public function manifestSignature(string $name): string {
     $def = $this->placeable($name);
-    return $def ? $this->describeProps($def['props'], $name) : '';
+    return $def ? $this->describeProps(self::hints($def), $name) : '';
   }
 
   /**
@@ -441,7 +450,82 @@ final class EffectiveCatalog {
    */
   public function signature(string $name): string {
     $def = $this->placeable($name);
-    return $def ? $this->describeProps($def['props']) : '';
+    return $def ? $this->describeProps(self::hints($def)) : '';
+  }
+
+  /**
+   * Whether a def comes from a pack (a virtual def has no provider).
+   */
+  private static function isPack(array $def): bool {
+    return !in_array((string) ($def['provider'] ?? ''), ['', ComponentCatalog::BUILTIN_PROVIDER], TRUE);
+  }
+
+  /**
+   * A def's prop hints; a pack's empty hint says what its SDC schema declares
+   * (0667), so the assistant doesn't write "a few" into a number.
+   */
+  private static function hints(array $def): array {
+    $hints = $def['props'];
+    if (!self::isPack($def)) {
+      return $hints;
+    }
+    foreach ($hints as $prop => $hint) {
+      $schema = $def['schema'][$prop] ?? [];
+      if ($hint !== '' || $schema === [] || in_array($prop, ['tone', 'card_tone'], TRUE)) {
+        continue;
+      }
+      $hints[$prop] = self::typeHint($schema);
+    }
+    return $hints;
+  }
+
+  /**
+   * One declared type in the prompt notation: `left|right`, `integer 1-7`,
+   * `[text]`, `[{place,day(integer 1-7)}]`; '' for plain text.
+   */
+  private static function typeHint(array $schema): string {
+    if (($schema['enum'] ?? []) !== []) {
+      return implode('|', $schema['enum']);
+    }
+    switch ($schema['type']) {
+      case 'boolean':
+        return 'boolean';
+
+      case 'integer':
+      case 'number':
+        return $schema['type'] . (isset($schema['min'], $schema['max']) ? sprintf(' %s-%s', $schema['min'], $schema['max']) : '');
+
+      case 'list':
+        return '[text]';
+
+      case 'rows':
+        $fields = [];
+        foreach (array_diff_key($schema['fields'], ['id' => TRUE]) as $name => $field) {
+          $hint = self::typeHint($field);
+          $fields[] = $hint === '' ? $name : $name . '(' . $hint . ')';
+        }
+        return '[{' . implode(',', $fields) . '}]';
+    }
+    return '';
+  }
+
+  /**
+   * What a PACK component's own prop words mean, or NULL. Its file must explain
+   * every word outside the shared vocabulary (AdmissionGate); the shared words
+   * need no line.
+   */
+  private static function meanings(array $def): ?string {
+    if (!self::isPack($def)) {
+      return NULL;
+    }
+    $out = [];
+    foreach (array_intersect_key($def['prop_vocab'] ?? [], $def['props']) as $prop => $meaning) {
+      $meaning = is_scalar($meaning) ? trim((string) preg_replace('/\s+/', ' ', (string) $meaning)) : '';
+      if ($meaning !== '') {
+        $out[] = $prop . ' = ' . rtrim($meaning, '.');
+      }
+    }
+    return $out === [] ? NULL : '    meaning: ' . implode('; ', $out) . '.';
   }
 
   /**
@@ -453,8 +537,7 @@ final class EffectiveCatalog {
    * (provider '') stay bare — priors exist and the prompt budget stays flat.
    */
   private function fewShot(string $name, array $def): ?string {
-    $provider = (string) ($def['provider'] ?? '');
-    if ($provider === '' || $provider === ComponentCatalog::BUILTIN_PROVIDER) {
+    if (!self::isPack($def)) {
       return NULL;
     }
     $props = ($def['examples'] ?? [])[0]['props'] ?? NULL;

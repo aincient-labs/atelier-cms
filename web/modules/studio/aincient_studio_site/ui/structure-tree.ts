@@ -1,11 +1,10 @@
 import {
-  structureDraftTree,
+  addressPart,
   type ChromeMenuLink,
-  type SiteStructure,
   type StructureDraftItem,
   type StructureItem,
 } from "@console/sdk";
-import { levelAt, moveLink, setLevelAt } from "./menu-tree";
+import { levelAt, moveLink } from "./menu-tree";
 
 /**
  * Pure helpers for the Structure view (DECISIONS 0556): every page of the site
@@ -22,11 +21,6 @@ import { levelAt, moveLink, setLevelAt } from "./menu-tree";
 
 export type { StructureDraftItem };
 
-/** The draft slice seeded from the manifest's structure (`null` = no structure). */
-export function seedStructure(structure: SiteStructure | null | undefined): { tree: StructureDraftItem[] } | null {
-  return structure ? { tree: structureDraftTree(structure.tree) } : null;
-}
-
 /** page id → the manifest's decorated item (title, title_segment, address…). */
 export function indexStructure(tree: StructureItem[] | undefined): Map<number, StructureItem> {
   const out = new Map<number, StructureItem>();
@@ -40,28 +34,13 @@ export function indexStructure(tree: StructureItem[] | undefined): Map<number, S
   return out;
 }
 
-/**
- * A segment as an address uses it — an approximation of the server's cleaning
- * (lowercase, accents dropped, every run of other characters one hyphen). The
- * server cleans for real on Publish; this is only for showing children's prefixes.
- */
-export function cleanSegment(text: string): string {
-  return text
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
 /** The segment a draft item uses in `langcode`: its typed one (cleaned), else its title's. */
 export function effectiveSegment(
   item: StructureDraftItem,
   langcode: string,
   info: StructureItem | undefined,
 ): string {
-  const typed = cleanSegment(item.segments[langcode] ?? "");
+  const typed = addressPart(item.segments[langcode] ?? "");
   return typed || info?.title_segment || String(item.page);
 }
 
@@ -135,19 +114,6 @@ export function pathOfPage(tree: StructureDraftItem[], page: number): number[] |
     if (sub) return [i, ...sub];
   }
   return null;
-}
-
-/**
- * Append a new page as the LAST child of page `parent` (0 = the top level) —
- * where "Add page here" puts it on the server. A missing parent appends at the
- * top level; a page already in the tree is left where it is.
- */
-export function appendPage(tree: StructureDraftItem[], parent: number, page: number): StructureDraftItem[] {
-  if (pathOfPage(tree, page)) return tree;
-  const item: StructureDraftItem = { page, segments: {}, children: [] };
-  const at = parent ? pathOfPage(tree, parent) : [];
-  const where = at ?? [];
-  return setLevelAt(tree, where, [...levelAt(tree, where), item]);
 }
 
 /** The tree with each item's segments in a canonical form (no empty values, sorted keys). */

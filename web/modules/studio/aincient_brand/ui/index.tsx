@@ -21,17 +21,18 @@ import "./styles.css";
  *
  * The split-pane: `Studio` is the brand rail — the whole brand: design tokens
  * (colour, typography, shape) + name / tagline / voice / imagery + the WHOLE
- * logo (image · size · position) + favicon + footer note, with a compound
- * Publish (brand/save tokens + chrome/save identity slice) — and `Preview` is
+ * logo (image · size · position) + favicon + footer note, as ONE shared draft
+ * (0671, `brand-shared.ts`) with one Publish, after the list of what it changes —
+ * and `Preview` is
  * the token showcase, the brand demo page re-rendered live from the staged
  * overrides. `ToolUIs` brings the five chat cards the brand agent emits: the
  * quick picker, the live preview applier, the status proposal, the token
  * admission and the logo hand-off — AI proposes, you Publish.
  *
- * State is the console's brand-state store (and the chrome draft for the
- * identity slice), reached through `@console/sdk`: the adapter replays the
- * agent's preview ops into it and stamps historical cards from it, so it is a
- * core seam, not studio code.
+ * State is the console's brand-state store (and the brand's part of the chrome
+ * draft), reached through `@console/sdk` and kept the same as the shared draft
+ * by the core: the adapter replays the agent's preview ops into it and stamps
+ * historical cards from it, so it is a core seam, not studio code.
  */
 
 /** The editor rail: the brand studio. */

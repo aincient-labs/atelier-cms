@@ -186,8 +186,9 @@ final class ConstraintController implements ContainerInjectionInterface {
       if (!is_array($data['pairs'])) {
         return new JsonResponse(['error' => 'pairs must be an object of short name => {use, per_kind}.'], 422);
       }
-      $pairs = [];
       $known = self::pairIds($discovered);
+      // The choice for a pack that is not installed now waits for it.
+      $pairs = array_diff_key((array) $config->get('pairs'), $known);
       foreach ($data['pairs'] as $name => $choice) {
         $name = (string) $name;
         if (!isset($known[$name])) {

@@ -1,3 +1,4 @@
+import { request } from "./request";
 import { useEffect, useRef, useState } from "react";
 import { createPage } from "./page-state";
 import { Button } from "./kit/button";
@@ -65,24 +66,27 @@ export function NewPageForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => void (closed.current = true);
+  }, []);
 
   // Site languages drive the language field, shown only on a multilingual site —
   // elsewhere the one language IS the source, so the field is noise. Same manifest
   // the page studio's language switcher reads.
   useEffect(() => {
     let live = true;
-    fetch(apiUrl("/page/manifest"), { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((m: Manifest | null) => {
-        if (!live || !m) return;
+    void request<Manifest>(apiUrl("/page/manifest")).then((said) => {
+      if (!live || said.kind !== "ok") return;
+      const m = said.data;
         setLangs(m.translation?.languages ?? []);
         setMultilingual(!!m.translation?.multilingual);
         // Kind picker (W6): landing first, blog second, add-ons alphabetically.
         // An empty/missing map keeps the hardcoded fallback pair in place.
         const serverKinds = orderedKinds(m.kinds);
         if (serverKinds.length > 0) setKinds(serverKinds);
-      })
-      .catch(() => {});
+      });
     return () => {
       live = false;
     };
@@ -101,7 +105,8 @@ export function NewPageForm({
       // picked langcode, unless it's the default (which is the source anyway).
       const langcode = multilingual && lang && lang !== sourceLang?.id ? lang : null;
       const nid = await createPage(title.trim(), type, langcode);
-      onCreated(nid, langcode, title.trim());
+      // Closed meanwhile: the page is in the list, and the person is elsewhere.
+      if (!closed.current) onCreated(nid, langcode, title.trim());
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);

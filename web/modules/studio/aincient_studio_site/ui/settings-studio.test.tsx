@@ -1,15 +1,11 @@
 // @vitest-environment jsdom
 /**
- * The Settings studio's font-delivery status line.
- *
- * The line must tell the truth about the consent banner: Google delivery shows
- * one only when some brand font does not ship with Atelier. A brand made only of
- * bundled fonts (e.g. Playfair Display + Lora) is served from the site in every
- * mode, so promising a banner there was wrong.
+ * The Settings studio's brand fonts (DECISIONS 0663): where each font stands,
+ * and another try for one that did not arrive.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 vi.mock("@console/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@console/sdk")>()),
@@ -21,7 +17,7 @@ vi.mock("@console/sdk", async (importOriginal) => ({
 import { resetChromeDraft } from "@console/sdk";
 import { SettingsStudio } from "./settings-studio";
 
-const manifest = (font_delivery: string, remote_fonts?: boolean) => ({
+const manifest = (fonts: unknown[]) => ({
   chrome: { header: {}, footer: {} },
   registry: { header: [], footer: [] },
   identity: {
@@ -31,23 +27,20 @@ const manifest = (font_delivery: string, remote_fonts?: boolean) => ({
     favicon: "",
     site: { mail: "", front: "", page_403: "", page_404: "" },
   },
-  privacy: {
-    font_delivery,
-    options: ["selfhost", "google"],
-    banner_active: false,
-    ...(remote_fonts === undefined ? {} : { remote_fonts }),
-  },
+  privacy: { fonts, banner_active: false },
   menus: { main: [], footer: [] },
 });
 
 let served: unknown;
+let retried: unknown;
 
 beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
-      const ok = String(input).endsWith("/chrome/manifest");
-      return { ok, status: ok ? 200 : 404, json: async () => (ok ? served : {}), text: async () => "" } as unknown as Response;
+      const url = String(input);
+      const body = url.endsWith("/chrome/manifest") ? served : url.endsWith("/chrome/fonts/retry") ? retried : undefined;
+      return new Response(JSON.stringify(body ?? {}), { status: body !== undefined ? 200 : 404 });
     }),
   );
 });
@@ -58,39 +51,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const statusLine = async () => {
-  await screen.findByText("Font delivery");
-  return document.querySelector(".ain-globals__consent-status") as HTMLElement;
-};
-
-describe("SettingsStudio font delivery status", () => {
-  it("promises a banner under Google delivery when a brand font loads from Google", async () => {
-    served = manifest("google", true);
+describe("SettingsStudio brand fonts", () => {
+  it("lists each font and offers nothing when all are there", async () => {
+    served = manifest([
+      { name: "Lora", state: "bundled", reason: "" },
+      { name: "Oswald", state: "downloaded", reason: "" },
+    ]);
     render(<SettingsStudio onClose={() => {}} />);
-    const line = await statusLine();
-    expect(line.textContent).toContain("Consent banner shown");
-    expect(line.dataset.active).toBe("true");
+    expect((await screen.findByText("Lora")).parentElement!.textContent).toContain("Ships with Atelier");
+    expect(screen.getByText("Oswald").parentElement!.textContent).toContain("Downloaded to this site");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByText(/No consent banner/)).toBeTruthy();
   });
 
-  it("promises no banner under Google delivery when every brand font is bundled", async () => {
-    served = manifest("google", false);
+  it("says why a font is missing and tries again", async () => {
+    served = manifest([{ name: "Oswald", state: "failed", reason: "“Oswald” could not be downloaded." }]);
+    retried = { privacy: { fonts: [{ name: "Oswald", state: "downloaded", reason: "" }], banner_active: false } };
     render(<SettingsStudio onClose={() => {}} />);
-    const line = await statusLine();
-    expect(line.textContent).toContain("No consent banner — your brand fonts ship with Atelier");
-    expect(line.dataset.active).toBeUndefined();
-  });
-
-  it("promises no banner under self-host", async () => {
-    served = manifest("selfhost", true);
-    render(<SettingsStudio onClose={() => {}} />);
-    const line = await statusLine();
-    expect(line.textContent).toContain("No consent banner — nothing third-party loads");
-  });
-
-  it("keeps the old reading for a backend without remote_fonts", async () => {
-    served = manifest("google");
-    render(<SettingsStudio onClose={() => {}} />);
-    const line = await statusLine();
-    expect(line.textContent).toContain("Consent banner shown");
+    expect(await screen.findByText(/could not be downloaded/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Downloaded to this site")).toBeTruthy();
+    expect(screen.queryByText(/could not be downloaded/)).toBeNull();
   });
 });

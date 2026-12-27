@@ -1,0 +1,12 @@
+# Stability review A2-03: this wish failed every time, because the specialist
+# wrote a sentence before its values and the parser threw both away.
+name: slightly-rounder-buttons
+status: guided
+saved_tokens:
+  button_radius: 2px
+ask: make the corners of buttons slightly rounder
+expect:
+  status: completed
+  delegations.shape: ">= 1"
+  slice.button_radius: present
+  rejected: []

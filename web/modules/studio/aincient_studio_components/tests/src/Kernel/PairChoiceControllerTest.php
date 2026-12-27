@@ -102,6 +102,21 @@ final class PairChoiceControllerTest extends KernelTestBase {
   }
 
   /**
+   * The choice for a pack that is not installed now waits for it, also when the
+   * others are cleared.
+   */
+  public function testTheChoiceForAnAbsentPackIsKept(): void {
+    $away = ['use' => 'away_pack:quote', 'per_kind' => TRUE];
+    $here = ['use' => self::BUILTIN, 'per_kind' => FALSE];
+    $stored = fn(): array => $this->config('aincient_pages.site_constraint')->get('pairs');
+    $this->config('aincient_pages.site_constraint')->set('pairs', ['quote' => $away])->save();
+    $this->save(['pairs' => ['testimonials' => $here]]);
+    $this->assertSame(['quote' => $away, 'testimonials' => $here], $stored());
+    $this->save(['pairs' => (object) []]);
+    $this->assertSame(['quote' => $away], $stored());
+  }
+
+  /**
    * Each bad write is refused with a named message and stores nothing.
    */
    #[DataProvider('badWrites')]

@@ -38,6 +38,7 @@
 #   E2E_NO_TEARDOWN  leave the stack + registry up on exit for inspection.
 #
 set -euo pipefail
+. "$(dirname "$0")/found.sh"
 
 DOCKER_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 REPO_ROOT="$(cd "$DOCKER_DIR/.." && pwd)"
@@ -99,7 +100,7 @@ wait_http() { # url timeout
 wait_log() { # service marker timeout
   local svc="$1" marker="$2" t="${3:-180}" waited=0
   while [ "$waited" -lt "$t" ]; do
-    "${COMPOSE[@]}" logs "$svc" 2>&1 | grep -q "$marker" && return 0
+    "${COMPOSE[@]}" logs "$svc" 2>&1 | found "$marker" && return 0
     sleep 3; waited=$((waited + 3))
   done
   return 1

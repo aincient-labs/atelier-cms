@@ -53,6 +53,10 @@ thirdPartySettings:
         styles:
           slide: wide
           full: ''
+    # The carousel shows one whole image at a time: no grid, no crop (0667).
+    show_when:
+      columns: { variant: [grid] }
+      fit: { variant: [grid] }
     use: 'A set of images. grid = a tiled overview (screenshots, team or product photos). carousel = one image at a time, never cropped: artwork, a portfolio, a photo series. lightbox = click to open full-size; turn it on for art and photography. fit applies to grid only.'
     props:
       variant: grid|carousel

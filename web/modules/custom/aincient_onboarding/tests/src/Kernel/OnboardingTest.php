@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\aincient_onboarding\Kernel;
 
+use Symfony\Component\Yaml\Yaml;
+use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\Client;
+use Drupal\aincient_onboarding\Controller\OnboardingController;
 use Drupal\aincient_onboarding\ProviderConnector;
 use Drupal\aincient_core\Capability\CapabilityManager;
 use Aincient\Inference\ModelRoles;
@@ -430,6 +435,56 @@ final class OnboardingTest extends KernelTestBase {
   }
 
   /**
+   * The steps of the setup wizard as the console asks for them: a key is tried,
+   * kept, and the site finished; a wrong key keeps nothing and says why.
+   */
+  public function testTheWizardsRequests(): void {
+    $state = $this->container->get('state');
+    $state->set(ScriptedAdapter::VALID_CREDENTIAL_KEY, 'sk-real');
+    $ask = function (string $what, array $body): array {
+      $response = OnboardingController::create($this->container)->{$what}(Request::create('/', 'POST', [], [], [], [], json_encode($body)));
+      return [$response->getStatusCode(), json_decode((string) $response->getContent(), TRUE)];
+    };
+    $id = ScriptedAdapter::PROVIDER_ID;
+
+    $this->assertSame(400, $ask('validate', ['credential' => 'x'])[0]);
+    [$status, $said] = $ask('validate', ['provider' => $id, 'credential' => 'sk-garbage']);
+    $this->assertSame(422, $status);
+    $this->assertNotEmpty($said['error'] ?? NULL);
+    $this->assertSame(200, $ask('validate', ['provider' => $id, 'credential' => 'sk-real'])[0]);
+    $this->assertFalse($this->store()->hasStoredCredential($id), 'Trying keeps nothing.');
+
+    $this->assertSame(400, $ask('connectProvider', [])[0]);
+    [$status, $said] = $ask('connectProvider', ['provider' => $id, 'credential' => 'sk-garbage']);
+    $this->assertSame(422, $status);
+    $this->assertNotEmpty($said['error'] ?? NULL);
+    $this->assertFalse($this->store()->hasStoredCredential($id));
+    [$status, $said] = $ask('connectProvider', ['provider' => $id, 'credential' => 'sk-real']);
+    $this->assertSame(200, $status);
+    $this->assertArrayHasKey("$id:scripted-chat", $said['models']['chat']);
+    $this->assertTrue($this->store()->hasStoredCredential($id));
+    $this->assertTrue($this->store()->needsOnboarding(), 'Not finished yet.');
+
+    $this->assertSame(400, $ask('finalize', ['roles' => []])[0]);
+    $this->assertTrue($this->store()->needsOnboarding());
+    [$status, $said] = $ask('finalize', ['roles' => ['task' => "$id:scripted-chat"]]);
+    $this->assertSame(200, $status, json_encode($said));
+    $this->assertFalse($this->store()->needsOnboarding());
+    $role = $this->config('aincient_core.model_roles')->get('roles.task');
+    $this->assertSame([$id, 'scripted-chat'], [$role['provider_id'], $role['model_id']]);
+
+    // The older panel: key and model in one go.
+    $this->assertSame(422, $ask('save', ['provider' => $id, 'api_key' => 'sk-garbage', 'model' => 'scripted-chat'])[0]);
+    $this->assertSame(200, $ask('save', ['provider' => $id, 'api_key' => 'sk-real', 'model' => 'scripted-chat'])[0]);
+    $this->assertFalse($this->store()->needsOnboarding());
+
+    $this->assertSame(400, $ask('disconnectProvider', [])[0]);
+    $this->assertSame(200, $ask('disconnectProvider', ['provider' => $id])[0]);
+    $this->assertFalse($this->store()->hasStoredCredential($id));
+    $this->assertEmpty($this->config('aincient_core.model_roles')->get('roles.task.provider_id'), 'No model any more.');
+  }
+
+  /**
    * A site is "configured" when a role resolves to a CONNECTED provider.
    *
    * Not when a provider claims to be usable, which is what this asked before: three
@@ -716,6 +771,38 @@ final class OnboardingTest extends KernelTestBase {
     $this->assertSame([], $outcome['changed']);
     $roles = $this->container->get('config.factory')->get('aincient_core.model_roles')->get('roles');
     $this->assertSame('claude-hand-picked', $roles['task']['model_id'], 'Deliberate bindings are untouched.');
+  }
+
+  /**
+   * "Check for updates": what is fetched is also used, on a site that chose a
+   * tier; without an answer everything stays.
+   */
+  public function testNewerSuggestionsAreFetchedAndUsed(): void {
+    $id = ScriptedAdapter::PROVIDER_ID;
+    $this->container->get('state')->set(ScriptedAdapter::CREDENTIAL_KEY, 'sk-stored');
+    $this->container->get('aincient_onboarding.provider_connector')->connectAndStore($id, 'sk-stored');
+    $document = ['schema' => 1, 'updated' => '2030-01-01', 'providers' => [$id => 'tested'], 'models' => []] + Yaml::parseFile(dirname(__DIR__, 4) . '/aincient_core/model-recommendations.yml');
+    foreach ($document['profiles'] as &$profile) {
+      $profile['roles']['task'] = [$id . ':scripted-chat'];
+    }
+    unset($profile);
+    $answers = [new Response(200, [], Yaml::dump($document, 9)), new Response(500)];
+    $this->container->set('http_client', new Client(['handler' => new MockHandler($answers)]));
+    $resolver = $this->container->get('aincient_core.model_role_resolver');
+    $resolver->bind('task', 'anthropic', 'claude-old');
+    $resolver->setProfile('balanced', '2026-07-01');
+    $task = fn(): array => array_values(array_intersect_key($this->config('aincient_core.model_roles')->get('roles.task'), ['provider_id' => 1, 'model_id' => 1]));
+
+    $answer = OnboardingController::create($this->container)->refreshRecommendations();
+    $said = json_decode((string) $answer->getContent(), TRUE);
+    $this->assertSame([200, '2030-01-01', TRUE], [$answer->getStatusCode(), $said['meta']['updated'], $said['reapplied']], (string) $answer->getContent());
+    $this->assertSame([$id, 'scripted-chat'], $task());
+    $this->assertSame(['from' => 'anthropic:claude-old', 'to' => "$id:scripted-chat"], $said['changed']['task']);
+
+    $answer = OnboardingController::create($this->container)->refreshRecommendations();
+    $this->assertSame(502, $answer->getStatusCode());
+    $this->assertNotEmpty(json_decode((string) $answer->getContent(), TRUE)['error'] ?? NULL);
+    $this->assertSame([$id, 'scripted-chat'], $task());
   }
 
   /**

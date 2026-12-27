@@ -6,6 +6,7 @@ namespace Drupal\aincient_chat\Chat;
 
 use Drupal\aincient_pages\PageModerationState;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\flowdrop_session\Entity\FlowDropSessionInterface;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -34,6 +35,18 @@ final class SessionThreadStore {
    * Metadata key flagging a thread as archived (hidden from the main list).
    */
   private const ARCHIVED_KEY = 'ain_archived';
+
+  /**
+   * Metadata key: that the person deleted the thread, `{number, at}`. It can
+   * still be taken back.
+   */
+  private const DELETED_KEY = 'ain_deleted';
+
+  /**
+   * Metadata key: the number of the deletion that was taken back last. The same
+   * one arriving again, late, deletes nothing.
+   */
+  private const KEPT_KEY = 'ain_kept';
 
   /**
    * Metadata key flagging a thread as LOCKED — wrapped up (read-only) but still
@@ -72,20 +85,20 @@ final class SessionThreadStore {
   private const WORKING_NODE_KEY = 'ain_working_node';
 
   /**
+   * Metadata key: what an unsaved composition in this thread is ('page' or
+   * 'block'). It exists only as the thread's edits, which do not say so.
+   */
+  private const COMPOSES_KEY = 'ain_composes';
+
+  /**
    * Roles surfaced as console turns; system/log/tool messages are dropped.
    */
   private const VISIBLE_ROLES = ['user', 'assistant'];
 
-  /**
-   * Interrupt types that are HITL questions the console renders as turns.
-   *
-   * Outward control signals (pause/timer/cancel…) never become conversation.
-   */
-  private const HITL_TYPES = ['confirmation', 'choice', 'text', 'form', 'schema_form'];
-
   public function __construct(
     private readonly EntityTypeManagerInterface $entityTypeManager,
     private readonly LoggerInterface $logger,
+    private readonly TurnPipelines $pipelines,
   ) {}
 
   /**
@@ -121,6 +134,9 @@ final class SessionThreadStore {
     $threads = [];
     foreach ($sessions as $session) {
       $meta = $session->getMetadata();
+      if (isset($meta[self::DELETED_KEY])) {
+        continue;
+      }
       // The studio-given name wins; the raw first message is only the fallback
       // for threads the namer hasn't (or couldn't) title yet.
       $title = trim((string) ($meta[self::TITLE_KEY] ?? ''));
@@ -141,6 +157,8 @@ final class SessionThreadStore {
         // it under a Node room in resource-first navigation. NULL for
         // General/singleton threads and threads that never touched a saved node.
         'workingNode' => $this->readWorkingNode($meta),
+        // What it composes that has no node yet: 'page', 'block' or NULL.
+        'composes' => $meta[self::COMPOSES_KEY] ?? NULL,
         // The working node's moderation state in the thread's language, filled
         // by attachEditorialStates() — NULL until then / when not applicable.
         'editorialState' => NULL,
@@ -175,7 +193,7 @@ final class SessionThreadStore {
    *   The thread rows, mutated in place: editorialState = {state, label, live}
    *   (state = the workflow state id of the translation's latest revision,
    *   label = its display text, live = a published copy is serving) or NULL
-   *   for unhomed threads, deleted nodes and unmoderated bundles.
+   *   for unhomed threads, blocks, deleted nodes and unmoderated bundles.
    */
   private function attachEditorialStates(array &$threads): void {
     $describer = $this->moderationDescriber();
@@ -185,7 +203,7 @@ final class SessionThreadStore {
     $wanted = [];
     foreach ($threads as $row) {
       $wn = $row['workingNode'] ?? NULL;
-      if (is_array($wn) && !empty($wn['nid'])) {
+      if (is_array($wn) && !empty($wn['nid']) && self::entityTypeOf($wn) === 'node') {
         $wanted[(int) $wn['nid']] = TRUE;
       }
     }
@@ -202,7 +220,7 @@ final class SessionThreadStore {
     $resolved = [];
     foreach ($threads as &$row) {
       $wn = $row['workingNode'] ?? NULL;
-      if (!is_array($wn) || empty($wn['nid'])) {
+      if (!is_array($wn) || empty($wn['nid']) || self::entityTypeOf($wn) !== 'node') {
         continue;
       }
       $nid = (int) $wn['nid'];
@@ -246,7 +264,7 @@ final class SessionThreadStore {
   }
 
   /**
-   * Fill in each thread's working-node `title` from a single bulk node load.
+   * Fill in each thread's working-node `title` from one bulk load per type.
    *
    * The room tree labels a Node room by its node title; the working node itself
    * stores identity only ({nid, langcode}), so the title is resolved here at
@@ -258,29 +276,28 @@ final class SessionThreadStore {
    *   The thread rows, mutated in place to add workingNode['title'].
    */
   private function attachWorkingNodeTitles(array &$threads): void {
-    $nids = [];
+    $ids = [];
     foreach ($threads as $row) {
       $wn = $row['workingNode'] ?? NULL;
       if (is_array($wn) && !empty($wn['nid'])) {
-        $nids[(int) $wn['nid']] = TRUE;
+        $ids[self::entityTypeOf($wn)][(int) $wn['nid']] = TRUE;
       }
     }
-    if (!$nids) {
-      return;
-    }
-    try {
-      $nodes = $this->entityTypeManager->getStorage('node')->loadMultiple(array_keys($nids));
-    }
-    catch (\Throwable $e) {
-      // Node module absent (kernel test) or storage error — leave titles off.
-      return;
+    $loaded = [];
+    foreach ($ids as $type => $wanted) {
+      try {
+        $loaded[$type] = $this->entityTypeManager->getStorage($type)->loadMultiple(array_keys($wanted));
+      }
+      catch (\Throwable $e) {
+        // Module absent (kernel test) or storage error — leave titles off.
+      }
     }
     foreach ($threads as &$row) {
       $wn = $row['workingNode'] ?? NULL;
       if (!is_array($wn) || empty($wn['nid'])) {
         continue;
       }
-      $node = $nodes[(int) $wn['nid']] ?? NULL;
+      $node = $loaded[self::entityTypeOf($wn)][(int) $wn['nid']] ?? NULL;
       if ($node === NULL) {
         continue;
       }
@@ -368,10 +385,7 @@ final class SessionThreadStore {
       if ($subWorkflow !== '' && $subWorkflow !== (string) $workflowId) {
         continue;
       }
-      $text = (string) $message->getContent();
-      if ($role === 'user') {
-        $text = $this->stripSlashPrefix($text);
-      }
+      $text = $role === 'user' ? $this->typedWords($message) : (string) $message->getContent();
 
       // Re-attach generative-UI widgets so the card re-renders inline on reload
       // (the live stream puts the tool-call part(s) above the text in one
@@ -395,7 +409,7 @@ final class SessionThreadStore {
           foreach ($metaWidgets[(string) $message->getSequenceNumber()] ?? [] as $widget) {
             if (isset($widget['widget'], $widget['payload'])
               && is_string($widget['widget']) && is_array($widget['payload'])) {
-              $widgets[] = ['widget' => $widget['widget'], 'payload' => $widget['payload']];
+              $widgets[] = array_intersect_key($widget, ['widget' => TRUE, 'payload' => TRUE, 'id' => TRUE]);
             }
           }
         }
@@ -417,6 +431,7 @@ final class SessionThreadStore {
       if ($widgets !== []) {
         $turn['widgets'] = $widgets;
       }
+      $turn += array_intersect_key($message->getMessageMetadata()['ain_turn'] ?? [], ['number' => TRUE, 'refs' => TRUE]);
       $rows[] = [
         'key' => [$message->getTimestamp(), 0, $message->getSequenceNumber()],
         'turn' => $turn,
@@ -481,6 +496,14 @@ final class SessionThreadStore {
   }
 
   /**
+   * The id of the session behind a thread of this person, or NULL.
+   */
+  public function sessionId(string $threadId, int $uid): ?string {
+    $session = $this->loadSession($threadId, $uid);
+    return $session === NULL ? NULL : (string) $session->id();
+  }
+
+  /**
    * Flag a thread (un)archived. Returns the number of sessions touched (0/1).
    */
   public function archive(string $threadId, int $uid, bool $archived): int {
@@ -490,8 +513,75 @@ final class SessionThreadStore {
     }
     $meta = $session->getMetadata();
     $meta[self::ARCHIVED_KEY] = $archived;
-    $session->setMetadata($meta)->save();
+    self::write($session, $meta);
     return 1;
+  }
+
+  /**
+   * Note that a thread is deleted, or that this was taken back (0687).
+   *
+   * It leaves the list at once. The console deletes it for good some seconds
+   * later; when it does not get to that, cron does ({@see self::deletedBefore()}).
+   * Each deletion has a number of its own. Returns the sessions touched (0/1).
+   */
+  public function noteDeleted(string $threadId, int $uid, string $number, bool $deleted): int {
+    $session = $this->loadSession($threadId, $uid);
+    if ($session === NULL) {
+      return 0;
+    }
+    $meta = $session->getMetadata();
+    if ($deleted && ($meta[self::KEPT_KEY] ?? NULL) === $number) {
+      return 1;
+    }
+    // Taking back an older deletion leaves a newer one alone.
+    if ($deleted || ($meta[self::DELETED_KEY]['number'] ?? NULL) === $number) {
+      unset($meta[self::DELETED_KEY]);
+    }
+    self::write($session, ($deleted ? [self::DELETED_KEY => ['number' => $number, 'at' => time()]] : [self::KEPT_KEY => $number]) + $meta);
+    return 1;
+  }
+
+  /**
+   * Somebody goes on in a deleted thread: it is kept.
+   */
+  public function keep(string $threadId, int $uid): void {
+    $number = $this->deletion($threadId, $uid);
+    if ($number !== NULL) {
+      $this->noteDeleted($threadId, $uid, $number, FALSE);
+    }
+  }
+
+  /**
+   * The number of the deletion a thread waits for, or NULL.
+   */
+  public function deletion(string $threadId, int $uid): ?string {
+    $note = $this->loadSession($threadId, $uid)?->getMetadata()[self::DELETED_KEY] ?? NULL;
+    return $note === NULL ? NULL : (string) $note['number'];
+  }
+
+  /**
+   * The threads that were deleted before this time and are still stored.
+   *
+   * @return list<array{uid: int, thread: string, number: string}>
+   */
+  public function deletedBefore(int $time): array {
+    if (!$this->sessionsAvailable()) {
+      return [];
+    }
+    $storage = $this->entityTypeManager->getStorage('flowdrop_session');
+    $ids = $storage->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('name', self::NAME_PREFIX, 'STARTS_WITH')
+      ->condition('metadata', '"' . self::DELETED_KEY . '"', 'CONTAINS')
+      ->execute();
+    $found = [];
+    foreach ($storage->loadMultiple($ids) as $session) {
+      $note = $session->getMetadata()[self::DELETED_KEY] ?? NULL;
+      if (is_array($note) && $note['at'] < $time) {
+        $found[] = ['uid' => (int) $session->getOwnerId(), 'thread' => $this->threadIdOf($session), 'number' => (string) $note['number']];
+      }
+    }
+    return $found;
   }
 
   /**
@@ -531,7 +621,7 @@ final class SessionThreadStore {
     if (!$locked) {
       unset($meta[self::PUBLISHED_KEY]);
     }
-    $session->setMetadata($meta)->save();
+    self::write($session, $meta);
     // A sealed thread is read-only history — it never replays into the agent
     // again, so free its conversation buffer (the "memory") in the same gesture.
     // This is what makes publish / "Finish & wrap up" / clear structurally drop
@@ -552,6 +642,14 @@ final class SessionThreadStore {
   }
 
   /**
+   * Whether a thread is archived.
+   */
+  public function isArchived(string $threadId, int $uid): bool {
+    $session = $this->loadSession($threadId, $uid);
+    return $session !== NULL && !empty($session->getMetadata()[self::ARCHIVED_KEY]);
+  }
+
+  /**
    * Home a thread to the resource (node) it works on — identity only.
    *
    * Home-once (studio-navigation.md §3.4): a thread is born on a resource and
@@ -562,11 +660,15 @@ final class SessionThreadStore {
    * the new nid. Never stores page state — only {nid, langcode}; the draft,
    * lock, and revision are always re-fetched fresh.
    *
+   * @param string $doc
+   *   'page', or 'block' for a reusable block: then $nid is a MEDIA id, and the
+   *   same number may be some page's.
+   *
    * @return int
    *   1 if the thread was homed, 0 if nothing changed (already homed / no nid /
    *   no session yet).
    */
-  public function setWorkingNode(string $threadId, int $uid, int $nid, string $langcode = ''): int {
+  public function setWorkingNode(string $threadId, int $uid, int $nid, string $langcode = '', string $doc = 'page'): int {
     if ($nid <= 0) {
       return 0;
     }
@@ -582,15 +684,26 @@ final class SessionThreadStore {
     $meta[self::WORKING_NODE_KEY] = [
       'nid' => $nid,
       'langcode' => $langcode !== '' ? $langcode : NULL,
-    ];
-    $session->setMetadata($meta)->save();
+    ] + ($doc === 'block' ? ['doc' => 'block'] : []);
+    self::write($session, $meta);
     return 1;
+  }
+
+  /**
+   * Remember what the thread composes that nobody saved: 'page' or 'block'.
+   */
+  public function setComposes(string $threadId, int $uid, string $kind): void {
+    $session = $this->loadSession($threadId, $uid);
+    $meta = $session?->getMetadata() ?? [];
+    if ($session !== NULL && ($meta[self::COMPOSES_KEY] ?? NULL) !== $kind) {
+      self::write($session, [self::COMPOSES_KEY => $kind] + $meta);
+    }
   }
 
   /**
    * The resource a thread is homed to ({nid, langcode}), or NULL if unhomed.
    *
-   * @return array{nid: int, langcode: string|null}|null
+   * @return array{nid: int, langcode: string|null, doc?: 'block'}|null
    */
   public function workingNode(string $threadId, int $uid): ?array {
     $session = $this->loadSession($threadId, $uid);
@@ -603,7 +716,7 @@ final class SessionThreadStore {
    * @param array<string, mixed> $meta
    *   The session metadata.
    *
-   * @return array{nid: int, langcode: string|null}|null
+   * @return array{nid: int, langcode: string|null, doc?: 'block'}|null
    */
   private function readWorkingNode(array $meta): ?array {
     $raw = $meta[self::WORKING_NODE_KEY] ?? NULL;
@@ -614,7 +727,17 @@ final class SessionThreadStore {
     return [
       'nid' => (int) $raw['nid'],
       'langcode' => is_string($lang) && $lang !== '' ? $lang : NULL,
-    ];
+    ] + (($raw['doc'] ?? NULL) === 'block' ? ['doc' => 'block'] : []);
+  }
+
+  /**
+   * What a working node's id is of: a block is a media item, a page a node.
+   *
+   * @param array<string, mixed> $workingNode
+   *   The working node.
+   */
+  private static function entityTypeOf(array $workingNode): string {
+    return ($workingNode['doc'] ?? NULL) === 'block' ? 'media' : 'node';
   }
 
   /**
@@ -683,7 +806,7 @@ final class SessionThreadStore {
     }
     $meta = $session->getMetadata();
     $meta[self::TITLE_KEY] = $title;
-    $session->setMetadata($meta)->save();
+    self::write($session, $meta);
     return TRUE;
   }
 
@@ -756,7 +879,57 @@ final class SessionThreadStore {
       ->sort('id', 'DESC')
       ->range(0, 1)
       ->execute();
-    return $ids ? $storage->load((int) reset($ids)) : NULL;
+    // As stored now: a turn runs for a while, and its page may have been saved
+    // by another request since this one first read the thread.
+    return $ids ? $storage->loadUnchanged((int) reset($ids)) : NULL;
+  }
+
+  /**
+   * TRUE while the console itself writes its keys.
+   */
+  private static bool $writing = FALSE;
+
+  /**
+   * Save a session's metadata, the console's keys ("ain_…") included.
+   *
+   * The one way to change those: any other save of a session keeps them as they
+   * are stored ({@see self::keepConsoleKeys()}). Load the session unchanged
+   * right before.
+   *
+   * @param object $session
+   *   The session.
+   * @param array<string, mixed> $meta
+   *   All of its metadata.
+   */
+  public static function write(object $session, array $meta): void {
+    self::$writing = TRUE;
+    try {
+      $session->setMetadata($meta)->save();
+    }
+    finally {
+      self::$writing = FALSE;
+    }
+  }
+
+  /**
+   * Keep the console's keys as stored when somebody else saves the session.
+   *
+   * FlowDrop holds the session through a whole turn and saves it at the end. A
+   * page saved, a name given or a conversation finished meanwhile would go back
+   * to what it was when the turn began.
+   */
+  public static function keepConsoleKeys(FlowDropSessionInterface $session): void {
+    $stored = $session->getOriginal();
+    if (self::$writing || !$stored instanceof FlowDropSessionInterface) {
+      return;
+    }
+    $isOurs = static fn(string|int $key): bool => str_starts_with((string) $key, 'ain_');
+    $meta = $session->getMetadata();
+    $ours = array_filter($stored->getMetadata(), $isOurs, ARRAY_FILTER_USE_KEY);
+    $kept = $ours + array_filter($meta, static fn(string|int $key): bool => !$isOurs($key), ARRAY_FILTER_USE_KEY);
+    if ($kept != $meta) {
+      $session->setMetadata($kept);
+    }
   }
 
   /**
@@ -782,7 +955,17 @@ final class SessionThreadStore {
       return '';
     }
     $message = $storage->load((int) reset($ids));
-    return $message ? $this->stripSlashPrefix((string) $message->get('content')->value) : '';
+    return $message ? $this->typedWords($message) : '';
+  }
+
+  /**
+   * A message as the person typed it. What is stored is what the model reads,
+   * with the descriptions of its files; before 0.45.0 only that was kept.
+   */
+  private function typedWords(object $message): string {
+    $words = $message->getMessageMetadata()['ain_turn']['words'] ?? NULL;
+    $words ??= explode("\n\n" . AttachmentTurnPreparer::PREAMBLE, (string) $message->getContent(), 2)[0];
+    return $this->stripSlashPrefix((string) $words);
   }
 
   /**
@@ -805,11 +988,11 @@ final class SessionThreadStore {
       return [];
     }
     $storage = $this->entityTypeManager->getStorage('flowdrop_interrupt');
-    $ids = $storage->getQuery()
-      ->accessCheck(FALSE)
-      ->condition('session_id', $sessionId)
+    $query = $storage->getQuery()->accessCheck(FALSE);
+    $ids = $query
+      ->condition($this->pipelines->raisedBy($query, $sessionId))
       ->condition('direction', 'outward')
-      ->condition('type', self::HITL_TYPES, 'IN')
+      ->condition('type', TurnPipelines::QUESTIONS, 'IN')
       ->sort('created', 'ASC')
       ->execute();
     return $ids ? array_values($storage->loadMultiple($ids)) : [];

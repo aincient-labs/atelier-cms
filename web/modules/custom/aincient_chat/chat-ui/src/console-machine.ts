@@ -31,7 +31,9 @@ export type DocState =
   | { status: "authoring" }
   | { status: "loading"; nid: number; langcode: string | null }
   | { status: "loaded"; nid: number; langcode: string | null }
-  | { status: "deadEnd"; reason: "denied" | "gone"; nid: number; langcode: string | null };
+  | { status: "deadEnd"; reason: "denied" | "gone"; nid: number; langcode: string | null }
+  /** No answer: it may well be there. */
+  | { status: "failed"; nid: number; langcode: string | null };
 
 export type ConsoleContext = {
   /** PRIMARY — the room we are in. `S` and `D` are derived from it. */
@@ -76,19 +78,14 @@ export type ConsoleEvent =
   /** The async node loader resolved / failed (status = HTTP code). */
   | { type: "DOC_LOADED" }
   | { type: "DOC_FAILED"; status: number }
+  /** Once more, after a load without an answer. */
+  | { type: "DOC_AGAIN" }
   /** Publish / Finish → seal + auto-archive + fresh thread in the same room (D8). */
   | { type: "SEAL" }
   /** Point-sampled dirty verdict from page-dirty (mirror in context). */
   | { type: "SET_DIRTY"; dirty: boolean }
   /** Browser back/forward — the resolved room from the URL (bypasses the guard). */
-  | { type: "POPSTATE"; room: Room; threadId?: string | null }
-  /** Editor-lock (pen) region — wired + tested in Phase 4 (INV‑5). */
-  | { type: "LOCK_ACQUIRING" }
-  | { type: "LOCK_ACQUIRED"; token: string }
-  | { type: "LOCK_HELD_OTHER"; holder?: string }
-  | { type: "LOCK_WRITE_409" }
-  | { type: "LOCK_TAKE_OVER" }
-  | { type: "LOCK_RELEASE" };
+  | { type: "POPSTATE"; room: Room; threadId?: string | null };
 
 /**
  * The side effects the machine drives — injected so the shell binds them to the
@@ -106,6 +103,16 @@ export type ConsoleActions = {
   beginDocLoad: (room: Extract<Room, { kind: "node" | "media" }>) => void;
   /** Drop the open document back to the Content list. */
   closeDocToListing: () => void;
+  /** Entering a draft room: close whatever is open, unless it is the page being
+   *  composed in that conversation (`thread`; none = a new page, which stays).
+   *  Called BEFORE the thread switch, while the one left is still open. */
+  closeOtherDoc: (thread?: string) => void;
+  /** The conversation changes within the room: a page nobody saved belongs to
+   *  the one being left, so it goes with it. Called BEFORE the switch. */
+  leaveUnsavedDoc: (room: Room, threadId: string | null) => void;
+  /** Entering a saved page's room: a page never saved goes now, not when the
+   *  saved one has loaded, which may fail. Called BEFORE the thread switch. */
+  closeUnsavedDoc: () => void;
   /** Close the open MEDIA item (the media family's close-on-leave). Separate
    *  from `closeDocToListing` because the two doc families live in different
    *  stores (page-state vs media-state) and a navigation must close each family
@@ -122,6 +129,9 @@ const NOOP_ACTIONS: ConsoleActions = {
   setActiveStudio: () => {},
   beginDocLoad: () => {},
   closeDocToListing: () => {},
+  closeOtherDoc: () => {},
+  closeUnsavedDoc: () => {},
+  leaveUnsavedDoc: () => {},
   closeMediaDoc: () => {},
   setAuditNode: () => {},
 };
@@ -141,6 +151,12 @@ function docIdentity(room: Room): { nid: number; langcode: string | null } | nul
   return null;
 }
 
+/** The room after its conversation changed: a draft room is its conversation. */
+function withThread(room: Room, thread: string | null): Room {
+  if (room.kind !== "draft") return room;
+  return thread ? { kind: "draft", thread } : { kind: "draft" };
+}
+
 /** The target document identity for a room the instant we commit to entering it. */
 function targetDoc(room: Room): DocState {
   const d = docIdentity(room);
@@ -157,9 +173,8 @@ function reconciledDoc(room: Room): DocState {
 }
 
 /**
- * Build the console statechart with the given side-effect bindings. The root is
- * PARALLEL — the `nav` region (booting → inRoom) is the navigation authority;
- * the `lock` region (the editor pen) runs alongside it (plan §2 parallel region).
+ * Build the console statechart with the given side-effect bindings. The `nav`
+ * region (booting → inRoom) is the navigation authority.
  */
 export function consoleMachine(deps: Partial<ConsoleActions> = {}) {
   const fx: ConsoleActions = { ...NOOP_ACTIONS, ...deps };
@@ -190,6 +205,7 @@ export function consoleMachine(deps: Partial<ConsoleActions> = {}) {
         !!event.threadId &&
         event.threadId !== context.threadId,
       isDirty: ({ context }) => context.dirty,
+      isDraftRoom: ({ context }) => context.room.kind === "draft",
       /** A DOC-loadable room (Content node OR media item) → run the async load. */
       isDocRoom: ({ context }) => docIdentity(context.room) !== null,
       /** A fatal doc load — 403 denied / 404 gone → dead-end (D4). */
@@ -215,10 +231,12 @@ export function consoleMachine(deps: Partial<ConsoleActions> = {}) {
       ),
       clearPending: assign({ pending: null }),
       /** SEAL keeps the room, drops to a fresh thread (D8 auto-archive + new). */
-      assignSealTarget: assign({ threadId: null }),
+      assignSealTarget: assign(({ context }) => ({ threadId: null, room: withThread(context.room, null) })),
       /** SWITCH_THREAD sets the target thread (null = start a fresh one). */
-      assignSwitchThread: assign(({ event }) =>
-        event.type === "SWITCH_THREAD" ? { threadId: event.threadId } : {},
+      assignSwitchThread: assign(({ context, event }) =>
+        event.type === "SWITCH_THREAD"
+          ? { threadId: event.threadId, room: withThread(context.room, event.threadId) }
+          : {},
       ),
       /** A same-room ENTER_ROOM / POPSTATE that names another thread. */
       assignEventThread: assign(({ event }) =>
@@ -228,12 +246,14 @@ export function consoleMachine(deps: Partial<ConsoleActions> = {}) {
       ),
       /**
        * `switchingThread` entry: a same-room thread switch — commit ONLY the
-       * runtime thread switch. The room / studio / open document are unchanged,
-       * so no `deriveStudio` / `beginLoad` runs (re-loading the open page would
-       * thrash the editor lock). A committed switch strands nothing → dirty
+       * runtime thread switch. The room / studio / open saved document are
+       * unchanged, so no `deriveStudio` / `beginLoad` runs (re-loading the open
+       * page would join its draft twice). A page nobody saved stays with the
+       * conversation that is left. A committed switch strands nothing → dirty
        * resets.
        */
       commitThreadOnly: assign(({ context }) => {
+        fx.leaveUnsavedDoc(context.room, context.threadId);
         fx.commitThreadSwitch(context.room, context.threadId);
         return { dirty: false };
       }),
@@ -263,18 +283,21 @@ export function consoleMachine(deps: Partial<ConsoleActions> = {}) {
        *  - PAGE family (page-state): kept by a `node` room, an `audit` room
        *    (Checks shares the Content draft — the machine `document` is `none`
        *    but page-state tracks the audited page), and a `draft` room (the
-       *    in-flight node-less page — closing it would wipe the composition).
-       *    Closing frees the editor lock.
+       *    in-flight node-less page — closing it would wipe the composition; a
+       *    saved page, or the page of another conversation, does close there).
+       *    Closing leaves the shared draft.
        *  - MEDIA family (media-state): kept only by a `media` room. Left open,
        *    a stale item renders the image over the Library shelf's ledger.
        * A browse/studio room keeps neither. Each close early-returns when
        * nothing of its family is open, so hops that never had a doc are no-ops.
        */
-      commitSwitch: assign(({ context }) => {
-        fx.commitThreadSwitch(context.room, context.threadId);
+      commitSwitch: assign(({ context, event }) => {
         const kind = context.room.kind;
-        const keepsPageDoc = kind === "node" || kind === "audit" || kind === "draft";
-        if (!keepsPageDoc) fx.closeDocToListing();
+        if (context.room.kind === "draft") fx.closeOtherDoc(context.room.thread);
+        // SEAL stays in the room: its page is open, or loading.
+        if ((kind === "node" || kind === "audit") && event.type !== "SEAL") fx.closeUnsavedDoc();
+        fx.commitThreadSwitch(context.room, context.threadId);
+        if (kind !== "node" && kind !== "audit" && kind !== "draft") fx.closeDocToListing();
         if (kind !== "media") fx.closeMediaDoc();
         return { document: targetDoc(context.room), dirty: false };
       }),
@@ -306,6 +329,11 @@ export function consoleMachine(deps: Partial<ConsoleActions> = {}) {
           document: { status: "deadEnd", reason, nid: d.nid, langcode: d.langcode } as DocState,
         };
       }),
+      markDocFailed: assign(({ context }) => {
+        const d = docIdentity(context.room);
+        return d ? { document: { status: "failed", nid: d.nid, langcode: d.langcode } as DocState } : {};
+      }),
+      markDocLoading: assign(({ context }) => ({ document: targetDoc(context.room) })),
       setDirty: assign(({ event }) =>
         event.type === "SET_DIRTY" ? { dirty: event.dirty } : {},
       ),
@@ -347,7 +375,11 @@ export function consoleMachine(deps: Partial<ConsoleActions> = {}) {
                 { guard: "targetIsSameRoom" },
                 { target: ".switching", actions: "assignTargetRoom" },
               ],
-              SEAL: { target: ".switching", actions: "assignSealTarget" },
+              SEAL: [
+                // Nothing to read again: a draft room only changes conversation.
+                { guard: "isDraftRoom", target: ".switchingThread", actions: "assignSealTarget" },
+                { target: ".switching", actions: "assignSealTarget" },
+              ],
               // A same-room thread switch (sidebar row / new chat): commit the
               // thread only, no studio/doc re-derivation. Also on the compound so
               // it's reachable from any substate (e.g. a dead-end's history).
@@ -397,10 +429,15 @@ export function consoleMachine(deps: Partial<ConsoleActions> = {}) {
               loadingDoc: {
                 entry: "beginLoad",
                 on: {
+                  // Another conversation about the page on its way in: only the
+                  // thread switches, and the page is still waited for.
+                  SWITCH_THREAD: { actions: ["assignSwitchThread", "commitThreadOnly"] },
+                  ENTER_ROOM: { guard: "targetIsSameRoomOtherThread", actions: ["assignEventThread", "commitThreadOnly"] },
+                  POPSTATE: { guard: "targetIsSameRoomOtherThread", actions: ["assignEventThread", "commitThreadOnly"] },
                   DOC_LOADED: { target: "idle", actions: "markDocLoaded" },
                   DOC_FAILED: [
                     { guard: "isFatalStatus", target: "deadEnd", actions: "markDocDead" },
-                    { target: "idle" }, // transient — swallowed, room still entered
+                    { target: "failedDoc", actions: "markDocFailed" },
                   ],
                 },
               },
@@ -408,40 +445,26 @@ export function consoleMachine(deps: Partial<ConsoleActions> = {}) {
               // A denied/gone document — the room IS entered; the dead-end pane
               // shows within it (D4). Leaving via ENTER_ROOM is handled above.
               deadEnd: {},
+
+              // No answer: the room IS entered, and the pane in it offers another
+              // try. So does whatever else names this room, as a click on the
+              // page's row; another conversation of it reads the page again too.
+              failedDoc: {
+                on: {
+                  DOC_AGAIN: { target: "loadingDoc", actions: "markDocLoading" },
+                  SWITCH_THREAD: { target: "loadingDoc", actions: ["assignSwitchThread", "commitThreadOnly", "markDocLoading"] },
+                  ENTER_ROOM: [
+                    { guard: "targetIsSameRoomOtherThread", target: "loadingDoc", actions: ["assignEventThread", "commitThreadOnly", "markDocLoading"] },
+                    { guard: "targetIsSameRoom", target: "loadingDoc", actions: "markDocLoading" },
+                  ],
+                  POPSTATE: [
+                    { guard: "targetIsSameRoomOtherThread", target: "loadingDoc", actions: ["assignEventThread", "commitThreadOnly", "markDocLoading"] },
+                    { guard: "targetIsSameRoom", target: "loadingDoc", actions: "markDocLoading" },
+                  ],
+                },
+              },
             },
           },
-        },
-      },
-
-      /* ------------------------------------------------- editor lock (pen)
-       * The editor single-writer lock, reflected from page-lock by console-nav
-       * (Phase 4). Acquire/release still live in page-state's load/close; console-
-       * nav mirrors the resulting lock state into this region via `subscribeLock`.
-       * To make that reflection trivial + idempotent, each SETTLED state (`idle`,
-       * `mine`, `elsewhere`) is reachable in ONE event from any state — the
-       * reflection just sends LOCK_RELEASE / LOCK_ACQUIRED / LOCK_HELD_OTHER for
-       * page-lock's node-null / holds-token / other-holder. The granular
-       * LOCK_ACQUIRING / LOCK_TAKE_OVER / LOCK_WRITE_409 edges model the full
-       * lifecycle (and the unit tests walk them); `lost` is the hard-409 flavour
-       * of "not mine" (composerMode treats it as `elsewhere`). */
-      lock: {
-        initial: "idle",
-        states: {
-          idle: { on: { LOCK_ACQUIRING: "acquiring", LOCK_ACQUIRED: "mine", LOCK_HELD_OTHER: "elsewhere" } },
-          acquiring: {
-            on: { LOCK_ACQUIRED: "mine", LOCK_HELD_OTHER: "elsewhere", LOCK_RELEASE: "idle" },
-          },
-          mine: {
-            // WRITE_409 = our write hit the fence (we know we lost it, hard). But a
-            // silent takeover — another session grabs the pen and our lock poll just
-            // reports a non-mine holder, no 409 — must also leave `mine`, else the
-            // composer stays editable over a pen we no longer hold (INV‑5 / M2).
-            on: { LOCK_WRITE_409: "lost", LOCK_HELD_OTHER: "elsewhere", LOCK_RELEASE: "idle" },
-          },
-          elsewhere: {
-            on: { LOCK_TAKE_OVER: "acquiring", LOCK_ACQUIRED: "mine", LOCK_RELEASE: "idle" },
-          },
-          lost: { on: { LOCK_ACQUIRED: "mine", LOCK_HELD_OTHER: "elsewhere", LOCK_RELEASE: "idle" } },
         },
       },
     },
@@ -473,11 +496,21 @@ export interface ConsoleNav {
   /** Adopt an out-of-band-resolved room explicitly (no side effects, no thread
    *  switch) — an agent preview tool, a language reload, or a first publish. */
   adoptRoom(room: Room, threadId?: string | null): void;
+  /**
+   * {@link adoptRoom} for a writer that finishes late (an agent's edit, a
+   * reload): the person may be on the way elsewhere, or at the question about
+   * unsaved changes. `read` is asked once the console is at rest, and says
+   * which room its document is in by then; null = none, the room stays. A page
+   * still open from before never replaces a dead end.
+   */
+  adoptAtRest(read: () => Room | null): void;
   discard(): void;
   cancel(): void;
   threadSettled(): void;
   docLoaded(): void;
   docFailed(status: number): void;
+  /** Load the document of this room again, after a load without an answer. */
+  loadAgain(): void;
   seal(): void;
   setDirty(dirty: boolean): void;
   popstate(room: Room, threadId?: string | null): void;
@@ -496,19 +529,14 @@ export interface ConsoleNav {
       | "switchingThread"
       | "settling"
       | "loadingDoc"
-      | "deadEnd",
+      | "deadEnd"
+      | "failedDoc",
   ): boolean;
-  /** The editor-lock (pen) region's current state — the composer mode + the
-   *  console-nav reflection read this (INV‑4 / INV‑5). */
-  lockRegion(): LockRegion;
 }
 
-/** The editor-lock (pen) parallel-region states. */
-export type LockRegion = "idle" | "acquiring" | "mine" | "elsewhere" | "lost";
-
-/** The chat composer's mode — a pure projection of the active thread's status +
- *  the editor-lock region (INV‑4: no dependence on `threadId` timing). */
-export type ComposerMode = "sealed" | "archived" | "pendingWrapup" | "noAgent" | "lockElsewhere" | "live";
+/** The chat composer's mode — a pure projection of the active thread's status
+ *  (INV‑4: no dependence on `threadId` timing). */
+export type ComposerMode = "sealed" | "archived" | "pendingWrapup" | "noAgent" | "live";
 
 /** The status facts a thread carries that gate the composer. */
 export type ThreadComposerStatus = {
@@ -523,19 +551,16 @@ export type ThreadComposerStatus = {
 };
 
 /**
- * Derive the composer mode from the thread status + the lock region — the single
- * priority `sealed → archived → pendingWrapup → noAgent → lockElsewhere → live`
- * (INV‑4). Both `lost` and `elsewhere` mean "the pen is not ours", so both freeze
- * the composer (the studio's take-over banner is the way back). `noAgent` freezes
- * it too: with no agent in the studio's catalog a turn has nothing to run — the
- * conversation is read-only until a provider is (re)connected.
+ * Derive the composer mode from the thread status — the single priority
+ * `sealed → archived → pendingWrapup → noAgent → live` (INV‑4). `noAgent`
+ * freezes the composer: with no agent in the studio's catalog a turn has nothing
+ * to run — the conversation is read-only until a provider is (re)connected.
  */
-export function composerMode(status: ThreadComposerStatus, lock: LockRegion): ComposerMode {
+export function composerMode(status: ThreadComposerStatus): ComposerMode {
   if (status.sealed) return "sealed";
   if (status.archived) return "archived";
   if (status.pendingWrapup) return "pendingWrapup";
   if (status.noAgent) return "noAgent";
-  if (lock === "elsewhere" || lock === "lost") return "lockElsewhere";
   return "live";
 }
 
@@ -567,6 +592,21 @@ export function createConsoleNav(deps: Partial<ConsoleActions>, input: ConsoleIn
     adoptRoom(room, threadId) {
       actor.send({ type: "ADOPT_ROOM", room, threadId });
     },
+    adoptAtRest(read) {
+      const adopt = (): boolean => {
+        const dead = nav.inNav("deadEnd") || nav.inNav("failedDoc");
+        if (!dead && !nav.inNav("idle")) return false;
+        const room = read();
+        if (room && !(dead && docIdentity(room))) nav.adoptRoom(room);
+        return true;
+      };
+      if (adopt()) return;
+      const sub = actor.subscribe(() => {
+        if (!nav.inNav("deadEnd") && !nav.inNav("failedDoc") && !nav.inNav("idle")) return;
+        sub.unsubscribe();
+        adopt();
+      });
+    },
     discard() {
       actor.send({ type: "DISCARD" });
     },
@@ -581,6 +621,9 @@ export function createConsoleNav(deps: Partial<ConsoleActions>, input: ConsoleIn
     },
     docFailed(status) {
       actor.send({ type: "DOC_FAILED", status });
+    },
+    loadAgain() {
+      actor.send({ type: "DOC_AGAIN" });
     },
     seal() {
       actor.send({ type: "SEAL" });
@@ -608,13 +651,6 @@ export function createConsoleNav(deps: Partial<ConsoleActions>, input: ConsoleIn
     },
     inNav(state) {
       return actor.getSnapshot().matches({ nav: { inRoom: state } });
-    },
-    lockRegion() {
-      const snap = actor.getSnapshot();
-      for (const s of ["mine", "elsewhere", "lost", "acquiring", "idle"] as const) {
-        if (snap.matches({ lock: s })) return s;
-      }
-      return "idle";
     },
   };
   return nav;

@@ -65,6 +65,8 @@ final class MessageMapper {
     // turn to carry them. {@see RecapNote} for why they never replay as the
     // model's own words.
     $notes = [];
+    // The tool each call was for, by the id of the call.
+    $tools = [];
     foreach ($messages as $message) {
       if (!$message instanceof ReasonMessage) {
         continue;
@@ -84,7 +86,10 @@ final class MessageMapper {
         $message = new ReasonMessage('user', RecapNote::prepend($notes, $message->getContent()), $message->getToolCalls(), $message->getToolCallId());
         $notes = [];
       }
-      foreach ($this->mapOne($message, $role) as $symfonyMessage) {
+      foreach ($message->getToolCalls() as $call) {
+        $tools[(string) ($call['tool_call_id'] ?? '')] = (string) ($call['name'] ?? '');
+      }
+      foreach ($this->mapOne($message, $role, $tools) as $symfonyMessage) {
         $mapped[] = $symfonyMessage;
         $replayed++;
       }
@@ -104,11 +109,13 @@ final class MessageMapper {
    *   The message to map.
    * @param string $role
    *   Its already-validated role.
+   * @param array<string, string> $tools
+   *   The tool names of the calls so far, by call id.
    *
    * @return list<\Symfony\AI\Platform\Message\MessageInterface>
    *   The mapped messages.
    */
-  private function mapOne(ReasonMessage $message, string $role): array {
+  private function mapOne(ReasonMessage $message, string $role, array $tools): array {
     $content = $message->getContent();
 
     if ($role === 'user') {
@@ -122,11 +129,9 @@ final class MessageMapper {
         // would produce an unpaired history the provider rejects.
         return [];
       }
-      // ReasonMessage carries no tool NAME on a result turn (only the id), and
-      // the name is not part of the wire shape for a result either — the id is
-      // what pairs it to its call. ToolCall's constructor requires the argument,
-      // so pass empty rather than inventing one.
-      return [Message::ofToolCall(new ToolCall($id, ''), $content)];
+      // ReasonMessage carries only the id on a result turn. Most providers need
+      // no more; Google refuses a result without the name of its tool.
+      return [Message::ofToolCall(new ToolCall($id, $tools[$id] ?? ''), $content)];
     }
 
     // Assistant. A turn that requested tools replays as the tool calls it made;

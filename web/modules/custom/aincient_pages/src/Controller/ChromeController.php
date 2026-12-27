@@ -12,8 +12,12 @@ use Drupal\aincient_pages\MenuRepository;
 use Drupal\aincient_pages\SiteChrome;
 use Drupal\aincient_pages\SiteIdentity;
 use Drupal\aincient_pages\SiteStructure;
+use Drupal\Core\Database\Connection;
 use Drupal\Core\DependencyInjection\ClassResolverInterface;
 use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
+use Drupal\Core\KeyValueStore\KeyValueFactoryInterface;
+use Drupal\Core\KeyValueStore\KeyValueStoreInterface;
+use Drupal\Core\Lock\LockBackendInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -60,6 +64,9 @@ final class ChromeController implements ContainerInjectionInterface {
     private readonly ConsentSettings $consent,
     private readonly EntityEmbedResolver $embed,
     private readonly ClassResolverInterface $classResolver,
+    private readonly LockBackendInterface $lock,
+    private readonly Connection $database,
+    private readonly KeyValueFactoryInterface $keyValue,
     private readonly ?SiteStructure $structure = NULL,
   ) {}
 
@@ -73,6 +80,9 @@ final class ChromeController implements ContainerInjectionInterface {
       $container->get('aincient_pages.consent'),
       $container->get('aincient_pages.embed_resolver'),
       $container->get('class_resolver'),
+      $container->get('lock'),
+      $container->get('database'),
+      $container->get('keyvalue'),
       $container->has('aincient_pages.site_structure') ? $container->get('aincient_pages.site_structure') : NULL,
     );
   }
@@ -86,17 +96,9 @@ final class ChromeController implements ContainerInjectionInterface {
    */
   public function manifest(): JsonResponse {
     return new JsonResponse([
-      'chrome' => $this->chrome->all(),
       'registry' => $this->registry(),
-      'identity' => $this->identityState(),
-      'privacy' => $this->privacyState(),
-      'menus' => [
-        'main' => $this->menus->tree('main'),
-        'footer' => $this->menus->tree('footer'),
-      ],
-      'structure' => $this->structureState(),
       'logo_surfaces' => $this->logoSurfaces(),
-    ]);
+    ] + $this->state());
   }
 
   /**
@@ -178,20 +180,45 @@ final class ChromeController implements ContainerInjectionInterface {
    * page_404}` where the page slots are `entity:node:<id>` tokens ('' = shipped
    * system.site default). Persists layout (ChromeRepository), identity + site
    * information (SiteIdentity) and reconciles the two menus (MenuRepository).
-   * Returns the saved state so the studio re-seeds its baseline (incl.
-   * server-assigned menu-link ids).
+   * Menus and structure are saved whole, so they come with the `versions` they
+   * were made from: 409 `changed` with the saved state when somebody else
+   * changed them since. Returns the saved state (incl. server-assigned menu-link
+   * ids).
    */
   public function save(Request $request): JsonResponse {
     $data = json_decode((string) $request->getContent(), TRUE);
     if (!is_array($data)) {
       return new JsonResponse(['error' => 'Expected a JSON object.'], 400);
     }
+    if (self::savesTheBrand($data)) {
+      return self::reload();
+    }
+    // Two people who publish at once: the second one is compared with the first.
+    for ($i = 0; !$this->lock->acquire(self::class, 120); $i++) {
+      if ($i === 3) {
+        return new JsonResponse(['error' => 'Somebody else is publishing right now. Try again in a moment.'], 503);
+      }
+      $this->lock->wait(self::class, 5);
+    }
+    try {
+      return $this->again($data) ?? $this->outdated($data) ?? $this->store($data);
+    }
+    finally {
+      $this->lock->release(self::class);
+    }
+  }
 
+  private function store(array $data): JsonResponse {
     // A refused segment in the structure refuses the whole publish, before
     // anything is written (DECISIONS 0556).
     $structureTree = is_array($data['structure']['tree'] ?? NULL) && $this->structure?->available()
       ? $data['structure']['tree'] : NULL;
     if ($structureTree !== NULL && ($refused = $this->structure->firstSegmentError($structureTree)) !== NULL) {
+      return new JsonResponse(['error' => $refused], 422);
+    }
+
+    // Nor is anything called published that would be thrown away.
+    if (is_array($data['identity']['site'] ?? NULL) && ($refused = $this->identity->siteError($data['identity']['site'])) !== NULL) {
       return new JsonResponse(['error' => $refused], 422);
     }
 
@@ -202,24 +229,6 @@ final class ChromeController implements ContainerInjectionInterface {
 
     if (is_array($data['identity'] ?? NULL)) {
       $identity = $data['identity'];
-      $guidelines = is_array($identity['guidelines'] ?? NULL) ? $identity['guidelines'] : [];
-      $footerNote = array_key_exists('footer_note', $identity) ? (string) $identity['footer_note'] : NULL;
-      $applied = array_merge($applied, $this->identity->update($guidelines, $footerNote));
-      // Logo/favicon are `media:<id>` TOKENS now (the unified Library picker):
-      // an empty string clears; a token points at a Library media entity, which
-      // already owns the file's persistence — no upload-staging dance needed.
-      if (array_key_exists('logo', $identity)) {
-        $this->identity->setLogo((string) $identity['logo']);
-        $applied[] = 'logo';
-      }
-      if (array_key_exists('logo_dark', $identity)) {
-        $this->identity->setLogoDark((string) $identity['logo_dark']);
-        $applied[] = 'logo for dark backgrounds';
-      }
-      if (array_key_exists('favicon', $identity)) {
-        $this->identity->setFavicon((string) $identity['favicon']);
-        $applied[] = 'favicon';
-      }
       // Site information (mail + the front/403/404 page slots): stored on the
       // identity, layered over core's system.site at read time by
       // SiteInformationOverrider — system.site itself is never written. The
@@ -229,44 +238,105 @@ final class ChromeController implements ContainerInjectionInterface {
       }
     }
 
-    if (is_array($data['menus'] ?? NULL)) {
+    // The menus and the structure last, and all together or not at all. When
+    // they fail, the same publish can be sent again: the settings carry no
+    // version it could trip over.
+    $moved = [];
+    $transaction = $this->database->startTransaction();
+    try {
       foreach (['main', 'footer'] as $menu) {
         if (is_array($data['menus'][$menu] ?? NULL)) {
           $this->menus->sync($menu, $data['menus'][$menu]);
           $applied[] = $menu . ' menu';
         }
       }
+      // The site structure (DECISIONS 0556): every page that moves gets a 301
+      // from its old address (segments were checked above).
+      if ($structureTree !== NULL) {
+        $moved = $this->structure->publish($structureTree);
+        $applied[] = 'site structure';
+      }
     }
-
-    // The site structure (DECISIONS 0556): every page that moves gets a 301
-    // from its old address (segments were checked above).
-    $moved = [];
-    if ($structureTree !== NULL) {
-      $moved = $this->structure->publish($structureTree);
-      $applied[] = 'site structure';
+    catch (\Throwable $e) {
+      $transaction->rollBack();
+      throw $e;
     }
-
-    // Privacy: the font-delivery mode is the one lever that turns the public
-    // consent banner on/off. It lives in the Foundations (brand) config, so we
-    // write it through BrandRepository — saving fires BrandConfigSubscriber,
-    // which vendors the fonts locally when delivery flips to self-host.
-    if (is_array($data['privacy'] ?? NULL) && array_key_exists('font_delivery', $data['privacy'])) {
-      $delivery = (string) $data['privacy']['font_delivery'];
-      $applied = array_merge($applied, $this->brand->update([], NULL, $delivery));
+    unset($transaction);
+    if ($versions = $this->versions($data)) {
+      $this->last()->set('publish', ['sent' => self::fingerprint($data), 'versions' => $versions, 'moved' => $moved]);
     }
 
     return new JsonResponse([
       'applied' => $applied,
+      'moved' => $moved,
+    ] + $this->state());
+  }
+
+  /**
+   * What is saved now. The versions come back with a save of a menu or the
+   * structure: those are saved whole.
+   */
+  private function state(): array {
+    $menus = ['main' => $this->menus->tree('main'), 'footer' => $this->menus->tree('footer')];
+    return [
       'chrome' => $this->chrome->all(),
       'identity' => $this->identityState(),
       'privacy' => $this->privacyState(),
-      'menus' => [
-        'main' => $this->menus->tree('main'),
-        'footer' => $this->menus->tree('footer'),
-      ],
+      'menus' => $menus,
+      // Of the very links in this answer, not of what is saved a moment later.
+      'menu_versions' => array_map(MenuRepository::version(...), $menus),
       'structure' => $this->structureState(),
-      'moved' => $moved,
-    ]);
+    ];
+  }
+
+  /**
+   * The answer to a save of a whole menu or structure that was changed since it
+   * was read, or that does not say what it was made from (an older console).
+   */
+  private function outdated(array $data): ?JsonResponse {
+    $now = $this->versions($data);
+    $from = is_array($data['versions'] ?? NULL) ? $data['versions'] : [];
+    if (array_diff_key($now, $from) !== []) {
+      return self::reload();
+    }
+    return $now === array_intersect_key(array_replace($now, $from), $now) ? NULL : new JsonResponse([
+      'error' => 'Somebody else changed the navigation meanwhile. Nothing was published.',
+      'code' => 'changed',
+    ] + $this->state(), 409);
+  }
+
+  /**
+   * The answer to the very publish that was the last one done: its first answer
+   * was lost. What it was made from is outdated by itself, by nobody else.
+   */
+  private function again(array $data): ?JsonResponse {
+    $last = $this->last()->get('publish');
+    return $last && $last['sent'] === self::fingerprint($data) && $last['versions'] === $this->versions($data)
+      ? new JsonResponse(['applied' => [], 'moved' => $last['moved']] + $this->state()) : NULL;
+  }
+
+  private function last(): KeyValueStoreInterface {
+    return $this->keyValue->get('aincient_pages.chrome');
+  }
+
+  private static function fingerprint(array $data): string {
+    return hash('sha256', serialize($data));
+  }
+
+  /**
+   * The versions of what is saved now, of the parts that are to be saved whole.
+   */
+  private function versions(array $data): array {
+    $now = [];
+    foreach (['main', 'footer'] as $menu) {
+      if (is_array($data['menus'][$menu] ?? NULL)) {
+        $now[$menu] = MenuRepository::version($this->menus->tree($menu));
+      }
+    }
+    if (is_array($data['structure']['tree'] ?? NULL) && $this->structure?->available()) {
+      $now['structure'] = $this->structure->version();
+    }
+    return $now;
   }
 
   /**
@@ -296,25 +366,23 @@ final class ChromeController implements ContainerInjectionInterface {
   }
 
   /**
-   * The privacy state the studio's Privacy tab renders from.
+   * POST /atelier/chrome/fonts/retry — try the missing brand fonts again.
    *
-   * The font-delivery mode is the one operator-set lever that turns the public
-   * GDPR consent banner on (Google) or off (self-host). `banner_active` mirrors
-   * {@see ConsentSettings::isActive()} so the rail can show the live consequence
-   * of the current choice (a banner appears iff a non-essential category is on).
-   * `remote_fonts` says whether the mode matters at all for the current brand.
+   * Answers with the same `privacy` state the manifest carries.
+   */
+  public function retryFonts(): JsonResponse {
+    $this->brand->fetchFonts();
+    return new JsonResponse(['privacy' => $this->privacyState()]);
+  }
+
+  /**
+   * What Settings shows about privacy: where the brand fonts stand, and whether
+   * visitors see a consent banner ({@see ConsentSettings::isActive()}).
    */
   private function privacyState(): array {
     return [
-      'font_delivery' => $this->brand->fontDelivery(),
-      'options' => [
-        BrandRepository::DELIVERY_SELFHOST,
-        BrandRepository::DELIVERY_GOOGLE,
-      ],
+      'fonts' => $this->brand->fontStatus(),
       'banner_active' => $this->consent->isActive(),
-      // Whether any brand font would come from Google under Google delivery.
-      // FALSE when every brand font is bundled: the mode then changes nothing.
-      'remote_fonts' => $this->brand->remoteFamilies() !== [],
     ];
   }
 
@@ -394,6 +462,30 @@ final class ChromeController implements ContainerInjectionInterface {
   /** The page renderer, resolved lazily (it's a controller, not a service). */
   private function spike(): PageSpikeController {
     return $this->classResolver->getInstanceFromDefinition(PageSpikeController::class);
+  }
+
+  /**
+   * Whether this is a Publish of the Identity studio from before the site's
+   * update: the names, the logos and the logo's place are in the shared brand
+   * draft now (0671).
+   */
+  private static function savesTheBrand(array $data): bool {
+    $logo = ['logo_position' => 1, 'logo_size' => 1, 'logo_variant' => 1];
+    $chrome = is_array($data['chrome'] ?? NULL) ? $data['chrome'] : [];
+    foreach (['header', 'footer'] as $section) {
+      if (is_array($chrome[$section] ?? NULL) && array_intersect_key($chrome[$section], $logo) !== []) {
+        return TRUE;
+      }
+    }
+    return is_array($data['identity'] ?? NULL) && array_diff_key($data['identity'], ['site' => 1]) !== [];
+  }
+
+  /**
+   * The answer to a tab from before an update. Not a 409: older consoles take
+   * that for a newer version, and drop what was typed.
+   */
+  public static function reload(): JsonResponse {
+    return new JsonResponse(['error' => 'This site was updated. Copy what you typed, then load the page again.', 'code' => 'reload'], 422);
   }
 
 }

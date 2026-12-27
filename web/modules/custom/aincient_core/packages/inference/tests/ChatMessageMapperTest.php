@@ -47,6 +47,31 @@ final class ChatMessageMapperTest extends TestCase {
   }
 
   /**
+   * A provider's signature on a call survives both ways; none stays none.
+   */
+  public function testTheSignatureOfACallSurvives(): void {
+    $mapper = new ChatMessageMapper();
+    $stored = [
+      ['name' => 'list_pages', 'args' => [], 'tool_call_id' => 'c1', 'signature' => 'c2ln'],
+      ['name' => 'list_media', 'args' => [], 'tool_call_id' => 'c2'],
+    ];
+    $calls = $mapper->toToolCalls($stored);
+    self::assertSame(['c2ln', NULL], array_map(static fn($c) => $c->getSignature(), $calls));
+    self::assertSame($stored, $mapper->fromToolCalls($calls));
+  }
+
+  /**
+   * A call that came without an id (Gemini before 3.0) gets one of its own:
+   * without it no result could be tied to it, and the turn would fail.
+   */
+  public function testACallWithoutAnIdGetsItsOwn(): void {
+    $mapper = new ChatMessageMapper();
+    $call = new ToolCall('', 'list_pages');
+    $ids = array_column([...$mapper->fromToolCalls([$call, $call]), ...$mapper->fromToolCalls([$call])], 'tool_call_id');
+    self::assertCount(3, array_unique(array_filter($ids)));
+  }
+
+  /**
    * Only user/assistant history survives; the system prompt leads.
    */
   public function testSimpleChatBagDropsSmuggledSystemAndToolTurns(): void {

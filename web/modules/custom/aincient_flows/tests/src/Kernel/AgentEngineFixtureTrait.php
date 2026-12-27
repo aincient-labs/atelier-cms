@@ -23,7 +23,7 @@ trait AgentEngineFixtureTrait {
    * @return array<string, mixed>
    *   The parsed config, without uuid and _core.
    */
-  private function shipped(string $name): array {
+  protected function shipped(string $name): array {
     $file = dirname(__DIR__, 7) . '/config/sync/' . $name . '.yml';
     self::assertFileExists($file);
     $config = Yaml::parseFile($file);
@@ -35,7 +35,7 @@ trait AgentEngineFixtureTrait {
   /**
    * Imports a shipped node type, replacing any default-installed copy.
    */
-  private function importNodeType(string $id): void {
+  protected function importNodeType(string $id): void {
     $storage = $this->container->get('entity_type.manager')->getStorage('flowdrop_node_type');
     $storage->load($id)?->delete();
     $storage->create($this->shipped('flowdrop_node_type.flowdrop_node_type.' . $id))->save();
@@ -44,7 +44,7 @@ trait AgentEngineFixtureTrait {
   /**
    * Imports the shipped engine, its node types, and the parent's node types.
    */
-  private function importEngine(): void {
+  protected function importEngine(): void {
     $engine = Yaml::parseFile(dirname(__DIR__, 7) . '/config/sync/flowdrop_workflow.flowdrop_workflow.aincient_agent_engine.yml');
     foreach ($engine['dependencies']['config'] as $dependency) {
       $this->importNodeType(substr($dependency, strlen('flowdrop_node_type.flowdrop_node_type.')));
@@ -68,7 +68,7 @@ trait AgentEngineFixtureTrait {
    * @param string|null $context
    *   A context value fed on the engine's context edge, or NULL for unwired.
    */
-  private function parent(string $id, array $engineConfig = [], ?string $context = NULL): WorkflowDefinitionInterface {
+  protected function parent(string $id, array $engineConfig = [], ?string $context = NULL): WorkflowDefinitionInterface {
     // The model-facing tool name derives from the node label, as in a studio.
     $tour = $this->node('tour', 'aincient_flows_aincient_capability_studio_tour', ['nodeType' => 'tool'], ['name' => 'Capability: Studio tour']);
     $tour['data']['label'] = 'Capability: Studio tour';
@@ -107,7 +107,7 @@ trait AgentEngineFixtureTrait {
    * With a thread id the session is named like a real console session
    * (`console:<thread>`), which the dispatcher's resume ownership check needs.
    */
-  private function turn(WorkflowDefinitionInterface $workflow, string $message, ?string $threadId = NULL): TurnResult {
+  protected function turn(WorkflowDefinitionInterface $workflow, string $message, ?string $threadId = NULL): TurnResult {
     $sessions = $this->container->get('flowdrop_session.service');
     $session = $threadId !== NULL ? $sessions->createSession($workflow, 'console:' . $threadId) : $sessions->createSession($workflow);
     return $this->container->get('flowdrop_session.turn_service')->executeTurn(

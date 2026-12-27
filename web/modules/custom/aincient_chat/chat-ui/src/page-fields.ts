@@ -1,3 +1,4 @@
+import { words } from "./kit/words";
 import type { PageSchema, PageSection } from "./page-state";
 
 /**
@@ -147,11 +148,31 @@ const POST_LABELS: Record<string, string> = {
   body_md: "Body",
 };
 
-/** "cta_url" / "hero-banner" → "Cta url" / "Hero banner". */
-const humanize = (key: string): string => {
-  const words = key.replace(/[-_]+/g, " ").trim();
-  return words ? words[0].toUpperCase() + words.slice(1) : key;
-};
+/** What the server calls a component and its fields (`FieldTable`, the SDC's
+ *  name), as the page's catalogue has it; unknown before that is loaded. */
+type Named = { component: string; title?: string; props: { name: string; label?: string }[] };
+const named = new Map<string, { title: string; fields: Map<string, string> }>();
+
+export function learnNames(components: Named[], everywhere: Record<string, { label?: string }> = {}): void {
+  const shared = Object.entries(everywhere).map(([name, { label }]) => [name, label] as const);
+  for (const { component, title, props } of components) {
+    const fields = [...shared, ...props.map(({ name, label }) => [name, label] as const)].filter((f): f is [string, string] => !!f[1]);
+    named.set(component, { title: title || bareName(component), fields: new Map(fields) });
+  }
+}
+
+/** Without the pack a component is from ("my_pack:price-table"). */
+const bareName = (component: string): string => words(component.slice(component.indexOf(":") + 1));
+
+/** A component as people read it ("CTA Band"). */
+export const componentName = (component: string): string => named.get(component)?.title ?? bareName(component);
+
+/** A section by its component's name ("Call to action"), or "" when the page
+ *  has none with this id. */
+export function sectionName(schema: PageSchema | null, id: string): string {
+  const component = schema?.sections?.find((s) => s.id === id)?.component ?? "";
+  return component ? componentName(component) : "";
+}
 
 /** One field a change touched, in the operator's words. */
 export type FieldChange = { path: string; label: string };
@@ -162,9 +183,9 @@ export type FieldChange = { path: string; label: string };
  * staged" count these, never ops (DECISIONS 0453). A section added, removed or
  * swapped is ONE change (its props aren't itemised again), and the section
  * order is only a change of its own when no section came or went. Listed in
- * reading order (title, SEO, teaser, post fields, sections). Labels use
- * the summariser's vocabulary (`PageSchemaSummariser`), so the card, the rail
- * and the revision message name a field the same way.
+ * reading order (title, SEO, teaser, post fields, sections). Labels are
+ * the server's ({@link learnNames}), so the card, the form and Going live name a
+ * field the same way.
  */
 export function fieldChanges(before: PageSchema | null, after: PageSchema | null): FieldChange[] {
   const paths = changedPaths(before, after);
@@ -172,10 +193,8 @@ export function fieldChanges(before: PageSchema | null, after: PageSchema | null
   const b = flattenFields(after);
   // Sections whose presence or component changed: their props fold into them.
   const whole = new Set(paths.filter((p) => /^sections\.[^.]+$/.test(p)).map((p) => p.slice("sections.".length)));
-  const name = (id: string): string => {
-    const component = b.get(`sections.${id}`) || a.get(`sections.${id}`) || "";
-    return component ? `${humanize(component)} section` : "Section";
-  };
+  const componentOf = (id: string): string => b.get(`sections.${id}`) || a.get(`sections.${id}`) || "";
+  const name = (id: string): string => (componentOf(id) ? `${componentName(componentOf(id))} section` : "Section");
   const out: FieldChange[] = [];
   for (const path of paths) {
     const [head, ...rest] = path.split(".");
@@ -189,14 +208,14 @@ export function fieldChanges(before: PageSchema | null, after: PageSchema | null
         const label = !a.has(path) ? `Added ${name(id)}` : !b.has(path) ? `Removed ${name(id)}` : name(id);
         out.push({ path, label });
       } else if (!whole.has(id) && rest[1] === "props" && rest.length === 3) {
-        out.push({ path, label: `${name(id)} · ${humanize(rest[2])}` });
+        out.push({ path, label: `${name(id)} · ${named.get(componentOf(id))?.fields.get(rest[2]) ?? words(rest[2])}` });
       }
       continue;
     }
     if (path === "title") out.push({ path, label: "Page title" });
-    else if (head === "meta" && rest.length === 1) out.push({ path, label: META_LABELS[rest[0]] ?? humanize(rest[0]) });
-    else if (head === "teaser" && rest.length === 1) out.push({ path, label: TEASER_LABELS[rest[0]] ?? humanize(rest[0]) });
-    else out.push({ path, label: POST_LABELS[path] ?? humanize(path) });
+    else if (head === "meta" && rest.length === 1) out.push({ path, label: META_LABELS[rest[0]] ?? words(rest[0]) });
+    else if (head === "teaser" && rest.length === 1) out.push({ path, label: TEASER_LABELS[rest[0]] ?? words(rest[0]) });
+    else out.push({ path, label: POST_LABELS[path] ?? words(path) });
   }
   // Reading order: page title, SEO, teaser, post fields, then the sections.
   const rank = (path: string): number =>

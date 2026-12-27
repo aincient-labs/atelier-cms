@@ -113,10 +113,6 @@ export const PaletteIcon = (p: IconProps) => (
   </Svg>
 );
 
-export const TerminalIcon = (p: IconProps) => (
-  <Svg {...p}><polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" /></Svg>
-);
-
 export const DocumentIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
@@ -375,12 +371,6 @@ export const OpenAiIcon = (p: IconProps) => (
   </svg>
 );
 
-export const OpenRouterIcon = (p: IconProps) => (
-  <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false" {...p}>
-    <path d="M16.778 1.844v1.919q-.569-.026-1.138-.032-.708-.008-1.415.037c-1.93.126-4.023.728-6.149 2.237-2.911 2.066-2.731 1.95-4.14 2.75-.396.223-1.342.574-2.185.798-.841.225-1.753.333-1.751.333v4.229s.768.108 1.61.333c.842.224 1.789.575 2.185.799 1.41.798 1.228.683 4.14 2.75 2.126 1.509 4.22 2.11 6.148 2.236.88.058 1.716.041 2.555.005v1.918l7.222-4.168-7.222-4.17v2.176c-.86.038-1.611.065-2.278.021-1.364-.09-2.417-.357-3.979-1.465-2.244-1.593-2.866-2.027-3.68-2.508.889-.518 1.449-.906 3.822-2.59 1.56-1.109 2.614-1.377 3.978-1.466.667-.044 1.418-.017 2.278.02v2.176L24 6.014Z" />
-  </svg>
-);
-
 export const GeminiIcon = (p: IconProps) => (
   <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false" {...p}>
     <path d="M12 24A14.304 14.304 0 0 0 0 12 14.304 14.304 0 0 0 12 0a14.305 14.305 0 0 0 12 12 14.305 14.305 0 0 0-12 12" />
@@ -518,4 +508,17 @@ export const ArrowLeftRightIcon = (p: IconProps) => (
 /** The centre of a direction pad. */
 export const CircleDotIcon = (p: IconProps) => (
   <Svg {...p}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2" fill="currentColor" /></Svg>
+);
+
+/* Text marks, on the format buttons over a text box. */
+export const BoldIcon = (p: IconProps) => (
+  <Svg {...p} strokeWidth={2.5}><path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z" /></Svg>
+);
+
+export const ItalicIcon = (p: IconProps) => (
+  <Svg {...p}><line x1="10" y1="5" x2="17" y2="5" /><line x1="7" y1="19" x2="14" y2="19" /><line x1="14" y1="5" x2="10" y2="19" /></Svg>
+);
+
+export const LinkIcon = (p: IconProps) => (
+  <Svg {...p}><path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7L12 7" /><path d="M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7L12 17" /></Svg>
 );

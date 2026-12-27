@@ -11,28 +11,20 @@
 declare(strict_types=1);
 
 // Database connection from DATABASE_URL, e.g. pgsql://user:pass@db:5432/aincient.
-// The driver is taken from the URL scheme so the same image runs on Postgres
-// (the shipped default) or MySQL/MariaDB without an image rebuild.
+// PostgreSQL only: converge refuses any other scheme before it touches the database.
 if ($url = getenv('DATABASE_URL')) {
   $p = parse_url($url);
-  $scheme = $p['scheme'] ?? 'pgsql';
-  // Normalise common scheme aliases onto the two core drivers we support.
-  $driver = in_array($scheme, ['mysql', 'mysqli', 'mariadb'], TRUE) ? 'mysql' : 'pgsql';
   $databases['default']['default'] = [
-    'driver' => $driver,
-    'namespace' => "Drupal\\{$driver}\\Driver\\Database\\{$driver}",
-    'autoload' => "core/modules/{$driver}/src/Driver/Database/{$driver}/",
+    'driver' => 'pgsql',
+    'namespace' => 'Drupal\\pgsql\\Driver\\Database\\pgsql',
+    'autoload' => 'core/modules/pgsql/src/Driver/Database/pgsql/',
     'database' => ltrim($p['path'] ?? '', '/'),
     'username' => $p['user'] ?? '',
     'password' => $p['pass'] ?? '',
     'host' => $p['host'] ?? 'db',
-    'port' => (string) ($p['port'] ?? ($driver === 'mysql' ? 3306 : 5432)),
+    'port' => (string) ($p['port'] ?? 5432),
     'prefix' => '',
   ];
-  // utf8mb4 collation is a MySQL/MariaDB concept; Postgres uses the DB encoding.
-  if ($driver === 'mysql') {
-    $databases['default']['default']['collation'] = 'utf8mb4_general_ci';
-  }
 }
 
 // Fail closed on a missing or weak salt: there is no fallback value, because a

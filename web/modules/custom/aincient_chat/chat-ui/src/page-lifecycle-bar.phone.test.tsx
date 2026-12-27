@@ -45,12 +45,14 @@ describe("PageLifecycleBar on a phone", () => {
     const onDiscard = vi.fn();
     render(
       <PageLifecycleBar
+        doc="page:5"
         moderation={draft}
         isNew
         dirty
         busy={false}
         canWrite
         onDiscard={onDiscard}
+        compare={vi.fn()}
         onSaveDraft={vi.fn()}
         onPublish={vi.fn()}
         onTransition={vi.fn()}
@@ -70,10 +72,12 @@ describe("PageLifecycleBar on a phone", () => {
     };
     render(
       <PageLifecycleBar
+        doc="page:5"
         moderation={{ ...draft, state: "published", stateLabel: "Published", stateWeight: 2, statePublished: true, transitions: [archive] }}
         dirty={false}
         busy={false}
         canWrite
+        compare={vi.fn()}
         onSaveDraft={vi.fn()}
         onPublish={vi.fn()}
         onTransition={vi.fn()}

@@ -66,13 +66,14 @@ function StarNudge() {
  *               celebration so the finished conversation stops here.
  *   denied    — a ?page=/?audit= deep link to a node the user can't access (403).
  *   gone      — a deep link to a node that no longer exists (404).
+ *   failed    — no answer; `reason` says why, and it can be tried again.
  *
  * Presentational only: copy + icon per variant, with caller-supplied next-action
  * buttons (the callers own the runtime / navigation). `/clear` and `/compact`
  * will slot in later as further variants of this same shell.
  */
 
-export type EndStateVariant = "published" | "denied" | "gone";
+export type EndStateVariant = "published" | "denied" | "gone" | "failed";
 
 /** One next-action button. `href` renders an anchor (opens a new tab, marked with
  *  the kit's new-tab icon) instead of a button, while still firing `onClick`. */
@@ -107,6 +108,11 @@ const COPY: Record<EndStateVariant, {
     title: "This document no longer exists",
     body: "It may have been deleted or moved. Pick another page, or start a new thread.",
   },
+  failed: {
+    Icon: CircleQuestionIcon,
+    title: "This could not be opened",
+    body: "Nothing is wrong with it as far as we know. Try again in a moment.",
+  },
 };
 
 /**
@@ -119,9 +125,11 @@ export function ThreadEndState({
   actions,
   className,
   TitleAs,
+  reason,
   ...rest
 }: {
   variant: EndStateVariant;
+  reason?: string;
   actions: EndStateAction[];
   className?: string;
   TitleAs?: ComponentType<{ className?: string; children: ReactNode }>;
@@ -136,7 +144,7 @@ export function ThreadEndState({
     >
       <Icon className="ain-endstate__icon" aria-hidden />
       {TitleAs ? <TitleAs className="ain-endstate__title">{title}</TitleAs> : <h2 className="ain-endstate__title">{title}</h2>}
-      <p className="ain-endstate__body">{body}</p>
+      <p className="ain-endstate__body">{reason ? `${reason} ` : ""}{body}</p>
       <div className="ain-endstate__actions">
         {actions.map((a) =>
           a.href ? (

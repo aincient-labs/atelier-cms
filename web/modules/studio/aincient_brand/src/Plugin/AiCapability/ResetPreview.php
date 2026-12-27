@@ -65,11 +65,11 @@ final class ResetPreview extends CapabilityBase implements ExecutableCapabilityI
    * {@inheritdoc}
    */
   public function execute(): void {
-    if (!$this->currentUser->hasPermission('administer aincient pages')) {
+    if (!self::mayUseStudio($this->currentUser, 'design_system')) {
       $this->result = 'Error: you do not have permission to change the site brand.';
       return;
     }
-    $envelope = $this->applier->apply(['reset' => TRUE]);
+    $envelope = $this->applier->commit($this->applier->apply(['reset' => TRUE]));
     $this->result = isset($envelope['error'])
       ? (string) $envelope['error']
       : (string) json_encode($envelope);

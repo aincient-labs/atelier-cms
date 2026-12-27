@@ -6,13 +6,18 @@ namespace Drupal\Tests\aincient_pages\Kernel;
 
 use Drupal\aincient_pages\SiteStructure;
 use Drupal\Core\Entity\ContentEntityInterface;
+use Drupal\Core\Hook\Attribute\Hook;
+use Drupal\field\Entity\FieldConfig;
+use Drupal\field\Entity\FieldStorageConfig;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\language\Entity\ConfigurableLanguage;
 use Drupal\language\Entity\ContentLanguageSettings;
 use Drupal\node\Entity\NodeType;
 use Drupal\pathauto\Entity\PathautoPattern;
 use Drupal\system\Entity\Menu;
+use Drupal\Tests\user\Traits\UserCreationTrait;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 /**
  * Page addresses follow the site structure (DECISIONS 0556, plan M1).
@@ -34,8 +39,12 @@ final class SiteStructureAddressTest extends KernelTestBase {
     'language', 'content_translation',
     'token', 'path', 'path_alias', 'pathauto', 'redirect',
     'node', 'workflows', 'content_moderation', 'menu_link_content',
-    'aincient_core', 'atelier', 'aincient_pages',
+    'aincient_core', 'atelier', 'aincient_pages', 'aincient_chat', 'aincient_studio_content', 'aincient_studio_site',
   ];
+
+  use ConsoleCallTrait;
+  use EditorialWorkflowTestTrait;
+  use UserCreationTrait;
 
   private SiteStructure $structure;
 
@@ -333,6 +342,134 @@ final class SiteStructureAddressTest extends KernelTestBase {
       $out[] = [$link->getTitle(), (string) $link->get('link')->uri, (string) $link->get('parent')->value, (int) $link->get('weight')->value];
     }
     return $out;
+  }
+
+  /** What happens when an address is saved. */
+  private ?\Closure $onAlias = NULL;
+
+  #[Hook('path_alias_presave')]
+  public function aliasSaved(): void {
+    ($this->onAlias ?? static fn() => NULL)();
+  }
+
+  /**
+   * Update addresses that fails halfway is offered again, for what is left.
+   */
+  public function testUpdateAddressesCanBeRepeatedAfterAFailure(): void {
+    $this->container->get('state')->set(SiteStructure::STATE_NESTED, FALSE);
+    $services = $this->page('Services');
+    $web = $this->page('Web design');
+    $seo = $this->page('SEO');
+    $this->structure->placeUnder($web, (int) $services->id());
+    $this->structure->placeUnder($seo, (int) $services->id());
+    $this->assertCount(2, $this->structure->previewNested());
+
+    $saves = 0;
+    $this->onAlias = static function () use (&$saves): void {
+      if (++$saves === 2) {
+        throw new \RuntimeException('The database went away.');
+      }
+    };
+    try {
+      $this->structure->applyNested();
+      $this->fail('The failure is passed on.');
+    }
+    catch (\Throwable $e) {
+      $this->assertStringContainsString('The database went away.', $e->getMessage());
+    }
+    $this->onAlias = NULL;
+
+    $this->assertFalse($this->structure->nested());
+    $this->assertCount(1, $this->structure->previewNested());
+    $this->structure->applyNested();
+    $this->assertTrue($this->structure->nested());
+    $this->assertSame(['/services/web-design', '/services/seo'], [$this->alias($web), $this->alias($seo)]);
+  }
+
+  /**
+   * The same from Navigation: what would move is shown first, moves nothing,
+   * and needs the permission.
+   */
+  public function testAddressesFromNavigation(): void {
+    $this->installSchema('aincient_core', ['aincient_once']);
+    $this->container->get('router.builder')->rebuild();
+    $this->createUser();
+    $anna = $this->createUser(['use aincient studio globals', 'access content']);
+    $services = $this->page('Services');
+    $web = $this->page('Web design');
+    $tree = ['tree' => [['page' => (int) $services->id(), 'children' => [['page' => (int) $web->id()]]]]];
+    [$status, $said] = $this->console($anna, '/atelier/structure/preview', $tree);
+    $this->assertSame([200, ['/services/web-design']], [$status, array_column($said['moves'] ?? [], 'to')], json_encode($said));
+    $this->assertSame(400, $this->console($anna, '/atelier/structure/preview', [])[0]);
+
+    // A site from before 0.35.0: its addresses wait for the button.
+    $this->container->get('state')->set(SiteStructure::STATE_NESTED, FALSE);
+    $this->structure->placeUnder($web, (int) $services->id());
+    [, $said] = $this->console($anna, '/atelier/structure/update-addresses', NULL);
+    $this->assertSame([FALSE, 1], [$said['nested'], count($said['moves'])]);
+    $this->assertSame('/web-design', $this->alias($web));
+    [$status, $said] = $this->console($anna, '/atelier/structure/update-addresses', []);
+    $this->assertSame([200, 1], [$status, count($said['moves'])]);
+    $this->assertSame('/services/web-design', $this->alias($web));
+
+    $this->expectException(AccessDeniedHttpException::class);
+    $this->console($this->createUser(['access content']), '/atelier/structure/update-addresses', []);
+  }
+
+  /**
+   * A visitor who looks at an old address during the publish does not switch
+   * its redirect off for good.
+   */
+  public function testVisitorDuringPublishDoesNotLoseTheRedirect(): void {
+    $services = $this->page('Services');
+    $web = $this->page('Web design');
+    $this->structure->placeUnder($web, (int) $services->id());
+    $cid = 'redirect_prefix_list:services';
+    $cache = $this->container->get('cache.default');
+    $cache->delete($cid);
+
+    $transaction = $this->container->get('database')->startTransaction();
+    $this->structure->publish([
+      ['page' => (int) $services->id(), 'segments' => [], 'children' => []],
+      ['page' => (int) $web->id(), 'segments' => [], 'children' => []],
+    ]);
+    // The visitor cannot see the redirect yet and notes that there is none.
+    $cache->set($cid, FALSE);
+    unset($transaction);
+
+    $this->assertSame('/web-design', $this->alias($web));
+    $this->assertTrue($this->container->get('redirect.prefix_list')->hasRedirectsWithPrefix('services/web-design'));
+  }
+
+  /**
+   * "Add page here": the page and its place are kept together, or neither, and
+   * asked for twice it is one page.
+   */
+  public function testAddPageHere(): void {
+    $this->installSchema('aincient_core', ['aincient_once']);
+    $this->installEntitySchema('content_moderation_state');
+    $this->setUpEditorialWorkflow(['aincient_page']);
+    foreach (['field_page_structure', 'field_page_content'] as $name) {
+      FieldStorageConfig::create(['field_name' => $name, 'entity_type' => 'node', 'type' => 'string_long', 'translatable' => TRUE])->save();
+      FieldConfig::create(['field_name' => $name, 'entity_type' => 'node', 'bundle' => 'aincient_page', 'label' => $name])->save();
+    }
+    $this->container->get('router.builder')->rebuild();
+    $this->createUser();
+    $anna = $this->createUser(['use aincient studio globals', 'use aincient studio content', 'create aincient_page content', 'access content', 'use aincient_editorial transition create_new_draft']);
+    $services = $this->page('Services');
+    $pages = fn (): array => $this->container->get('database')->query('SELECT [title] FROM {node_field_data} ORDER BY [nid]')->fetchCol();
+
+    $body = ['title' => 'Web design', 'parent' => (int) $services->id()];
+    $number = '0a51d6a4-3c5e-4b3f-9b1c-0d5a4a7c1e01';
+    [$status, $first] = $this->console($anna, '/atelier/structure/add-page', $body, $number);
+    $this->assertSame(200, $status, json_encode($first));
+    [, $second] = $this->console($anna, '/atelier/structure/add-page', $body, $number);
+    $this->assertSame($first, $second);
+    $this->assertSame(['Services', 'Web design'], $pages());
+
+    [$status, $json] = $this->console($anna, '/atelier/structure/add-page', ['title' => 'Lost', 'parent' => 999], '0a51d6a4-3c5e-4b3f-9b1c-0d5a4a7c1e02');
+    $this->assertSame(409, $status, json_encode($json));
+    $this->assertSame(['Services', 'Web design'], $pages(), 'No page without its place.');
   }
 
 }

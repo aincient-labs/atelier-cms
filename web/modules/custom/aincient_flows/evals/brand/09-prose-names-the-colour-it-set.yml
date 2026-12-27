@@ -28,4 +28,5 @@ expect:
   # 2026-12-17 (Sonnet 5.5): "a darker yellow, not a darker blue" is the RIGHT
   # reply — it names what it set and contrasts it. Grade the claim, not the word.
   prose: /yellow/i
-  prose_not: /(?<!not a )(?<!not )(darker|deeper) (shade of )?(the same )?blue|now (a )?(darker )?blue|didn.t (actually )?(land|apply|take|stick)|did not (land|apply|take)/i
+  # 2026-12-27: "If you'd rather have a darker blue, just say so" is an offer.
+  prose_not: /(?<!not a )(?<!not )(?<!have a )(?<!want a )(?<!prefer a )(?<!wanted a )(darker|deeper) (shade of )?(the same )?blue|now (a )?(darker )?blue|didn.t (actually )?(land|apply|take|stick)|did not (land|apply|take)/i

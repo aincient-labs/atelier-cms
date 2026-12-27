@@ -1,22 +1,28 @@
+import { holdsCustomStudio } from "./page-dirty";
 import type { ConsoleChat } from "./aui";
 import { createConsoleNav, type ConsoleActions } from "./console-machine";
 import { activeStudioKey, setActiveStudio } from "./flow";
 import {
   closeDocToListing,
+  closeSavedDoc,
+  composedBlock,
   DocLoadError,
   getPageDraft,
   isComposingDraft,
+  leftDoc,
   getPageKind,
   getPageLang,
   getPageNode,
   loadBlockIntoStudio,
   loadPageIntoStudio,
+  setConversation,
+  startNewBlock,
+  startUnsavedDocOver,
 } from "./page-state";
 import { getAuditLang, getAuditNode, setAuditNode as setAuditNodeStore } from "./audit-state";
-import { closeMedia, getMediaId, loadMediaIntoStudio } from "./media-state";
-import { lockState, subscribeLock } from "./page-lock";
+import { closeMedia, fetchMedia, getMediaId, loadMediaIntoStudio, showMedia } from "./media-state";
 import { clearDocEnd, setDocEnd } from "./doc-end-state";
-import { markThreadLeaving, switchMoves } from "./thread-leave";
+import { markThreadLeaving, switchMoves, threadLeaving } from "./thread-leave";
 import { AUDIT_STUDIO, COLLECTION_STUDIO, MEDIA_STUDIO, type Room } from "./rooms-core";
 
 /**
@@ -39,11 +45,6 @@ import { AUDIT_STUDIO, COLLECTION_STUDIO, MEDIA_STUDIO, type Room } from "./room
  *  - {@link activeRoom} reads `context.room`, so every UI region projects from
  *    the machine (plan §3). {@link subscribeRoom}/{@link roomVersion} let
  *    `useSyncExternalStore` re-render on room changes.
- *  - The editor lock (page-lock) is REFLECTED into the machine's `lock` region
- *    here ({@link reflectLock} over `subscribeLock`), so the composer mode + the
- *    INV‑5 invariant read one source of truth. Acquire/release still live in
- *    page-state's load/close (the machine drives those), so the sessionStorage
- *    lock-handover is untouched.
  *
  * Phase 4 retired the automatic store-watching reconcile bridge: every writer
  * that changes the room now routes through the machine explicitly —
@@ -61,6 +62,12 @@ let runtime: ConsoleChat | null = null;
 function loadStatus(e: unknown): number {
   return e instanceof DocLoadError ? e.status : 0;
 }
+
+/** Counts the navigations: a late writer sees that the person went on. */
+let moves = 0;
+
+/** Counts the document loads of the machine: only the last one reports. */
+let loads = 0;
 
 /** The active thread's backend id, or null (fresh/unsent thread, or pre-bind). */
 function currentThreadId(): string | null {
@@ -136,6 +143,7 @@ export const consoleNav = createConsoleNav(
       // node load re-sets it on failure (beginDocLoad below). Replaces the old
       // url-sync clearOpenDoc, which wiped the dead-end on every thread change.
       clearDocEnd();
+      moves++;
       if (!runtime) return;
       // The transcript we leave hides now instead of lingering until the
       // runtime has mounted the next thread (thread-leave.ts).
@@ -154,6 +162,7 @@ export const consoleNav = createConsoleNav(
     },
     setActiveStudio: (studio) => setActiveStudio(studio),
     beginDocLoad: (room) => {
+      clearDocEnd();
       // Only reached for a doc-bearing room (docIdentity non-null) — a media room
       // here always carries an id (the id-less "new image" room never loads).
       const mediaId = room.kind === "media" ? (room.id as number) : 0;
@@ -165,19 +174,45 @@ export const consoleNav = createConsoleNav(
             : loadPageIntoStudio(String(room.nid), room.langcode);
       const docKind = room.kind === "media" ? "media" : room.doc;
       const id = room.kind === "media" ? String(mediaId) : String(room.nid);
+      // Another document was asked for meanwhile: that one is what the machine
+      // waits for, and this answer would tell it that it is there.
+      const mine = ++loads;
+      const left = leftDoc();
       load
-        .then(() => consoleNav.docLoaded())
+        .then(() => {
+          if (mine === loads) consoleNav.docLoaded();
+        })
         .catch((e: unknown) => {
+          if (mine !== loads) return;
           // A fatal load (403/404) becomes the dead-end pane (App reads
           // doc-end-state); the machine also lands in `deadEnd` INSIDE this room
           // (D4), so the URL stays on the node/media path and a refresh re-checks.
           const status = loadStatus(e);
+          // The document left was open until now. Behind the pane nobody
+          // would see what goes into it.
+          closeDocToListing(left);
+          closeMedia();
           if (status === 403) setDocEnd({ kind: "denied", docKind, id });
           else if (status === 404) setDocEnd({ kind: "gone", docKind, id });
+          else setDocEnd({ kind: "failed", docKind, id, reason: e instanceof Error ? e.message : "" });
           consoleNav.docFailed(status);
         });
     },
     closeDocToListing: () => closeDocToListing(),
+    closeOtherDoc: (thread) => {
+      if (getPageNode() !== null) closeSavedDoc();
+      else if (thread && thread !== currentThreadId()) closeDocToListing();
+      // Its edits come back as what they were made for.
+      if (thread && thread !== currentThreadId() && composedBlock(thread)) startNewBlock();
+    },
+    closeUnsavedDoc: () => {
+      if (getPageNode() === null) closeDocToListing();
+    },
+    leaveUnsavedDoc: (room, threadId) => {
+      // In a saved page's room that page is open, or loading: it stays.
+      if (room.kind === "node" || room.kind === "audit" || !runtime) return;
+      if (switchMoves(runtime.activeThread(), threadId)) startUnsavedDocOver(room.kind === "draft");
+    },
     closeMediaDoc: () => closeMedia(),
     setAuditNode: (nid, langcode) =>
       setAuditNodeStore(nid === null ? null : String(nid), langcode ?? null),
@@ -185,30 +220,44 @@ export const consoleNav = createConsoleNav(
   { room: deriveRoomFromStores() },
 ).start();
 
+// A page that could not be opened is asked for again once the line is back.
+window.addEventListener("online", () => consoleNav.loadAgain());
+
 // Any machine transition that moves the room re-renders the room-aware views.
 consoleNav.subscribe(bumpRoom);
 
-/**
- * Reflect the editor lock (page-lock) into the machine's `lock` region so the
- * composer mode + INV‑5 read one truth. page-lock's acquire/release live inside
- * page-state's load/close (which the machine drives), so here we only MIRROR the
- * resulting state: each settled page-lock state maps to a single event that
- * reaches the matching region state from anywhere (see the lock region's edges).
- * A silent takeover (token dropped, another holder, no 409 on our write) maps to
- * `elsewhere` — the `mine → elsewhere` edge the region gained in Phase 4 (M2).
- */
-function reflectLock(): void {
-  const st = lockState();
-  if (st.node !== null && st.token !== null) consoleNav.actor.send({ type: "LOCK_ACQUIRED", token: st.token });
-  else if (st.node !== null && st.holder !== null) consoleNav.actor.send({ type: "LOCK_HELD_OTHER", holder: st.holder.name });
-  else consoleNav.actor.send({ type: "LOCK_RELEASE" });
-}
-subscribeLock(reflectLock);
-reflectLock();
+setConversation(currentThreadId);
 
 /** Bind the assistant-ui runtime the machine drives thread switches through. */
 export function bindRuntime(rt: ConsoleChat): void {
   runtime = rt;
+}
+
+/**
+ * Open a picture of the Library from the chat, once it is there and the console
+ * is at rest. FALSE when the person went elsewhere meanwhile: then nothing opens.
+ * `unasked`: the assistant made it, nobody clicked. Then it does not open for
+ * somebody on the way elsewhere, nor over a page or block, or a custom studio
+ * with unsaved changes, either.
+ */
+export async function openMedia(id: string, { unasked = false } = {}): Promise<boolean> {
+  const at = moves;
+  const leaving = threadLeaving();
+  const going = ["switching", "settling", "loadingDoc"].some((s) => consoleNav.inNav(s as "switching"));
+  const inDocument = () => ["node", "draft", "audit"].includes(activeRoom().kind) || holdsCustomStudio();
+  if (unasked && (going || inDocument() || (leaving !== null && leaving === runtime?.activeThread().id))) return false;
+  const item = await fetchMedia(id);
+  return new Promise((done) =>
+    consoleNav.adoptAtRest(() => {
+      const wanted = moves === at && !(unasked && inDocument());
+      if (wanted) {
+        showMedia(item);
+        consoleNav.adoptRoom({ kind: "media", id: Number(id) });
+      }
+      done(wanted);
+      return null;
+    }),
+  );
 }
 
 /**

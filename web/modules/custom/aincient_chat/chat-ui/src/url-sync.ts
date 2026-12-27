@@ -2,7 +2,9 @@ import { useEffect } from "react";
 import type { ConsoleChat } from "./aui";
 import { activeRoom, consoleNav, deriveRoomFromStores } from "./console-nav";
 import { landingThread, parseUrl, roomToUrl } from "./console-url";
-import { startNewBlock, startNewPage } from "./page-state";
+import { getDocEnd, setDocEnd } from "./doc-end-state";
+import { askBeforeUnload, guardedLeave, isPageDirty } from "./page-dirty";
+import { composingDoc, isOpenPage, isComposingDraft, startNewBlock, startNewPage } from "./page-state";
 import { roomOfThread } from "./rooms";
 import { roomId, sameRoom, type Room } from "./rooms-core";
 import type { StudioKey } from "./studios";
@@ -18,11 +20,14 @@ import type { StudioKey } from "./studios";
  *    (thread / first-send remote-id) and mirror `roomToUrl(room, thread)` into the
  *    address bar. A room change is a navigation (pushState); a same-room, same-
  *    thread change (first-send URL claim, doc settle, title) is a replaceState.
- *  - **URL → state on load:** once the thread list is in, `parseUrl()` the deep
- *    link and drive the machine to that room via `enterRoom` (which derives the
- *    studio + loads the doc). Then canonicalise the URL in place and start observing.
+ *  - **URL → state on load:** `parseUrl()` the deep link and drive the machine to
+ *    that room at once via `enterRoom` (which derives the studio + loads the doc),
+ *    then start observing. Only its conversation waits for the thread list, and
+ *    is dropped when the person has moved on by then.
  *  - **URL → state on popstate:** `parseUrl()` → `consoleNav.popstate(room, thread)`
  *    (the machine's POPSTATE skips the dirty guard — the browser already navigated).
+ *    With unsaved edits the address is put back first and the shell's guard asks;
+ *    closing or reloading the tab asks too (page-dirty `askBeforeUnload`).
  *
  * The room owns the path and the open document IS the room (a Content page/block
  * or a Checks audit), so there is no `?page=/?block=/?audit=` query — only `?thr=`.
@@ -58,14 +63,24 @@ export function openPageInPlace(
       ? { kind: "audit", nid, langcode }
       : { kind: "node", doc: "page", nid, langcode };
   if (sameRoom(activeRoom(), room)) return;
-  consoleNav.enterRoom(room);
+  if (keepsOpenPage(room)) consoleNav.enterRoom(room);
+  else guardedLeave(() => consoleNav.enterRoom(room));
 }
+
+/** Checks of the page that is open works on the same draft: nothing is lost. */
+const keepsOpenPage = (room: Room): boolean =>
+  room.kind === "audit" && isOpenPage(String(room.nid), room.langcode ?? null);
+
+/** The new page being composed, as its number; null when there is none. */
+const newPage = (): number | null => (isComposingDraft() ? composingDoc() : null);
 
 /**
  * The one hook the shell mounts: bind the URL to the console machine. Replaces the
  * former useUrlStudioSync / useUrlPageSync / useUrlThreadSync trio.
+ * `guard` runs a way off the open page, after asking when that loses something.
  */
-export function useConsoleUrl(runtime: ConsoleChat) {
+export function useConsoleUrl(runtime: ConsoleChat, guard: (leave: () => void) => void) {
+  useEffect(askBeforeUnload, []);
   useEffect(() => {
     let disposed = false;
     // Set while WE drive a transition from history (deep link on load / popstate)
@@ -82,17 +97,34 @@ export function useConsoleUrl(runtime: ConsoleChat) {
     // entry when the switch finally lands. Same-room thread switches replace, so
     // Back moves between rooms, not between threads within a room.
     let lastRoomId = roomId(consoleNav.room());
+    // The new page (its number) at that moment: when the draft room gets its
+    // conversation it is still the same page, so no navigation.
+    let lastNewPage = newPage();
+    // "Discard" was answered: the next popstate goes through unasked.
+    let leaving = false;
     let unsubRoom: (() => void) | undefined;
     let unsubThreads: (() => void) | undefined;
 
-    /** The list knows this id (regular or archived)? Deleted/foreign ids don't. */
+    // The conversation of the address, until the list says whether it exists,
+    // and the room it was asked for in.
+    let awaited: { thread: string; room: string } | null = null;
+
+    /** The list knows this id (regular or archived)? Deleted/foreign ids don't.
+     *  One begun in this visit is listed under a local id. */
     const isKnown = (id: string) => {
       const s = runtime.threadList();
-      return s.ids.includes(id) || s.archivedIds.includes(id);
+      return [...s.ids, ...s.archivedIds].some((known) => known === id || runtime.threadById(known)?.remoteId === id);
     };
 
     /** The active thread's backend id, or null while it's still fresh/unsaved. */
     const activeThreadId = (): string | null => runtime.activeThread().remoteId ?? null;
+
+    /** The address of where the person is now. */
+    const here = (): string => {
+      const room = consoleNav.room();
+      if (awaited && (awaited.room !== roomId(room) || activeThreadId())) awaited = null;
+      return roomToUrl(room, activeThreadId() ?? awaited?.thread ?? null);
+    };
 
     /**
      * Parse the URL into { room, threadId }, resolving the one ambiguous case:
@@ -124,14 +156,17 @@ export function useConsoleUrl(runtime: ConsoleChat) {
       const room = consoleNav.room();
       if (applyingHistory) {
         lastRoomId = roomId(room);
+        lastNewPage = newPage();
         return;
       }
-      const desired = roomToUrl(room, activeThreadId());
+      const desired = here();
       if (desired !== window.location.pathname + window.location.search) {
-        const navigated = roomId(room) !== lastRoomId;
+        const named = lastRoomId === roomId({ kind: "draft" }) && room.kind === "draft" && lastNewPage !== null && newPage() === lastNewPage;
+        const navigated = roomId(room) !== lastRoomId && !named;
         history[navigated ? "pushState" : "replaceState"](null, "", desired);
       }
       lastRoomId = roomId(room);
+      lastNewPage = newPage();
     };
 
     // URL → state on back/forward. The browser moved the address bar; re-derive
@@ -142,21 +177,64 @@ export function useConsoleUrl(runtime: ConsoleChat) {
     const onPopState = () => {
       const { room, threadId } = resolveUrl();
       const landing = threadId && isKnown(threadId) ? threadId : null;
+      const elsewhere = !sameRoom(room, consoleNav.room());
+      awaited = threadId && !landing && runtime.threadList().isLoading ? { thread: threadId, room: roomId(room) } : null;
+      if (!leaving && isPageDirty() && !keepsOpenPage(room) && (elsewhere || (landing !== null && landing !== activeThreadId()))) {
+        // The browser has moved already: put the page's address back, on top of
+        // the one asked for. That one is a step back from here, whichever
+        // direction it was, and that is where "Discard" goes.
+        history.pushState(null, "", roomToUrl(consoleNav.room(), activeThreadId()));
+        guard(() => {
+          leaving = true;
+          history.back();
+        });
+        return;
+      }
+      leaving = false;
       applyingHistory = true;
+      // The address of a new page, of no conversation: an empty one.
+      if (elsewhere && room.kind === "draft" && !room.thread) startNewPage();
       consoleNav.popstate(room, landing);
       setTimeout(() => {
         if (!disposed) applyingHistory = false;
       }, 0);
     };
 
-    // Resolve the deep link only once the sidebar list is in (it's the source of
-    // truth for which ids exist — switching to an unknown id would fabricate an
-    // entry via our stub fetch()). Drive the machine to the URL's room, then
-    // canonicalise in place (no history entry) and start observing.
-    runtime.listLoaded().then(() => {
+    /** The list is in: the conversation of the address, if it exists and the
+     *  person is still where it was asked for. A switch within the room loads
+     *  nothing again. */
+    const landThread = () => {
+      if (disposed || !awaited) return;
+      const { thread, room: asked } = awaited;
+      const still = asked === roomId(consoleNav.room()) && !activeThreadId();
+      if (!still || !isKnown(thread)) {
+        awaited = null;
+        return project();
+      }
+      const room = consoleNav.room();
+      // `/content?thr=X` means X's own room. Rewritten in place: no step back.
+      const home = room.kind === "list" ? roomOfThread(thread) : room;
+      applyingHistory = true;
+      // Its page may be gone, which only a move of the person's own clears.
+      const end = home === room ? getDocEnd() : null;
+      consoleNav.enterRoom(home, thread);
+      if (end && end.kind !== "failed") setDocEnd(end);
+      setTimeout(() => {
+        applyingHistory = false;
+        if (disposed) return;
+        awaited = null;
+        const desired = here();
+        if (desired !== window.location.pathname + window.location.search) history.replaceState(null, "", desired);
+        syncTitle();
+      }, 0);
+    };
+
+    // Off the effect: the shell binds the runtime in one of its own.
+    void Promise.resolve().then(() => {
       if (disposed) return;
       const { room, threadId } = resolveUrl();
       const landing = landingThread(threadId, activeThreadId(), isKnown);
+      if (threadId && !landing) awaited = { thread: threadId, room: roomId(room) };
       // enterRoom sets context.room synchronously (studio/doc derive over the next
       // tick); if the URL names the boot room it's swallowed. Either way the room
       // is correct immediately, so we can canonicalise on the next tick.
@@ -175,7 +253,8 @@ export function useConsoleUrl(runtime: ConsoleChat) {
         // /content/draft[/<thread>] instead of the listing's /content.
         if (create === "block" || create === "page") consoleNav.adoptRoom(deriveRoomFromStores());
         lastRoomId = roomId(consoleNav.room());
-        const desired = roomToUrl(consoleNav.room(), activeThreadId());
+        lastNewPage = newPage();
+        const desired = here();
         if (desired !== window.location.pathname + window.location.search) {
           history.replaceState(null, "", desired);
         }
@@ -183,6 +262,7 @@ export function useConsoleUrl(runtime: ConsoleChat) {
         unsubRoom = consoleNav.subscribe(project);
         unsubThreads = runtime.subscribe(project);
         window.addEventListener("popstate", onPopState);
+        void runtime.listLoaded().then(landThread);
       }, 0);
     });
 
@@ -192,5 +272,5 @@ export function useConsoleUrl(runtime: ConsoleChat) {
       unsubThreads?.();
       window.removeEventListener("popstate", onPopState);
     };
-  }, [runtime]);
+  }, [runtime, guard]);
 }

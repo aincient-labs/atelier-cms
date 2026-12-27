@@ -9,13 +9,6 @@ assistant preview it. Nothing goes live until you click **Publish**.
 
 Formerly called **Globals**.
 
-{/* VIDEO PLACEHOLDER (hidden) — walkthrough pending; see docs/demo/video-index.md.
-    When filmed, restore the embed:
-    <Frame><iframe className="w-full aspect-video rounded-xl"
-      src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Atelier — Navigation & Pages"
-      frameborder="0" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-      allowfullscreen></iframe></Frame> */}
-
 <Note>
   The assistant never publishes on its own. It edits an **unsaved draft** held in your browser.
   Your changes go live only when you press **Publish**.
@@ -51,6 +44,13 @@ Redirects have their own room next to this one: **Site → [Redirects](/redirect
 The site name, tagline, logo and favicon that the header and footer show are set in
 [Identity](/brand-studio). The site email address and font privacy are in **Settings**.
 
+## When somebody else publishes meanwhile
+
+This room's draft is yours alone and lives in your browser tab. If a colleague publishes a menu or the
+page structure you are changing too, your **Publish** stops and nothing is overwritten. Your change
+is put on top of theirs, and a line says what you both changed. Look at the result, then
+publish again.
+
 ## Front page, 404 and 403
 
 In the **Special pages** view, point each slot at a page you've built (or select a page in the
@@ -60,9 +60,14 @@ In the **Special pages** view, point each slot at a page you've built (or select
 - **Not-found page (404)** — shown when a visitor opens an address that doesn't exist.
 - **Access-denied page (403)** — shown when a visitor isn't allowed to see a page.
 
-Pick any published page from the same picker used everywhere else in the console. Every slot is
+Click a slot to pick a page: start typing its title or address. Drafts are listed too, marked
+**Draft**. It's the same page picker used everywhere else in the console. Every slot is
 optional: an empty slot uses the default, clearing it puts the default back, and deleting a page
 a slot points at safely resets that slot. On **Publish** the choice takes effect immediately.
+
+If the front page you pick isn't published yet, the view warns you under the field: until you
+publish that page, visitors to your site's address get the access-denied page. You can still
+choose it, for example while you prepare a launch, and updating Atelier works either way.
 
 <Tip>
   Build a friendly 404 that links back to your best pages. A lost visitor is one good link away
@@ -77,28 +82,40 @@ Describe what you want and the assistant previews it instantly — for example:
 - *"Make the logo bigger."*
 - *"Make the footer stacked and hide its tagline."*
 - *"Put Web design and Branding under Services."* (see [Site structure](/site-structure))
+- *"Add Pricing to the header after Services, and rename Services to Offers."*
+- *"Make the Help page our not-found page."*
 
 The assistant applies its change to the **same draft** the rail edits, so the live preview
 re-renders and the edited fields light up in the rail with an unsaved-change count. Keep
 refining in chat or tweak the fields directly, then **Publish** when you're happy, or
 **Discard** to go back to what is live.
 
-## Menus are yours to edit
+## Menus and special pages by chat
 
-The assistant arranges the header and footer, but it does **not** edit your menus. You manage
-header and footer links yourself in the menu editor in the **Header and footer** view: add,
-rename, re-point, reorder or remove a link. If you ask the assistant to change a link, it
-points you to the menu editor. More in [Menus](/menus).
+Ask for menu or special-page changes in chat and the assistant **proposes** them; it never
+changes them itself. It can add, rename or remove a header or footer link (to a page, a site
+address or an external URL, nested or placed where you say) and set or clear the front,
+not-found and access-denied pages. Its reply shows a card listing every change, with a note when
+a change points at a draft page. **Apply** puts the changes into this room's draft, opening the
+room if you are elsewhere. Check them in the preview and the menu editor, then **Publish** to
+make them live, or **Discard** to drop them.
 
-### Link to a page, or to any URL
+You can also do all of this yourself in the menu editor in the **Header and footer** view: add,
+rename, re-point, reorder or remove a link. More in [Menus](/menus).
 
-Each link targets one of two things — flip the **URL ｜ Page** switch under its label:
+### Link to a page, or to any address
 
-- **Page** — pick one of your published pages. The link then **tracks that page**: it always
-  points at the page's current published URL, so renaming or re-aliasing the page keeps the
-  menu correct with no extra work.
-- **URL** — type any address yourself: a path on your own site (`/about`, `/pricing`) or a full
-  external link (`https://…`).
+Each link has one **Link to…** box. Start typing:
+
+- **A page**: type part of its title or address and choose it from the list (drafts are marked
+  **Draft**). The link then **tracks that page**: it always points at the page's current
+  address, so renaming or re-aliasing the page keeps the menu correct with no extra work. A
+  link to a draft stays hidden from visitors until the page is published.
+- **Any address**: type a path on your own site (`/about`), a section of the page (`#faq`) or a
+  full external link (`https://…`). The list says which one you typed.
+
+A chosen page shows as one row with the page's name and address. Its **⋯** menu replaces or
+removes it.
 
 ### Nested menus (sub-menus)
 

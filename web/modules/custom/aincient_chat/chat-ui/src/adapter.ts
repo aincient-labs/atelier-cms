@@ -1,21 +1,21 @@
-import type { TurnAdapter, TurnResult, ConsoleMessage } from "./aui";
-import { isAuditAgent, isBrandAgent, isChromeAgent, isMediaAgent, isPageAgent, rememberThreadWorkflow, selectedWorkflowId, threadWorkflow } from "./flow";
-import { findAgent, type StudioCatalog } from "./studios";
+import type { ConsoleMessage, TurnAdapter, TurnResult } from "./aui";
+import type { StudioCatalog } from "./studios";
 import type { CapabilityChip } from "./capabilities";
-import { takeStagedInterruptAnswer } from "./interrupt-state";
-import { getBrandOverrides, getPendingFonts } from "./brand-state";
-import { applyBrandPreviewOps } from "./brand-preview-ops";
-import { getPageDraft, getPageLang, getPageMode, getPageNode } from "./page-state";
-import { getMediaDetail } from "./media-state";
-import { clearAttachments, getAttachments } from "./attachment-state";
-import { getChromeDraft } from "./globals-state";
-import { rememberThreadActivity, rememberThreadTitle } from "./thread-meta";
-import { rememberThreadWorkingNode, threadWorkingNode } from "./thread-working-node";
+import { answerWent, takeStagedInterruptAnswer } from "./interrupt-state";
+import { clearBrandGlimpse } from "./brand-state";
+import { showBrandGlimpse } from "./brand-preview-ops";
+import { rememberThreadTitle } from "./thread-meta";
 import { clearRunStatus, setRunStatus } from "./run-status";
 import { addSessionUsage, addUsage, EMPTY_USAGE, type UsageTotal } from "./usage-state";
 import { apiUrl, technicalDetail } from "./console-config";
 import { describeStep } from "./step-vocabulary";
 import { providerFailureFields } from "./provider-failure";
+import { aboutNow, readyTurn, takeReady } from "./turn-body";
+import { expectEdits } from "./pending-edits";
+import { turnLine } from "./turn-line";
+import { claimTurn, dropBubble, releaseTurn, takePickUp, wantTail } from "./turn-pickup";
+import { carries, turnSaid, went } from "./turns";
+import { NotYetError } from "./wait";
 
 /**
  * Adapters connect the assistant-ui runtime to a backend.
@@ -416,8 +416,8 @@ type SseFrame = { event: string; data: Record<string, unknown> };
 
 // Structurally matches assistant-ui's ReadonlyJSONObject (from assistant-stream,
 // a transitive dep) without importing across the package boundary.
-type JsonValue = string | number | boolean | null | readonly JsonValue[] | { readonly [k: string]: JsonValue };
-type JsonObject = { readonly [k: string]: JsonValue };
+export type JsonValue = string | number | boolean | null | readonly JsonValue[] | { readonly [k: string]: JsonValue };
+export type JsonObject = { readonly [k: string]: JsonValue };
 
 /**
  * Parse a `ReadableStream` of `text/event-stream` bytes into typed frames.
@@ -489,317 +489,7 @@ function toFrame(raw: string): SseFrame | null {
   return { event, data };
 }
 
-/* ----------------------------------------------------- backend thread listing */
-
 export const base = (): string => settings().endpoint ?? apiUrl("/chat");
-
-export type ThreadSummary = {
-  remoteId: string;
-  title: string;
-  lastActivity: number;
-  status?: "regular" | "archived";
-  /** Wrapped up — read-only but still listed (distinct from archived/hidden). */
-  locked?: boolean;
-  /** The published page a wrapped-up thread produced (for the celebration link). */
-  published?: { url?: string; node?: string } | null;
-  /**
-   * The resource this thread is homed to (identity only, plus a display title
-   * resolved at list time) — what buckets it under a Node(nid, lang) room in
-   * resource-first navigation, and labels that room. NULL for General/singleton
-   * threads and threads that never touched a saved node; `title` is absent when
-   * the node was deleted (the console falls back to "Page {nid}").
-   */
-  workingNode?: { nid: number; langcode: string | null; title?: string } | null;
-  /**
-   * The working node's moderation state in the thread's language, resolved at
-   * list time ({state, label, live}) — the row's Draft / In review / Published
-   * marker. NULL for unhomed threads, deleted pages and unmoderated bundles.
-   */
-  editorialState?: { state: string; label: string; live: boolean } | null;
-  /** The FlowDrop workflow this thread's session is pinned to. */
-  workflow?: { id: string; label: string };
-};
-
-/** GET the current user's threads for the sidebar (lightweight metadata only). */
-export async function fetchThreads(): Promise<ThreadSummary[]> {
-  const res = await fetch(`${base()}/threads`, {
-    credentials: "same-origin",
-    headers: { Accept: "application/json" },
-  });
-  if (!res.ok) return [];
-  const data = (await res.json()) as { threads?: ThreadSummary[] };
-  return Array.isArray(data.threads) ? data.threads : [];
-}
-
-/** Archive or unarchive a thread (hides/shows it in the main sidebar list). */
-export async function archiveThread(threadId: string, archived: boolean): Promise<void> {
-  await fetch(`${base()}/thread/${encodeURIComponent(threadId)}/archive`, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ archived }),
-  });
-}
-
-/**
- * (Un)seal a thread — wrap it up read-only. Sealing optionally records the
- * published page so the celebration pane can link to it on a cold reload.
- * NB: the server route (`/lock`) and JSON key (`locked`) keep their legacy wire
- * names — only the client concept is renamed to "seal" (console-state-model §1).
- */
-export async function sealThread(
-  threadId: string,
-  sealed: boolean,
-  published?: { url?: string; node?: string },
-): Promise<void> {
-  await fetch(`${base()}/thread/${encodeURIComponent(threadId)}/lock`, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      locked: sealed,
-      ...(published?.url ? { page_url: published.url } : {}),
-      ...(published?.node ? { page_node: published.node } : {}),
-    }),
-  });
-}
-
-/**
- * Seal a thread for a fresh start on the same resource (studio-navigation.md §4).
- * The plain-clear face of the seal primitive: wraps the current thread read-only
- * (no publish milestone) and returns the resource it was homed to, so the caller
- * can open a fresh buffer on the same Node(nid, lang). The fresh thread id is
- * minted client-side; this just seals and hands back the homing.
- */
-export async function clearThread(
-  threadId: string,
-): Promise<{ workingNode: { nid: number; langcode: string | null } | null }> {
-  const res = await fetch(`${base()}/thread/${encodeURIComponent(threadId)}/clear`, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-  });
-  const data = (await res.json().catch(() => null)) as {
-    workingNode?: { nid: number; langcode: string | null } | null;
-  } | null;
-  return { workingNode: data?.workingNode ?? null };
-}
-
-/**
- * Clear a thread's agent memory in place — the explicit "reset this chat"
- * primitive (DECISIONS 0234). Empties the orchestrator's replayed conversation
- * buffer server-side so the next turn forgets a discarded proposal, WITHOUT
- * sealing the thread or touching its transcript. The thread id is unchanged.
- */
-export async function resetThreadMemory(threadId: string): Promise<void> {
-  await fetch(`${base()}/thread/${encodeURIComponent(threadId)}/reset`, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-  });
-}
-
-/** Permanently delete a thread and all its turns. */
-export async function deleteThread(threadId: string): Promise<void> {
-  await fetch(`${base()}/thread/${encodeURIComponent(threadId)}`, {
-    method: "DELETE",
-    credentials: "same-origin",
-  });
-}
-
-/** One window of a thread's history, newest-anchored. */
-export type ThreadPage = {
-  messages: ConsoleMessage[];
-  /** Whether turns OLDER than this window remain on the server. */
-  hasMore: boolean;
-  /** The oldest turn id in the window — the `before` cursor for the next page up. */
-  oldestId?: string;
-};
-
-/**
- * GET a window of a thread's persisted turns, mapped to assistant-ui messages.
- *
- * Newest-anchored: no opts → everything; `limit` → the newest N turns;
- * `before` → the N turns preceding that turn id (older-page fetches while
- * the user scrolls up; see thread-pages.ts).
- */
-export async function fetchThreadPage(
-  threadId: string,
-  opts: { limit?: number; before?: string } = {},
-): Promise<ThreadPage> {
-  const params = new URLSearchParams();
-  if (opts.limit) params.set("limit", String(opts.limit));
-  if (opts.before) params.set("before", opts.before);
-  const query = params.size ? `?${params}` : "";
-  const res = await fetch(`${base()}/thread/${encodeURIComponent(threadId)}/events${query}`, {
-    credentials: "same-origin",
-    headers: { Accept: "application/json" },
-  });
-  if (!res.ok) return { messages: [], hasMore: false };
-  type Turn = {
-    id: number | string;
-    role: string;
-    text: string;
-    created?: number;
-    // HITL answers are actions, not typed chat: `kind` marks them, `verb` is
-    // approved/declined/chose, `by` is whoever resolved the interrupt (it can
-    // be answered outside this thread, e.g. from a pending-interrupts inbox).
-    kind?: string;
-    verb?: string;
-    by?: string;
-    interrupt?: { uuid: string; prompt: string; schema: JsonObject; status?: string; resolved: boolean; answer?: unknown };
-    // Generative-UI widgets to re-render inline (e.g. a weather card): each is a
-    // registered tool name + its payload. The live stream delivers these as
-    // tool_call frames; on reload the backend hands them back so the same card
-    // reappears above the prose. See SessionThreadStore + weather-widget.tsx.
-    widgets?: { widget: string; payload: JsonObject }[];
-  };
-  const data = (await res.json()) as { turns?: Turn[]; has_more?: boolean };
-  const turns = Array.isArray(data.turns) ? data.turns : [];
-  // Is this thread HOMED to a saved page (server truth from the /threads listing,
-  // loaded before any history fetch)? A homed thread's node room loads the saved
-  // page from the server on entry (beginDocLoad → loadPageIntoStudio), so its
-  // replayed page_preview ops must NOT re-apply on top (page ops aren't idempotent
-  // — that double-applies + reskins). An UN-homed thread (never saved) has no
-  // server copy, so replaying its ops from the empty draft is the ONLY thing that
-  // rebuilds the preview — that replay must still run. page-preview-tool.tsx reads
-  // `__homed` (with `__historical`) to tell the two apart. See homed-vs-unhomed.
-  const homed = !!threadWorkingNode(threadId);
-  const messages = turns
-    .filter((t) => t.role === "user" || t.role === "assistant")
-    .map((t): ConsoleMessage => {
-      // Backend sends unix seconds; assistant-ui wants a Date.
-      const createdAt = t.created ? new Date(t.created * 1000) : undefined;
-      // Re-hydrate a HITL request: rebuild the same `flowdrop_choice` part the
-      // live stream produces, so the widget reappears on reload — interactive
-      // if still pending, static (showing the outcome) once settled. The
-      // matching answer arrives as a plain user turn right after.
-      if (t.interrupt) {
-        return {
-          role: "assistant",
-          createdAt,
-          content: [
-            {
-              type: "tool-call",
-              toolCallId: `flowdrop_choice-${t.id}`,
-              toolName: "flowdrop_choice",
-              args: {
-                uuid: t.interrupt.uuid,
-                prompt: t.interrupt.prompt,
-                schema: t.interrupt.schema,
-                threadId,
-                status: t.interrupt.status ?? (t.interrupt.resolved ? "resolved" : "pending"),
-                resolved: t.interrupt.resolved,
-                answer: (t.interrupt.answer ?? null) as JsonValue,
-              },
-              ...(t.interrupt.resolved
-                ? { result: { selected: (t.interrupt.answer ?? null) as JsonValue } }
-                : {}),
-            },
-          ],
-        };
-      }
-      // Re-hydrate generative-UI widgets: rebuild the tool-call part(s) the live
-      // stream produced so the card re-renders above the prose, in one bubble
-      // (mirrors the adapter's `tool_call` case + snapshot ordering).
-      if (t.role === "assistant" && Array.isArray(t.widgets) && t.widgets.length > 0) {
-        const text = String(t.text ?? "");
-        return {
-          role: "assistant",
-          createdAt,
-          content: [
-            ...t.widgets.map((w, i) => ({
-              type: "tool-call" as const,
-              toolCallId: `${w.widget}-${t.id}-${i}`,
-              toolName: w.widget,
-              // Tag rehydrated widgets HISTORICAL. Unlike the live stream (which
-              // arrives as the agent acts), these are replayed from storage on
-              // load / thread-switch. Widgets that mutate the live studio draft
-              // (brand preview + picker) read this flag to render read-only
-              // instead of re-applying old ops onto the CURRENT design — re-opening
-              // a thread must never reskin the preview. See brand-preview-tool.tsx.
-              // `__homed` rides along for page_preview: a homed thread's saved page
-              // is loaded from the server on entry, so its replay is read-only too;
-              // an un-homed draft has no server copy, so its replay must rebuild.
-              args: { ...w.payload, __historical: true, __homed: homed },
-            })),
-            ...(text ? [{ type: "text" as const, text }] : []),
-          ],
-        };
-      }
-      // A resolved-interrupt action renders as an event chip, not a bubble —
-      // the metadata flag routes it to the ActionEvent component.
-      if (t.kind === "hitl_answer") {
-        return {
-          role: "user",
-          createdAt,
-          content: [{ type: "text", text: String(t.text ?? "") }],
-          metadata: { custom: { hitlAction: { verb: t.verb ?? "chose", by: t.by ?? "" } } },
-        };
-      }
-      return {
-        role: t.role as "user" | "assistant",
-        createdAt,
-        content: [{ type: "text", text: String(t.text ?? "") }],
-      };
-    });
-  return {
-    messages,
-    hasMore: data.has_more === true,
-    oldestId: turns.length ? String(turns[0].id) : undefined,
-  };
-}
-
-/**
- * The live brand preview draft to send as per-turn context: the unsaved token
- * overrides (keyed by css-var) + any staged web fonts. Returns undefined when
- * the draft is empty, so a clean preview sends no context.
- */
-function brandDraftContext(): { overrides: Record<string, string>; fonts: string[] } | undefined {
-  const overrides = getBrandOverrides();
-  const fonts = getPendingFonts() ?? [];
-  if (Object.keys(overrides).length === 0 && fonts.length === 0) return undefined;
-  return { overrides, fonts };
-}
-
-/**
- * The live page draft to send as per-turn context for the page agent: the whole
- * working page-schema the user is previewing in the studio. The backend shows it
- * to the agent as the LIVE PAGE STATE (so ops target the right section ids).
- * When the studio is editing a translation (not the source language) we also
- * carry the active `langcode` + layout `mode`, so the agent knows to translate
- * the copy into that language (and that structure is locked in symmetric mode).
- * Returns undefined for an empty UNSAVED draft so a fresh page sends no context.
- */
-function pageDraftContext():
-  | { schema: ReturnType<typeof getPageDraft>; langcode?: string; mode?: string }
-  | undefined {
-  const schema = getPageDraft();
-  if (!schema) return undefined;
-  const sections = Array.isArray(schema.sections) ? schema.sections : [];
-  // An empty NEW draft carries nothing to reason about; a SAVED page with no
-  // sections still does — its identity and meta are what Checks' repair agent
-  // fixes (a sectionless page used to reach it with no page at all, 0453).
-  if (schema.type !== "blog" && sections.length === 0 && !getPageNode()) return undefined;
-  const langcode = getPageLang();
-  const mode = getPageMode();
-  return {
-    schema,
-    ...(langcode ? { langcode } : {}),
-    ...(mode ? { mode } : {}),
-  };
-}
-
-/**
- * The live chrome draft to send as per-turn context for the chrome agent: the
- * whole Globals working draft (identity + header/footer layout + menus) the user
- * is previewing. The backend renders it to the agent as the LIVE CHROME STATE
- * (so it knows the current settings to build on; menus ride along read-only).
- * Returns undefined when there's no draft yet (the studio hasn't seeded one).
- */
-function chromeDraftContext(): ReturnType<typeof getChromeDraft> | undefined {
-  return getChromeDraft() ?? undefined;
-}
 
 /* ---------------------------------------------------------------- HTTP adapter */
 
@@ -812,6 +502,11 @@ function chromeDraftContext(): ReturnType<typeof getChromeDraft> | undefined {
 // keys ids on the message id, so it's unaffected; only the live path needs this.
 let liveToolSeq = 0;
 
+/** The draft the turn is about is not ready, and why. */
+const notSent = (e: unknown): never => {
+  throw e instanceof NotYetError ? new Error(`Your message was not sent. ${e.message}`) : e;
+};
+
 // REAL — POSTs to the Drupal SSE endpoint and parses our event protocol into
 // cumulative assistant-ui content (each yield carries the FULL content so far).
 // The active thread's backend id is supplied by `getThreadId` (the remote
@@ -819,7 +514,6 @@ let liveToolSeq = 0;
 export function makeHttpAdapter(getThreadId: () => Promise<string>): TurnAdapter {
   return {
   async *run({ messages, abortSignal }) {
-    const { endpoint } = settings();
     const threadId = await getThreadId();
 
     // An answered HITL pause: the widget staged the structured answer and
@@ -827,124 +521,45 @@ export function makeHttpAdapter(getThreadId: () => Promise<string>): TurnAdapter
     // of starting a turn. The continuation streams the same event protocol,
     // so everything below (trail, interrupts, result) renders as a normal
     // new assistant message.
-    const stagedAnswer = takeStagedInterruptAnswer(threadId);
+    const picked = takePickUp(threadId);
+    const stagedAnswer = picked ? undefined : takeStagedInterruptAnswer(threadId);
 
-    // Slash prefixes pin a FlowDrop lane: `/op` (or `/operator`) → the operator
-    // workflow (intent-router → allow-listed capability); `/choose` → the HITL
-    // ChoiceNode demo. Everything else hits the agent tier.
-    const message = lastUserText(messages);
-    const flow = /^\s*\/(op|operator)\b/i.test(message)
-      ? "operator"
-      : /^\s*\/(choose|flowdrop)\b/i.test(message)
-        ? "flowdrop"
-        : undefined;
-
-    // The workflow this turn should run: the thread's pin once it has one,
-    // otherwise the user's pick for a new conversation. The backend only
-    // consults it when the first message creates the session — for an
-    // existing thread it's a harmless no-op.
-    const workflowId = threadWorkflow(threadId)?.id ?? selectedWorkflowId();
-
-    // For the branding agent, ship the LIVE preview draft (the unsaved token
-    // overrides + staged fonts the user is previewing in the studio) as
-    // transient per-turn context, so the agent reasons about what's on screen
-    // and builds on it. Omitted for every other flow, and when there's no draft.
-    const brandContext = isBrandAgent(workflowId) ? brandDraftContext() : undefined;
-    // The page agent gets the live page draft on the same per-turn channel — and
-    // so does the Checks repair agent, which edits the same shared draft to stage
-    // minimal fixes grounded in the actual page.
-    const pageContext =
-      isPageAgent(workflowId) || isAuditAgent(workflowId) ? pageDraftContext() : undefined;
-    // The chrome agent gets the live Globals draft (identity + layout + menus).
-    const chromeContext = isChromeAgent(workflowId) ? chromeDraftContext() : undefined;
-    // The image agent gets the open media item's token so "edit this image" turns
-    // resolve to an image→image call on the current item. Undefined when no item
-    // is open (a pure text→image generation needs no source).
-    const mediaContext =
-      isMediaAgent(workflowId) ? getMediaDetail()?.token ?? undefined : undefined;
-    // The page agent additionally wants the site's already-known context (brand
-    // identity + header/footer nav) so creators don't restate it. We only flag
-    // the turn — the backend reads that from persisted config server-side. Sent
-    // for every content-studio turn (unlike page_context, which a fresh page
-    // omits), since a blank page is exactly when the brief helps most. The image
-    // agent gets it too: its system prompt has a SITE BRAND block so generated /
-    // edited images match the site's palette, style, and mood.
-    const siteContext = isPageAgent(workflowId) || isMediaAgent(workflowId) ? true : undefined;
-    // Resource homing (studio-navigation.md §3.4): a page/audit turn on a SAVED
-    // node carries its identity so the thread homes to that Node(nid, lang) room.
-    // Identity only — the draft rides page_context. A fresh (unsaved) page has
-    // no node id yet, so it homes later, on the first turn after it's saved.
-    const homingNode =
-      isPageAgent(workflowId) || isAuditAgent(workflowId) ? getPageNode() : null;
-    const workingNode = homingNode
-      ? { nid: homingNode, ...(getPageLang() ? { langcode: getPageLang() } : {}) }
-      : undefined;
-    // Image attachments staged in the composer — folded into the turn as
-    // `context:<id>` refs the backend pre-describes. One-shot per turn (cleared
-    // below after dispatch); only on the normal send path, never on interrupt-resume.
-    const refs = getAttachments().map((a) => a.ref);
-
-    const res = await fetch(
-      stagedAnswer
-        ? `${base()}/interrupt/${encodeURIComponent(stagedAnswer.uuid)}`
-        : endpoint ?? apiUrl("/chat"),
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        credentials: "same-origin",
-        body: JSON.stringify(
-          stagedAnswer
-            ? { response: stagedAnswer.response, thread_id: threadId }
-            : {
-                message,
-                thread_id: threadId,
-                ...(flow ? { flow } : {}),
-                ...(workflowId ? { workflow: workflowId } : {}),
-                ...(brandContext ? { brand_context: brandContext } : {}),
-                ...(pageContext ? { page_context: pageContext } : {}),
-                ...(chromeContext ? { chrome_context: chromeContext } : {}),
-                ...(mediaContext ? { media_context: mediaContext } : {}),
-                ...(siteContext ? { site_context: true } : {}),
-                ...(workingNode ? { working_node: workingNode } : {}),
-                ...(refs.length ? { context_refs: refs } : {}),
-              },
-        ),
-        signal: abortSignal,
+    // A message from the queue comes with everything it is sent with: read when it
+    // left, so nothing is awaited here any more. One without is made ready now.
+    const last = [...messages].reverse().find((m) => m.role === "user");
+    const turn = picked || stagedAnswer
+      ? null
+      : (takeReady(last?.metadata?.custom?.turn) ??
+        (await readyTurn({ message: lastUserText(messages), about: aboutNow(threadId), refs: [] }, threadId, "wait").catch(notSent))());
+    const said = last?.metadata?.custom?.turn;
+    const number = picked?.number ?? stagedAnswer?.number ?? (typeof said === "string" ? said : crypto.randomUUID());
+    carries(threadId, number);
+    if (stagedAnswer) claimTurn(number, stagedAnswer.uuid);
+    let taken = false;
+    turn?.left();
+    const line = turnLine({
+      url: stagedAnswer ? `${base()}/interrupt/${encodeURIComponent(stagedAnswer.uuid)}` : base(),
+      number,
+      conversation: threadId,
+      body: picked ? undefined : stagedAnswer ? { response: stagedAnswer.response, thread_id: threadId } : turn!.body,
+      card: picked?.card ?? stagedAnswer?.uuid,
+      signal: abortSignal,
+      say: (words) => setRunStatus(threadId, words),
+      accepted: () => {
+        taken = true;
+        if (stagedAnswer) answerWent(stagedAnswer.uuid, "accepted");
       },
-    );
-
-    // Sending IS activity — record it now so a fresh thread sorts to the top
-    // of the sidebar (and under "Today") without waiting for the next
-    // /threads refresh; the listing's server truth overwrites it later.
-    if (!stagedAnswer) {
-      rememberThreadActivity(threadId, Math.floor(Date.now() / 1000));
-      // Attachments are one-shot per turn: the refs are in the body now, so
-      // clear the staging store before the next message.
-      clearAttachments();
-    }
-    // First message of a new thread pins its flow — record it right away so
-    // the speaker caption and the top-bar picker reflect it without waiting
-    // for the next /threads refresh. (Not for the /choose demo lane: the
-    // server pins its own demo workflow there.)
-    if (!stagedAnswer && flow !== "flowdrop" && workflowId && !threadWorkflow(threadId)) {
-      const ref = findAgent(workflowId);
-      if (ref) rememberThreadWorkflow(threadId, ref);
-    }
-    // Optimistically home the thread to the node this turn worked on, so it jumps
-    // into its Node room in the tree immediately (home-once mirrors the backend;
-    // a resolved title arrives on the next /threads refresh if the draft has none).
-    if (!stagedAnswer && workingNode) {
-      const draftTitle = getPageDraft()?.title;
-      rememberThreadWorkingNode(threadId, {
-        nid: Number(workingNode.nid),
-        langcode: workingNode.langcode ?? null,
-        ...(draftTitle ? { title: draftTitle } : {}),
-      });
-    }
-
-    if (!res.ok || !res.body) {
-      throw new Error(`Chat request failed (HTTP ${res.status}).`);
-    }
+      stored: () => {
+        taken = true;
+        if (stagedAnswer) answerWent(stagedAnswer.uuid, "accepted");
+        went(number, threadId, "stored");
+      },
+      later: ({ event, data }) => {
+        // The studio named the thread after its first exchange: rename the
+        // sidebar row live (the /threads listing persists it).
+        if (event === "thread_title" && typeof data.title === "string" && data.title) rememberThreadTitle(String(data.thread_id ?? threadId), data.title);
+      },
+    });
 
     // Assembled content. `text` is the running answer; `steps` is the live
     // node-execution trail (one synthetic progress part, first); `tools` are
@@ -964,8 +579,11 @@ export function makeHttpAdapter(getThreadId: () => Promise<string>): TurnAdapter
     // lives in the per-thread side store.
     let usage: UsageTotal = EMPTY_USAGE;
 
+    // What the server kept of it, where the line did not bring it.
+    let kept: TurnResult["content"] | null = null;
+
     const snapshot = (): TurnResult => ({
-      content: [
+      content: kept ? [...(steps.length ? [progressPart(steps)] : []), ...kept] : [
         ...(steps.length ? [progressPart(steps)] : []),
         ...tools,
         ...(text ? [{ type: "text" as const, text }] : []),
@@ -974,8 +592,54 @@ export function makeHttpAdapter(getThreadId: () => Promise<string>): TurnAdapter
     });
 
     try {
-      for await (const { event, data } of parseSse(res.body, abortSignal)) {
+      while (true) {
+        const next = await line.next();
+        if (next.done) {
+          const end = next.value;
+          if (end.how === "cut") {
+            // Given up without a word about it: the card opens again, unless the
+            // conversation says that it was answered.
+            if (stagedAnswer && !taken) {
+              answerWent(stagedAnswer.uuid, "unsure");
+              dropBubble(threadId, number);
+              wantTail(threadId);
+            }
+            return;
+          }
+          releaseTurn(number);
+          turnSaid(threadId, end.how === "back" ? (end.back.why === "busy" || end.back.why === "card" ? "done" : "failed") : end.how);
+          if (end.how === "back") {
+            // Certainly nothing was done: the words go back to the person.
+            if (stagedAnswer) {
+              answerWent(stagedAnswer.uuid, end.back);
+              // Answered elsewhere, or gone: show what became of the card.
+              if (end.back.why !== "unsent" && end.back.why !== "busy") wantTail(threadId);
+            }
+            went(number, threadId, end.back);
+            return;
+          }
+          went(number, threadId, "stored");
+          break;
+        }
+        const { event, data } = next.value;
         switch (event) {
+          case "history": {
+            const messages = data.messages as ConsoleMessage[];
+            // A card that was answered in another tab is still open here.
+            if (data.missing || picked?.card) wantTail(threadId);
+            const mine = picked === undefined || picked.mine;
+            kept = messages.flatMap((m) => m.content as unknown as NonNullable<typeof kept>).map((part) => {
+              if (part.type !== "tool-call" || !mine) return part;
+              // Sent from this tab, so what it changes is still to be applied here;
+              // what was already is known by the card's id.
+              const { __historical, __homed, ...args } = part.args as Record<string, JsonValue>;
+              if (part.toolName === "page_preview" && !args.written && part.toolCallId) expectEdits(part.toolCallId, threadId);
+              return { ...part, args };
+            });
+            yield snapshot();
+            break;
+          }
+
           case "token":
             // Incremental delta — append. (Backend currently sends one chunk.)
             text += String(data.text ?? "");
@@ -992,9 +656,13 @@ export function makeHttpAdapter(getThreadId: () => Promise<string>): TurnAdapter
           case "tool_call": {
             const name = String(data.name ?? "tool");
             const args = (data.arguments as JsonObject) ?? {};
+            // The server's, the same in the history; it had none before 0.45.0.
+            const toolCallId = typeof data.id === "string" ? data.id : `${name}-${liveToolSeq++}`;
+            // Not written by the server: the page studio puts them on the page.
+            if (name === "page_preview" && !args.written) expectEdits(toolCallId, threadId);
             const idx = tools.push({
               type: "tool-call",
-              toolCallId: `${name}-${liveToolSeq++}`,
+              toolCallId,
               toolName: name,
               args,
               argsText: JSON.stringify(args),
@@ -1005,15 +673,14 @@ export function makeHttpAdapter(getThreadId: () => Promise<string>): TurnAdapter
           }
   
           case "preview": {
-            // A transient repaint, not a transcript entry: apply it to the
-            // studio draft so the preview animates while the turn works, and
-            // render NOTHING. The authoritative widget lands at end-of-turn as
-            // a `tool_call` and is the only one persisted — which is what keeps
-            // the live view and a reloaded thread showing the same cards
-            // (DECISIONS 0381). No `yield` on purpose: there is no content
-            // change to snapshot.
+            // A transient repaint, not a transcript entry: the preview paints
+            // it while the turn works, and the draft stays as it is. The
+            // authoritative widget lands at end-of-turn as a `tool_call` and is
+            // the only one persisted — which is what keeps the live view and a
+            // reloaded thread showing the same cards (DECISIONS 0381). No
+            // `yield` on purpose: there is no content change to snapshot.
             if (String(data.name ?? "") === "brand_preview") {
-              applyBrandPreviewOps((data.arguments as JsonObject) ?? {});
+              showBrandGlimpse((data.arguments as JsonObject) ?? {});
             }
             break;
           }
@@ -1032,7 +699,7 @@ export function makeHttpAdapter(getThreadId: () => Promise<string>): TurnAdapter
             // owns the resolve→resume round-trip. The turn ends after `done`.
             tools.push({
               type: "tool-call",
-              toolCallId: `flowdrop_choice-${liveToolSeq++}`,
+              toolCallId: `flowdrop_choice-${String(data.uuid ?? "")}`,
               toolName: "flowdrop_choice",
               args: {
                 uuid: String(data.uuid ?? ""),
@@ -1076,7 +743,7 @@ export function makeHttpAdapter(getThreadId: () => Promise<string>): TurnAdapter
               ? `${text}\n\n${String(data.message ?? "The assistant returned an error.")}`
               : String(data.message ?? "The assistant returned an error.");
             yield snapshot();
-            return;
+            break;
           }
   
           case "status":
@@ -1118,17 +785,7 @@ export function makeHttpAdapter(getThreadId: () => Promise<string>): TurnAdapter
             break;
           }
   
-          case "thread_title":
-            // The studio named the thread after its first exchange — rename
-            // the sidebar row live (the /threads listing persists it).
-            if (typeof data.title === "string" && data.title) {
-              rememberThreadTitle(String(data.thread_id ?? threadId), data.title);
-            }
-            break;
-
-          case "done":
           default:
-            // `done` only carries thread_id; nothing to render.
             break;
         }
       }
@@ -1136,10 +793,13 @@ export function makeHttpAdapter(getThreadId: () => Promise<string>): TurnAdapter
     finally {
       // The run is over (or failed/aborted) — drop the transient status line.
       clearRunStatus(threadId);
+      // A result that is in clears it; this is for a turn without one. Later, as
+      // the card of this turn may still be fetching what it wrote.
+      setTimeout(clearBrandGlimpse, 1500);
     }
 
     // Guard against an empty stream so the message isn't left blank.
-    if (!text && steps.length === 0 && tools.length === 0) {
+    if (kept === null && !text && steps.length === 0 && tools.length === 0) {
       yield { content: [{ type: "text", text: "" }] };
     }
   },

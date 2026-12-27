@@ -22,6 +22,8 @@ dependencies:
   # draft revision and publishing is a separate, explicit transition. NodeModeration
   # wraps the content_moderation services; the workflow ships in config/sync.
   - drupal:content_moderation
+  # Which language a revision is for, and a language's newest revision (0633).
+  - revision_graph
   # Page translation: the structure/content split shares one layout across
   # languages while the copy diverges (symmetric) or, when a translation
   # diverges, owns its own (asymmetric). Inert until a 2nd language is added.

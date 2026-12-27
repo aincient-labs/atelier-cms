@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canAddRow, isOn, isOnWithDefault, listText, newRow, propShown } from "./row-fields";
+import { canAddRow, copyProps, isOn, isOnWithDefault, listText, newProps, newRow, propShown, boxNumber } from "./row-fields";
 
 describe("listText", () => {
   it("shows a list one item per line", () => {
@@ -33,19 +33,55 @@ describe("isOn", () => {
   });
 });
 
-describe("propShown (D-04: variant-limited props)", () => {
-  it("shows a prop with no variant limit everywhere", () => {
-    expect(propShown(undefined, "centered", ["centered", "split"])).toBe(true);
+const HERO = [
+  { name: "variant", default: "centered" },
+  { name: "image", show_when: { variant: ["split"] } },
+  { name: "fit", default: "crop", initial: "whole", show_when: { variant: ["split"] } },
+];
+
+describe("propShown (0667: fields with no effect are hidden)", () => {
+  it("shows a prop without a condition", () => {
+    expect(propShown(HERO[0], {}, HERO)).toBe(true);
   });
 
-  it("hides the hero image on a centered hero and shows it on split", () => {
-    expect(propShown(["split"], "centered", ["centered", "split"])).toBe(false);
-    expect(propShown(["split"], "split", ["centered", "split"])).toBe(true);
+  it("follows the other prop's value", () => {
+    expect(propShown(HERO[1], { variant: "centered" }, HERO)).toBe(false);
+    expect(propShown(HERO[1], { variant: "split" }, HERO)).toBe(true);
   });
 
-  it("reads an absent variant as the enum's first (the SDC default)", () => {
-    expect(propShown(["split"], undefined, ["centered", "split"])).toBe(false);
-    expect(propShown(["split"], "", ["split", "centered"])).toBe(true);
+  it("reads an unset prop as its default", () => {
+    expect(propShown(HERO[1], {}, HERO)).toBe(false);
+    expect(propShown(HERO[1], { variant: "" }, [{ name: "variant", default: "split" }])).toBe(true);
+  });
+
+  it("asks every condition", () => {
+    const prop = { name: "x", show_when: { a: ["1"], b: ["2"] } };
+    expect(propShown(prop, { a: 1, b: 2 }, [])).toBe(true);
+    expect(propShown(prop, { a: 1, b: 3 }, [])).toBe(false);
+  });
+});
+
+describe("newProps / copyProps (a stored picture never changes its fit)", () => {
+  it("starts a new section with the value the server saves it with", () => {
+    expect(newProps(HERO)).toEqual({ fit: "whole" });
+  });
+
+  it("writes out an unset fit on a copy, and leaves a set one", () => {
+    expect(copyProps({ variant: "split" }, HERO)).toEqual({ variant: "split", fit: "crop" });
+    expect(copyProps({ fit: "whole" }, HERO)).toEqual({ fit: "whole" });
+  });
+});
+
+describe("boxNumber", () => {
+  it("keeps numbers within bounds and lets the box be empty", () => {
+    expect(boxNumber("6", 1, 48)).toBe(6);
+    expect(boxNumber("99", 1, 48)).toBe(48);
+    expect(boxNumber("0", 1, 48)).toBe(1);
+    expect(boxNumber("", 1, 48)).toBe("");
+    expect(boxNumber("three", 1, 48)).toBe("");
+    expect(boxNumber("4.7")).toBe(4);
+    expect(boxNumber("4.7", 0, 5, true)).toBe(4.7);
+    expect(boxNumber("-3")).toBe(-3);
   });
 });
 

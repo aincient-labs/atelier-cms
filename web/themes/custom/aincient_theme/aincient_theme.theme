@@ -95,38 +95,12 @@ function aincient_theme_preprocess_html(array &$variables): void {
   // Google request or consent gate. The dynamic delivery below is only for an
   // operator's OWN chosen fonts (empty by default), which layer on top.
   $variables['#attached']['library'][] = 'aincient_pages/brand-fonts';
-  // Load the brand's web fonts per the operator's delivery choice:
-  //  - self-host → a plain <link> to the woff2 we vendored to our own origin;
-  //  - Google    → a CONSENT-GATED <link> (media="not all" so it does NOT fetch
-  //                until consent.js flips it — privacy by default);
-  //  - none      → nothing (the system-font stack carries the page).
-  $brand = \Drupal::service('aincient_pages.brand');
-  $webFont = $brand->webFont();
-  // Curated-pairing families ship with the module (DECISIONS 0513): plain links
-  // from our own origin, no consent gate.
-  foreach ($webFont['bundled'] ?? [] as $i => $bundledHref) {
+  // The brand's own fonts, bundled or downloaded: plain links from this site,
+  // never Google (DECISIONS 0663).
+  foreach (\Drupal::service('aincient_pages.brand')->fontHrefs() as $i => $fontHref) {
     $variables['#attached']['html_head'][] = [
-      ['#tag' => 'link', '#attributes' => ['rel' => 'stylesheet', 'href' => $bundledHref]],
-      'aincient_fonts_bundled_' . $i,
-    ];
-  }
-  if ($webFont['mode'] === 'selfhost') {
-    $variables['#attached']['html_head'][] = [
-      ['#tag' => 'link', '#attributes' => ['rel' => 'stylesheet', 'href' => $webFont['href']]],
-      'aincient_fonts',
-    ];
-  }
-  elseif ($webFont['mode'] === 'google') {
-    // No href — a link with no href can't fetch (media="not all" still gets
-    // downloaded at low priority by Blink, which would leak the IP). The URL
-    // rides in data-href; consent.js sets href to fetch it once consent is given.
-    $variables['#attached']['html_head'][] = [
-      ['#tag' => 'link', '#attributes' => [
-        'rel' => 'stylesheet',
-        'data-href' => $webFont['href'],
-        'data-consent' => 'fonts',
-      ]],
-      'aincient_fonts',
+      ['#tag' => 'link', '#attributes' => ['rel' => 'stylesheet', 'href' => $fontHref]],
+      'aincient_fonts_' . $i,
     ];
   }
   // The GDPR consent banner — attached ONLY when something third-party is

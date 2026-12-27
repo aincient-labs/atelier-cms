@@ -33,42 +33,68 @@ MAINTENANCE_FLAG="${AINCIENT_MAINTENANCE_FLAG:-/run/atelier/maintenance}"
 SAME_VERSION="$(dirname "$RESULT_FILE")/same-version"   # converge.sh note_same_version
 rm -f "$RESULT_FILE" "$MAINTENANCE_FLAG" "$SAME_VERSION"
 
-# True when the database belongs to another version than this image's code, or
-# is half-restored: rolled back to the pre-upgrade snapshot, a restore that did
-# not finish, or a refusal that left an older site's data untouched. Serving
-# Drupal there runs new code on an old schema and lets people write through it
-# (DECISIONS 0562). Any other failure (a database that never answered, a fresh
-# install that failed) keeps the old behaviour: we cannot tell, so we don't guess.
+# True unless this image may serve the database as it is. Serving Drupal on data
+# of another version runs new code on an old schema and lets people write through
+# it (DECISIONS 0562), so whatever converge did not say counts as "may not": an
+# update that stopped before its first word (a full disk) once served the site.
 #
-# A rollback to data this same version converged (a restart whose full converge
-# failed, e.g. with fast restarts off) is this version's own data: served.
+# Two failures may be served: a first install that did not finish (nobody's data,
+# open for inspection), and data this same version converged, put back or never
+# touched (a restart whose full converge failed, e.g. with fast restarts off).
 data_belongs_elsewhere() {
   case "$(cat "$RESULT_FILE" 2>/dev/null)" in
-    rolledback) [ ! -e "$SAME_VERSION" ] ;;
-    restoring|too-old|missing-code|unbootable) return 0 ;;
-    *) return 1 ;;
+    install-failed) return 1 ;;
+    rolledback|no-snapshot) [ ! -e "$SAME_VERSION" ] ;;
+    *) return 0 ;;
   esac
 }
 
 # Converge state to the code in this image. The server starts either way: on
 # the maintenance page when the data is not this version's, otherwise on the
-# site as converge left it, for inspection.
-if "${HERE}/converge.sh"; then
+# site as converge left it, for inspection. Only a database that does not answer
+# is waited for: it may just be slower to start than we are.
+#
+# Between two tries nobody holds converge's lock, and Docker's health check must
+# still not boot this code on data that may be another version's (healthcheck.sh).
+WORKING="$(dirname "$RESULT_FILE")/converging"
+mkdir -p "$(dirname "$WORKING")"
+: > "$WORKING"
+converged=1
+try=1
+while ! AINCIENT_CONVERGE_TRY="$try" "${HERE}/converge.sh"; do
+  try=$((try + 1))
+  [ "$(cat "$RESULT_FILE" 2>/dev/null)" = "no-database" ] || { converged=0; break; }
+  echo "[entrypoint] the database does not answer. Trying again." >&2
+  sleep "${AINCIENT_DB_RETRY_PAUSE:-5}"
+  rm -f "$RESULT_FILE"   # what the next try does not say is not known
+done
+if [ "$converged" = "1" ]; then
   echo "[entrypoint] converge succeeded"
 elif data_belongs_elsewhere; then
   mkdir -p "$(dirname "$MAINTENANCE_FLAG")"
   : > "$MAINTENANCE_FLAG"
+  result="$(cat "$RESULT_FILE" 2>/dev/null || true)"
   {
-    echo "[entrypoint] converge FAILED ($(cat "$RESULT_FILE")) — serving the maintenance page"
-    echo "[entrypoint]   Your content and settings are as the previous version left them."
-    echo "[entrypoint]   This version's code does not match them, so the site is not served."
-    echo "[entrypoint]   Start the version the site ran before, e.g.:"
-    echo "[entrypoint]       AINCIENT_IMAGE=<the previous image> docker compose up -d"
-    echo "[entrypoint]   Atelier Manager does this by itself after a failed update."
+    echo "[entrypoint] converge FAILED (${result:-no result}) — serving the maintenance page"
+    case "$result" in
+      restoring|backups-exist|'')
+        echo "[entrypoint]   What to do is in the [converge] lines above." ;;
+      no-snapshot)
+        echo "[entrypoint]   Nothing was changed. What to do is in the [converge] lines above,"
+        echo "[entrypoint]   or start the version the site ran before, e.g.:"
+        echo "[entrypoint]       AINCIENT_IMAGE=<the previous image> docker compose up -d" ;;
+      *)
+        echo "[entrypoint]   Your content and settings are as the previous version left them."
+        echo "[entrypoint]   This version's code does not match them, so the site is not served."
+        echo "[entrypoint]   Start the version the site ran before, e.g.:"
+        echo "[entrypoint]       AINCIENT_IMAGE=<the previous image> docker compose up -d"
+        echo "[entrypoint]   Atelier Manager does this by itself after a failed update." ;;
+    esac
   } >&2
 else
   echo "[entrypoint] converge FAILED — starting server on the rolled-back state for inspection" >&2
 fi
+rm -f "$WORKING"
 
 # Pass 2 (post-converge): converge runs drush AS ROOT, so a fresh install (or an
 # upgrade) creates root-owned subdirs inside sites/default/files — the demo seed

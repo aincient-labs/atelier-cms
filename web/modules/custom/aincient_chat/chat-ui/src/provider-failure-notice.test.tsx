@@ -36,13 +36,14 @@ const stub = vi.hoisted(() => ({
 }));
 
 vi.mock("./aui", () => ({
-  useConsoleThread: () => ({ append: stub.append }),
   useTurnState: (sel: (m: { id: string }) => unknown) => sel({ id: stub.state.messageId }),
   useThreadState: (sel: (t: typeof stub.state) => unknown) => sel(stub.state),
-  sendTurn: (thread: { append: typeof stub.append }, text: string) =>
-    thread.append({ role: "user", content: [{ type: "text", text }] }),
   // `error-boundary.tsx` calls this at import time for the tool UI export.
   registerToolWidget: (config: unknown) => config,
+}));
+
+vi.mock("./turn-queue", () => ({
+  sendTurn: (text: string) => stub.append({ role: "user", content: [{ type: "text", text }] }),
 }));
 
 const { ProviderFailureNotice } = await import("./progress-widget");

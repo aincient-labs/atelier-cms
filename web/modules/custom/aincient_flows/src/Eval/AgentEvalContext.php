@@ -18,6 +18,9 @@ final class AgentEvalContext {
   /** Media the agent made during the run (deleted after grading). @var list<int> */
   public array $createdMedia = [];
 
+  /** How many of those newMedia() has told. */
+  public int $toldMedia = 0;
+
   /** Pages the harness saved (a fixture page, or a built draft for Checks). @var list<int> */
   public array $savedPages = [];
 

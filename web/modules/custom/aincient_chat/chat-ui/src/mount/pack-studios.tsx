@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from "react";
-import { useConsoleThread, sendTurn } from "../aui";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { sendTurn } from "../turn-queue";
 import { apiUrl } from "../console-config";
+import { sendWithToken } from "../csrf";
+import type * as Phase from "../console-phase";
 import { consoleBase, consoleHref } from "../console-url";
 import { IconButton } from "../kit/button";
 import * as kitIcons from "../kit/icons";
 import { Notice } from "../kit/notice";
 import { PanelBar } from "../kit/panel-bar";
 import { StudioActionsPortal, useRailInert, useStudioUI } from "../kit/studio-ui";
+import { guardedLeave, setPageDirty } from "../page-dirty";
 import type { IconType, StudioDef, StudioUiModule } from "../studio-module";
 import { enabledStudioKeys } from "../studios";
 import {
@@ -14,7 +17,9 @@ import {
   type StudioMountContext,
   type StudioMountHandle,
   type StudioMountModule,
+  type StudioPhase,
 } from "./contract";
+import { packPhase, setPackLoading } from "./pack-phase";
 
 /**
  * The host side of the pack-studio mount boundary (contract: `./contract.ts`,
@@ -36,7 +41,7 @@ import {
 /** One `packStudios` entry from the shell. */
 export type PackStudioSetting = { name: string; icon?: string | null; script: string; style?: string };
 
-type PackSettings = { packStudios?: Record<string, PackStudioSetting>; csrfTokenUrl?: string };
+type PackSettings = { packStudios?: Record<string, PackStudioSetting> };
 
 function packSettings(): PackSettings {
   // Read when the registry is built, at import — which a node-environment test
@@ -90,7 +95,8 @@ export async function loadPackStudio(
   importer: ModuleImporter = browserImport,
 ): Promise<StudioUiModule> {
   if (setting.style) ensureStylesheet(setting.style);
-  const mod = await importer(setting.script);
+  // Here and not above: it asks the registry, which is made of these rows.
+  const [mod, phases] = await Promise.all([importer(setting.script), import("../console-phase")]);
   const problem = mountProblem(mod);
   const Studio = ({ onClose }: { onClose: () => void }) => (
     <PackStudioRail
@@ -98,6 +104,7 @@ export async function loadPackStudio(
       name={setting.name}
       module={problem === null ? (mod as StudioMountModule) : null}
       problem={problem}
+      phases={phases}
       onClose={onClose}
     />
   );
@@ -133,24 +140,6 @@ function sameOrigin(path: string): string | null {
   return resolved.origin === window.location.origin ? resolved.href : null;
 }
 
-let csrfToken: Promise<string> | null = null;
-
-/** Drupal's session CSRF token, fetched once per page. */
-function sessionToken(): Promise<string> {
-  const url = packSettings().csrfTokenUrl;
-  if (!url) return Promise.resolve("");
-  csrfToken ??= fetch(url, { credentials: "same-origin" }).then(
-    (res) => (res.ok ? res.text() : ""),
-    () => "",
-  );
-  return csrfToken;
-}
-
-/** Test seam: forget the cached token. */
-export function resetPackCsrfToken(): void {
-  csrfToken = null;
-}
-
 /** `ctx.api.fetch`: see the contract. */
 async function packFetch(
   path: string,
@@ -168,11 +157,7 @@ async function packFetch(
     if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   }
   const method = (rest.method ?? (body !== undefined ? "POST" : "GET")).toUpperCase();
-  if (method !== "GET" && method !== "HEAD" && !headers.has("X-CSRF-Token")) {
-    const token = await sessionToken();
-    if (token) headers.set("X-CSRF-Token", token);
-  }
-  return fetch(url, { ...rest, method, body, headers, credentials: "same-origin", signal: rest.signal ?? signal });
+  return sendWithToken(url, { ...rest, method, body, headers, credentials: "same-origin", signal: rest.signal ?? signal });
 }
 
 /** `ctx.nav.open`: a console URL in place, anything else as a navigation. */
@@ -201,27 +186,49 @@ function PackStudioRail({
   name,
   module,
   problem,
+  phases,
   onClose,
 }: {
   id: string;
   name: string;
   module: StudioMountModule | null;
   problem: string | null;
+  phases: Pick<typeof Phase, "nextStudio" | "subscribePhase">;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const thread = useConsoleThread();
   const { closeSheets } = useStudioUI();
   const railInert = useRailInert();
   const [failure, setFailure] = useState<string | null>(problem);
   // The context is built once per mount, so read the latest props through refs.
-  const live = useRef({ thread, onClose });
-  live.current = { thread, onClose };
+  const live = useRef({ onClose });
+  const leave = useCallback(() => guardedLeave(() => live.current.onClose()), []);
+  live.current = { onClose };
 
   useEffect(() => {
     const el = ref.current;
     if (!el || !module) return;
     const controller = new AbortController();
+    // Nothing a studio still does after it is gone may reach the next one.
+    const here = (): boolean => !controller.signal.aborted;
+    const listeners = new Set<(phase: StudioPhase) => void>();
+    let isReady = false;
+    let phase = packPhase(phases.nextStudio() !== undefined);
+    const follow = (): void => {
+      const next = packPhase(phases.nextStudio() !== undefined);
+      if (next === phase) return;
+      phase = next;
+      el.dataset.phase = next;
+      for (const fn of [...listeners]) {
+        try {
+          fn(next);
+        } catch (err) {
+          console.error(`[atelier] The ${name} studio failed on the phase ${next}.`, err);
+        }
+      }
+    };
+    el.dataset.phase = phase;
+    const stopFollowing = phases.subscribePhase(follow);
     const ctx: StudioMountContext = Object.freeze({
       apiVersion: STUDIO_MOUNT_API_VERSION,
       studio: Object.freeze({ id, name }),
@@ -231,40 +238,65 @@ function PackStudioRail({
       }),
       chat: Object.freeze({
         send: (text: string) => {
-          if (!enabledStudioKeys().includes(id) || text.trim() === "") return false;
-          sendTurn(live.current.thread, text);
-          return true;
+          if (!here() || !enabledStudioKeys().includes(id) || text.trim() === "") return false;
+          // TRUE: it is in the queue, and goes out when it may.
+          return sendTurn(text) !== null;
         },
       }),
       nav: Object.freeze({ href: (query: string) => consoleHref(query), open: openHref }),
-      close: () => live.current.onClose(),
+      get phase() {
+        return phase;
+      },
+      onPhase: (fn: (phase: StudioPhase) => void) => {
+        if (here()) listeners.add(fn);
+        return () => void listeners.delete(fn);
+      },
+      ready: () => {
+        isReady = true;
+        if (here()) setPackLoading(false);
+      },
+      setDirty: (dirty: boolean) => {
+        if (here()) setPageDirty(dirty === true, `The ${name} studio`);
+      },
+      close: leave,
       signal: controller.signal,
     });
     let handle: StudioMountHandle | void = undefined;
     try {
       handle = module.mount(el, ctx);
+      // It may have been ready before it returned.
+      if (handle?.loading === true && !isReady) setPackLoading(true, name);
       setFailure(null);
     } catch (err) {
+      controller.abort();
+      stopFollowing();
+      listeners.clear();
+      setPageDirty(false);
       console.error(`[atelier] The ${name} studio failed to mount.`, err);
       setFailure("it stopped with an error while opening");
     }
     return () => {
       controller.abort();
+      stopFollowing();
+      listeners.clear();
+      setPackLoading(false);
+      setPageDirty(false);
       try {
         handle?.unmount?.();
       } catch (err) {
         console.error(`[atelier] The ${name} studio failed to unmount.`, err);
       }
       el.replaceChildren();
+      delete el.dataset.phase;
     };
-  }, [id, name, module]);
+  }, [id, name, module, phases, leave]);
 
   return (
     <div className="ain-studio__rail ain-pack-studio" data-testid="studio-rail" data-studio={id} inert={railInert}>
       <StudioActionsPortal>
         <IconButton
           className="ain-topbar__leave"
-          onClick={onClose}
+          onClick={leave}
           label={`Close ${name} studio`}
           title={`Leave ${name} studio`}
         >

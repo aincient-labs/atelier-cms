@@ -7,6 +7,50 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.45.0] — 2026-12-28
+
+**Work on a page together, and nothing gets lost.**
+- **Edit pages and the brand together.** Everybody who opens a page, the assistant included, works in one
+  shared draft. You see who is writing, edits arrive within seconds, and nobody takes the page over
+  from anybody. The same goes for Identity.
+- **See what goes live before it does.** Publish first lists what changes for visitors and who changed it.
+- **A way back.** "Earlier versions…" puts an old version of a page or of the brand into the draft.
+- **Keep writing while the assistant works.** Your next messages wait in a list and go out in order; you can
+  still change or remove them. A lost connection no longer loses a message or its answer, and Stop
+  ends the assistant after the step it is on.
+- **Your fonts always come from your own site.** Choose any Google font and Atelier downloads it with its
+  licence, so visitors never contact Google for it.
+- **Section forms are quicker to use:** colour swatches, a grid of icons, rows that fold, and buttons for bold,
+  italic and links. Component packs can describe their own form fields.
+- **You decide how long records of the assistants are kept,** under "Assistant records" in the administration.
+  They stay for ever unless you change it.
+- Suggested models: Claude Sonnet 5.6 and Gemini 4 Hydrogen, with current rates. Your chosen models don't change.
+
+### Changed
+- After the update, a tab that was open before asks to be loaded again. Copy what you typed first.
+- Font delivery from Google is gone. An update downloads the fonts your site uses. If visitors see a frozen
+  version, freeze the site again after the update.
+- A page in review or archived is read-only for administrators too. Take it back to draft first.
+- Container logs are limited to 50 MB each. Compose files you wrote yourself don't change.
+
+### Fixed
+- Updates keep the roles you made yourself. Every update deleted them until now. The update to this version
+  keeps them too.
+- An update that is interrupted, by a restart for example, finishes at the next start. With too little disk
+  space it stops before it changes anything.
+- Assistants work with Gemini models again.
+- Images up to 20 MB can be uploaded; above 2 MB it failed until now.
+- One faulty component of a pack no longer takes down the whole site.
+- A deleted conversation can be taken back for ten seconds.
+- Publishing the navigation no longer undoes what a colleague published.
+- A section's menu works from the keyboard.
+
+### Security
+- Links in sections accept only web addresses, paths, places on the page, and email and phone links. A
+  `javascript:` address was accepted before.
+- league/commonmark 2.11.5 and league/html-to-markdown 5.2.7 (medium). guzzle 7.19.1 and twig 3.32.1 already came
+  with 0.44.1.
+
 ## [0.44.1] — 2026-12-21
 
 ### Security

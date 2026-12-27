@@ -5,7 +5,6 @@ import {
   countDirty,
   filterEntries,
   groupEntries,
-  humanizeName,
   isEnabled,
   isLastEnabledTone,
   isLastEnabledVariant,
@@ -310,11 +309,6 @@ describe("grouping, filters, search, status", () => {
     const draft = setComponentEnabled(seedConstraintDraft(manifest()), "cta", false);
     expect(statusLine(ENTRIES, draft, 0)).toBe("4 of 5 available");
     expect(statusLine(ENTRIES, draft, 2)).toBe("4 of 5 available · 2 unsaved");
-  });
-
-  it("humanizes names", () => {
-    expect(humanizeName("social_proof")).toBe("Social proof");
-    expect(humanizeName("cta")).toBe("Cta");
   });
 });
 

@@ -5,13 +5,6 @@ description: "Save work without going live, move pages through review, and rely 
 
 Atelier separates saving your work from taking it live.
 
-{/* VIDEO PLACEHOLDER (hidden) — walkthrough pending; see docs/demo/video-index.md.
-    When filmed, restore the embed:
-    <Frame><iframe className="w-full aspect-video rounded-xl"
-      src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Atelier — drafts, revisions, and publishing"
-      frameborder="0" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-      allowfullscreen></iframe></Frame> */}
-
 <Note>
   Saving a draft never touches your live site. A page changes only when you — or a reviewer —
   choose to publish it. The assistant never publishes on its own.
@@ -21,11 +14,13 @@ Atelier separates saving your work from taking it live.
 
 Two actions, two very different effects:
 
-- **Save draft** records a forward revision of your work without touching the live site. Your
+- **Save draft** adds a version of your work to the page's history without touching the live site. Your
   in-progress Fernway Botanical Studio spring-sale page is saved, but visitors still see the
   current version.
-- **Publish** saves the page as a node, creates a revision, gives you its URL, and takes it
-  live. The published page renders chrome-free at its own address.
+- **Publish** first lists what changes on the live page and who changed it. Choose **Publish** in that
+  list and the page is saved, gets its URL and goes live. **Not yet** takes you back.
+
+**Submit for review** and **Approve & publish** show the same list first.
 
 Publishing a brand-new page also wraps up the conversation, since the work that thread set
 out to do is done.
@@ -38,11 +33,11 @@ room that edits a page, including **Pages** and **Checks**:
 - A **status badge** shows where the page stands: **Draft**, **In review**, **Live**, **Live ·
   draft pending**, or **Archived**. While you have unsaved edits it says so. Hover it for a short
   line on why editing is blocked, when it is.
-- **Save draft** saves your edits without going live.
+- **Save draft** adds your edits to the page's versions without going live.
 - One main button is the next step for this page: **Publish** on a draft, **Submit for review**
   if you can't publish yourself, **Approve & publish** for a reviewer.
 - The arrow beside it opens everything else you're allowed to do, grouped as **Move forward**,
-  **Send back** (such as **Reject** or **Restore**) and **Take offline** (**Archive**). Taking a
+  **Send back** (such as **Take back to draft** or **Restore**) and **Take offline** (**Archive**). Taking a
   page offline asks you to confirm first.
 
 You only see the steps your role allows. So if Fernway's care guide is **In review** and you
@@ -58,9 +53,27 @@ sidebar carries a **Draft** / **In review** / **Live** marker.
 
 ## A history you can fall back on
 
-Every publish creates a revision, so your page carries a history. If a change doesn't land
-the way you hoped, you have earlier versions to fall back on rather than a single
-overwrite-in-place copy.
+Every **Save draft** and every **Publish** adds a version to the page's history, with the names of
+everybody who took part.
+
+### Go back to an earlier version
+
+<Steps>
+  <Step title="Open the list">
+    Open the menu beside the page's main button and choose **Earlier versions…**.
+  </Step>
+  <Step title="Look at a version">
+    Choose one. You see what would change in the draft, and the page as it was.
+  </Step>
+  <Step title="Put it into the draft">
+    Choose **Put this version into the draft**. Your live page stays as it is: change what you like,
+    then **Publish**.
+  </Step>
+</Steps>
+
+The list holds the page's latest versions in its language, up to 50. You can only look, not put one
+in, while the page is in review or somebody else has the pen tied. A translation keeps the sections
+the page has now.
 
 ## Reusable blocks
 
@@ -77,7 +90,7 @@ block.
 </Card>
 
 <Card title="Collaborate on a page" icon="users" href="/collaboration">
-  How Atelier keeps one writer at a time so revisions don't collide.
+  Several people and the assistant in one shared draft.
 </Card>
 
 </CardGroup>

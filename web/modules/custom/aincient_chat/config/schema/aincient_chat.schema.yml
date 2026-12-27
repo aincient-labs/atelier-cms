@@ -59,3 +59,14 @@ aincient_chat.settings:
           freeform_only:
             type: boolean
             label: 'Freeform only (no sample asks)'
+
+aincient_chat.run_records:
+  type: config_object
+  label: 'How long the records of finished assistant runs are kept (0683); without it, for ever'
+  mapping:
+    limited:
+      type: boolean
+      label: 'Delete them after a number of days'
+    days:
+      type: integer
+      label: 'The days, also remembered while they are kept for ever'

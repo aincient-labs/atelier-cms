@@ -1,3 +1,4 @@
+import { ask } from "./ask";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { settings } from "./adapter";
 import type { AincientSettings } from "./adapter";
@@ -6,6 +7,8 @@ import { SpinnerIcon } from "./kit/icons";
 import { Dialog } from "./kit/dialog";
 import { FilterSelect, type FilterSelectOption } from "./kit/filter-select";
 import { apiUrl } from "./console-config";
+import { request } from "./request";
+import { acceptOf, tooLarge } from "./uploads";
 
 /**
  * The in-console self-service "My Account" pane (DECISIONS 0157, Tier 2).
@@ -33,7 +36,6 @@ type AccountData = {
   timezone: string;
   avatarUrl: string | null;
   timezones: Grouped;
-  avatarExtensions: string;
   requiresCurrentPassword: boolean;
   viewer: NonNullable<AincientSettings["viewer"]>;
 };
@@ -83,15 +85,16 @@ export function AccountPane({
   const [saving, setSaving] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [saved, setSaved] = useState(false);
+  // A photo is stored on its own, without "Save changes": say so.
+  const [avatarNote, setAvatarNote] = useState("");
 
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Load the current values when the pane opens.
   useEffect(() => {
     let live = true;
-    fetch(apiUrl("/account"), { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((d: AccountData) => {
+    ask<AccountData>(apiUrl("/account"))
+      .then((d) => {
         if (!live) return;
         setData(d);
         setName(d.name ?? "");
@@ -137,19 +140,13 @@ export function AccountPane({
     if (needsCurrentPass) body.currentPass = currentPass;
 
     try {
-      const res = await fetch(apiUrl("/account"), {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const payload = (await res.json().catch(() => null)) as
-        | { ok?: boolean; mail?: string; timezone?: string; viewer?: AccountData["viewer"]; errors?: Errors }
-        | null;
-      if (!res.ok || !payload?.ok) {
-        setErrors(payload?.errors ?? { form: `Couldn’t save (HTTP ${res.status}).` });
+      const said = await request<{ ok?: boolean; mail?: string; timezone?: string; viewer?: AccountData["viewer"]; errors?: Errors }>(apiUrl("/account"), { json: body });
+      if (said.kind !== "ok") {
+        const errors = said.kind === "refused" ? (said.data?.errors as Errors | undefined) : undefined;
+        setErrors(errors ?? { form: said.kind === "unknown" ? `${said.reason} It may be saved all the same: you can save again.` : `Couldn’t save. ${said.reason}` });
         return;
       }
+      const payload = said.data;
       // Success: reset the transient password boxes, refresh the card, confirm.
       setNewPass("");
       setConfirmPass("");
@@ -175,24 +172,23 @@ export function AccountPane({
     const file = e.target.files?.[0];
     e.target.value = ""; // allow re-picking the same file
     if (!file) return;
+    const why = tooLarge(file, "avatar");
+    if (why) return setErrors((x) => ({ ...x, avatar: why }));
     setAvatarBusy(true);
+    setAvatarNote("");
     setErrors((x) => ({ ...x, avatar: "", user_picture: "" }));
     try {
       const form = new FormData();
       form.append("file", file);
-      const res = await fetch(apiUrl("/account/avatar"), {
-        method: "POST",
-        credentials: "same-origin",
-        body: form,
-      });
-      const payload = (await res.json().catch(() => null)) as
-        | { ok?: boolean; avatarUrl?: string | null; viewer?: AccountData["viewer"]; errors?: Errors; error?: string }
-        | null;
-      if (!res.ok || !payload?.ok) {
-        setErrors((x) => ({ ...x, ...(payload?.errors ?? { avatar: payload?.error ?? `Upload failed (HTTP ${res.status}).` }) }));
+      const said = await request<{ avatarUrl?: string | null; viewer?: AccountData["viewer"] }>(apiUrl("/account/avatar"), { form });
+      if (said.kind !== "ok") {
+        const errors = said.kind === "refused" ? (said.data?.errors as Errors | undefined) : undefined;
+        setErrors((x) => ({ ...x, ...(errors ?? { avatar: said.kind === "unknown" ? `${said.reason} The photo may be saved all the same: load this page again and look.` : said.reason }) }));
         return;
       }
+      const payload = said.data;
       setAvatarUrl(payload.avatarUrl ?? null);
+      setAvatarNote("Photo saved.");
       if (payload.viewer) {
         applyViewer(payload.viewer);
         onViewerChange();
@@ -206,19 +202,23 @@ export function AccountPane({
 
   const removeAvatar = async () => {
     setAvatarBusy(true);
+    setAvatarNote("");
     setErrors((x) => ({ ...x, avatar: "" }));
     try {
-      const res = await fetch(apiUrl("/account/avatar"), { method: "DELETE", credentials: "same-origin" });
-      const payload = (await res.json().catch(() => null)) as
-        | { ok?: boolean; viewer?: AccountData["viewer"] }
-        | null;
-      if (res.ok && payload?.ok) {
-        setAvatarUrl(null);
-        if (payload.viewer) {
-          applyViewer(payload.viewer);
-          onViewerChange();
-        }
+      const said = await request<{ viewer?: AccountData["viewer"] }>(apiUrl("/account/avatar"), { method: "DELETE" });
+      if (said.kind !== "ok") {
+        setErrors((x) => ({ ...x, avatar: `Couldn’t remove the photo. ${said.reason}` }));
+        return;
       }
+      const payload = said.data;
+      setAvatarUrl(null);
+      setAvatarNote("Photo removed.");
+      if (payload.viewer) {
+        applyViewer(payload.viewer);
+        onViewerChange();
+      }
+    } catch (err) {
+      setErrors((x) => ({ ...x, avatar: err instanceof Error ? err.message : String(err) }));
     } finally {
       setAvatarBusy(false);
     }
@@ -338,6 +338,11 @@ export function AccountPane({
                   </Button>
                 )}
               </div>
+              {avatarNote && (
+                <p className="ain-account__hint" role="status">
+                  {avatarNote}
+                </p>
+              )}
               {errors.avatar && (
                 <p className="ain-field__error" role="alert">
                   {errors.avatar}
@@ -349,7 +354,7 @@ export function AccountPane({
                 </p>
               )}
             </div>
-            <input ref={fileRef} type="file" accept="image/*" hidden onChange={onPickAvatar} />
+            <input ref={fileRef} type="file" accept={acceptOf("avatar")} hidden onChange={onPickAvatar} />
           </div>
 
           <label className="ain-field">

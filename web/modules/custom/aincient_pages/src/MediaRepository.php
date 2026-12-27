@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\aincient_pages;
 
 use Drupal\Component\Render\PlainTextOutput;
+use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\File\FileExists;
 use Drupal\Core\File\FileSystemInterface;
@@ -55,6 +56,7 @@ final class MediaRepository {
     private readonly Token $token,
     private readonly FileUrlGeneratorInterface $fileUrlGenerator,
     private readonly ImageUploadValidator $imageValidator,
+    private readonly Connection $database,
     // Optional: a site (or a kernel test) without focal_point simply has no
     // focus point to read or write.
     private readonly ?FocalPointManagerInterface $focalPoint = NULL,
@@ -255,6 +257,9 @@ final class MediaRepository {
       'focal' => $file instanceof FileInterface
         ? $this->focal($file, (int) ($field->width ?? 0), (int) ($field->height ?? 0))
         : NULL,
+      // What this person may do beyond naming and describing it.
+      'may_change' => $media->access('update'),
+      'may_delete' => $media->access('delete'),
     ];
   }
 
@@ -500,9 +505,8 @@ final class MediaRepository {
    * The AI never deletes its own (expensive) output; this is the human's explicit
    * control. Deletes only the media entity — its now-unused source file is collected
    * by Drupal's file GC. A token that other content still embeds resolves to nothing
-   * afterwards (embeds degrade gracefully — {@see shape} skips a vanished file);
-   * usage-safety (block/warn on referenced items) is a deferred enhancement. Throws
-   * on unknown id / wrong bundle.
+   * afterwards (embeds degrade gracefully — {@see shape} skips a vanished file), so
+   * the caller asks {@see MediaUsage} first. Throws on unknown id / wrong bundle.
    */
   public function delete(string|int $id): void {
     $this->loadImage($id)->delete();
@@ -520,6 +524,23 @@ final class MediaRepository {
   }
 
   /**
+   * What the library takes ({@see ImageUploadValidator::limits()}).
+   *
+   * @return array{types: list<string>, max: int}
+   */
+  public function uploadLimits(): array {
+    $settings = $this->sourceFieldSettings();
+    return ImageUploadValidator::limits(self::extensions($settings), $settings['max_filesize'] ?? NULL);
+  }
+
+  /**
+   * The types the field takes.
+   */
+  private static function extensions(array $settings): string {
+    return trim((string) ($settings['file_extensions'] ?? 'png gif jpg jpeg webp avif'));
+  }
+
+  /**
    * Validate an uploaded image and land its re-encoded bytes as a file.
    *
    * The shared bytes-to-file path behind both {@see createFromUpload} (new item)
@@ -534,7 +555,7 @@ final class MediaRepository {
     $settings = $this->sourceFieldSettings();
     $valid = $this->imageValidator->validate(
       $upload,
-      (string) ($settings['file_extensions'] ?? 'png gif jpg jpeg webp'),
+      self::extensions($settings),
       $settings['max_filesize'] ?? NULL,
     );
     $stem = pathinfo(basename($upload->getClientOriginalName()), PATHINFO_FILENAME);
@@ -552,7 +573,7 @@ final class MediaRepository {
    */
   private function saveImageBytes(string $binary, string $filename): FileInterface {
     $settings = $this->sourceFieldSettings();
-    $extensions = preg_split('/\s+/', trim((string) ($settings['file_extensions'] ?? 'png gif jpg jpeg webp')));
+    $extensions = preg_split('/\s+/', self::extensions($settings));
     $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
     if ($ext === '' || !in_array($ext, $extensions, TRUE)) {
       // Nano Banana returns PNG; keep that when the field allows it, else the
@@ -565,6 +586,14 @@ final class MediaRepository {
     $this->fileSystem->prepareDirectory($directory, FileSystemInterface::CREATE_DIRECTORY | FileSystemInterface::MODIFY_PERMISSIONS);
     $destination = $this->fileSystem->createFilename(basename($filename), $directory);
     $uri = $this->fileSystem->saveData($binary, $destination, FileExists::Rename);
+    // Nobody finds a file whose record was undone.
+    if ($this->database->inTransaction()) {
+      $this->database->transactionManager()->addPostTransactionCallback(function (bool $success) use ($uri): void {
+        if (!$success) {
+          $this->fileSystem->unlink($uri);
+        }
+      });
+    }
 
     $file = $this->entityTypeManager->getStorage('file')->create([
       'uri' => $uri,

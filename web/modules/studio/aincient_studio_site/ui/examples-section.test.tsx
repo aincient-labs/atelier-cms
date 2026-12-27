@@ -21,7 +21,7 @@ let calls: Call[] = [];
 let routes: Record<string, (body: unknown) => { status?: number; json: unknown }>;
 
 function jsonResponse(status: number, json: unknown): Response {
-  return { ok: status >= 200 && status < 300, status, json: async () => json } as unknown as Response;
+  return new Response(JSON.stringify(json), { status });
 }
 
 beforeEach(() => {

@@ -29,6 +29,10 @@ class RouteSubscriber extends RouteSubscriberBase {
     // entry here would only claim to reopen a door that stays shut.
     '/admin/config/aincient/pricing',
     '/admin/config/aincient/mail',
+    // The shared drafts policy (cleanup, limits; docs/shared-drafts.md).
+    '/admin/config/aincient/drafts',
+    // How long records of assistant runs are kept (0683).
+    '/admin/config/aincient/run-records',
     '/admin/config/regional/language',
     // Atelier's usage dashboard and its two exports. No DISALLOWED_PATHS entry
     // covers '/admin/reports' as a whole — only named pages under it — so this

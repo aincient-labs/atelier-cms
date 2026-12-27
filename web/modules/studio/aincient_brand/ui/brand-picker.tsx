@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { makeSafeAssistantToolUI, XIcon } from "@console/kit";
-import { setBrandOverride, setPendingFonts, ensureStudio, consoleNav, apiUrl } from "@console/sdk";
+import { FailedState, makeSafeAssistantToolUI, useLoad, XIcon } from "@console/kit";
+import { ask, setBrandOverride, setPendingFonts, ensureStudio, consoleNav, leaveCustomStudio, apiUrl } from "@console/sdk";
+import { refTarget } from "./colour";
 
 /**
  * Quick brand picker — the branding agent's generative-UI widget.
@@ -58,12 +59,6 @@ type Manifest = { tokens: TokenDef[]; palette: PaletteGroup[] };
 type Slot = "primary" | "accent";
 const SLOT_TOKEN: Record<Slot, string> = { primary: "brand_primary", accent: "brand_accent" };
 
-/** Match `var(--name)` (ignoring any fallback) and return the referenced name. */
-function refTarget(value: string): string | null {
-  const m = /^var\(\s*--([a-z0-9-]+)\s*(?:,[^)]*)?\)$/i.exec(value.trim());
-  return m ? m[1] : null;
-}
-
 function BrandPicker(payload: BrandPickerPayload) {
   const manifestUrl = payload.manifestUrl ?? apiUrl("/brand/manifest");
   const presets = payload.presets ?? [];
@@ -71,7 +66,6 @@ function BrandPicker(payload: BrandPickerPayload) {
   const historical = payload.__historical === true;
 
   const [manifest, setManifest] = useState<Manifest | null>(null);
-  const [error, setError] = useState<string | null>(null);
   // Working raw values per slot (e.g. "var(--color-rose-500)" or a hex).
   const [values, setValues] = useState<Record<Slot, string>>({ primary: "", accent: "" });
   const [open, setOpen] = useState<Slot | null>(null);
@@ -85,20 +79,14 @@ function BrandPicker(payload: BrandPickerPayload) {
     });
   }, []);
 
-  useEffect(() => {
-    let live = true;
-    fetch(manifestUrl, { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((data: Manifest) => {
-        if (!live) return;
-        setManifest(data);
-        seedFromManifest(data);
-      })
-      .catch((e) => live && setError(String(e)));
-    return () => {
-      live = false;
-    };
-  }, [manifestUrl, seedFromManifest]);
+  const { missing } = useLoad(
+    () => ask<Manifest>(manifestUrl),
+    (data) => {
+      setManifest(data);
+      seedFromManifest(data);
+    },
+    [manifestUrl],
+  );
 
   // Resolve a raw value to a literal colour by walking var() chains through the
   // Tailwind swatches — what lets a swatch render its TRUE colour in the chat,
@@ -132,18 +120,16 @@ function BrandPicker(payload: BrandPickerPayload) {
   // Picking no longer writes to the live site — it stages a preview-only draft
   // and opens the studio, where the user reviews it and clicks Publish. So a
   // stray swatch click can't reskin the running site (the governance win).
-  const pickSwatch = (slot: Slot, cssVar: string) => {
-    if (historical) return;
+  const pickSwatch = (slot: Slot, cssVar: string) => !historical && leaveCustomStudio(() => {
     const value = `var(--${cssVar})`;
     setValues((v) => ({ ...v, [slot]: value }));
     stageToken(SLOT_TOKEN[slot], value);
     setOpen(null);
     ensureStudio("design_system");
     consoleNav.adoptRoom({ kind: "studio", studio: "design_system" });
-  };
+  });
 
-  const applyPreset = (p: PresetSummary) => {
-    if (historical) return;
+  const applyPreset = (p: PresetSummary) => !historical && leaveCustomStudio(() => {
     // Stage the preset's whole token map so the studio shows + can publish all
     // of it. Fonts can't be previewed as a CSS var, so they ride along as a
     // pending list and apply on Publish.
@@ -157,10 +143,10 @@ function BrandPicker(payload: BrandPickerPayload) {
     }));
     ensureStudio("design_system");
     consoleNav.adoptRoom({ kind: "studio", studio: "design_system" });
-  };
+  });
 
-  if (error && !manifest) {
-    return <div className="ain-design-system-pick ain-design-system-pick--error">Couldn’t load brand options: {error}</div>;
+  if (missing && !manifest) {
+    return <FailedState {...missing} className="ain-design-system-pick">The colours to pick from could not be loaded.</FailedState>;
   }
 
   return (

@@ -39,16 +39,12 @@ let calls: Call[] = [];
 let routes: Record<string, (body: unknown) => { status?: number; json?: unknown; text?: string }>;
 
 function response(status: number, json: unknown, text = ""): Response {
-  return { ok: status >= 200 && status < 300, status, json: async () => json, text: async () => text } as unknown as Response;
+  return new Response(json === undefined ? text : JSON.stringify(json), { status });
 }
-
-vi.mock("@console/sdk", () => ({
-  apiUrl: (p: string) => `/atelier${p}`,
-  csrfTokenUrl: () => "/session/token",
-}));
 
 beforeEach(() => {
   calls = [];
+  (window as unknown as { aincientChat: unknown }).aincientChat = { csrfTokenUrl: "/session/token" };
   routes = { "/session/token": () => ({ text: "tok" }) };
   vi.stubGlobal(
     "fetch",
@@ -92,11 +88,25 @@ describe("AnalyticsSection", () => {
     fireEvent.click(screen.getByText("Save analytics"));
     await screen.findByText("Analytics saved.");
     const save = calls.find((c) => c.path === "/analytics/save")!;
-    expect((save.init!.headers as Record<string, string>)["X-CSRF-Token"]).toBe("tok");
+    expect(new Headers(save.init!.headers).get("X-CSRF-Token")).toBe("tok");
     expect((posted as { settings: AnalyticsSettings }).settings).toMatchObject({
       provider: "umami",
       umami: { script_url: "https://cloud.umami.is/script.js", website_id: "4f8e2c1a-1b2c-4d3e-8f90-123456789abc" },
     });
+  });
+
+  it("says when the settings could not be loaded, and when a save has no answer", async () => {
+    routes["/analytics"] = () => ({ status: 500 });
+    render(<AnalyticsSection />);
+    expect((await screen.findByRole("alert")).textContent).toContain("could not be loaded");
+    routes["/analytics"] = () => ({ json: state(empty()) });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    fireEvent.change(await screen.findByLabelText("Provider"), { target: { value: "umami" } });
+    routes["/analytics/save"] = () => {
+      throw new TypeError("Failed to fetch");
+    };
+    fireEvent.click(screen.getByText("Save analytics"));
+    await screen.findByText(/may have been saved/);
   });
 
   it("shows a 422's per-field error under its field", async () => {

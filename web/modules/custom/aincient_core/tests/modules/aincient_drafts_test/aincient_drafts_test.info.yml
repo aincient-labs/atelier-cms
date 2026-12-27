@@ -1,0 +1,8 @@
+# Atelier — Copyright (C) 2026 AIncient Labs. Licensed GPL-2.0-or-later.
+name: 'AIncient shared drafts test rule'
+type: module
+description: 'TEST ONLY: a shared drafts site rule that rejects a heading of FORBIDDEN and throws on BOOM, to test site rules and a batch that crashes (S9); and a token login (header X-Drafts-Test-Uid) standing in for an OAuth/token provider (0630); and a made-up kind of document, the note, to test the engine without pages (0648).'
+package: Testing
+core_version_requirement: ^11
+dependencies:
+  - aincient_core

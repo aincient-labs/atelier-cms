@@ -6,10 +6,7 @@ namespace Drupal\Tests\aincient_flows\Kernel;
 
 use Drupal\aincient_chat\Chat\FlowDropDispatcher;
 use Aincient\Inference\AincientReasonResult;
-use Drupal\Core\DependencyInjection\ContainerBuilder;
 use Drupal\flowdrop_session\DTO\TurnResult;
-use Drupal\Tests\flowdrop\Kernel\WorkflowExecutionTestBase;
-use Drupal\Tests\user\Traits\UserCreationTrait;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
@@ -28,67 +25,12 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
  * @group aincient_flows
  */
 #[RunTestsInSeparateProcesses]
-final class NestedTurnDispatchTest extends WorkflowExecutionTestBase {
-
-  use AgentEngineFixtureTrait;
-  use UserCreationTrait;
-
-  private const ANSWER = 'Here is the tour.';
+final class NestedTurnDispatchTest extends ConsoleTurnTestBase {
 
   /**
-   * {@inheritdoc}
+   * What the open stream was given while the turn ran.
    */
-  protected static $modules = [
-    'filter',
-    'node',
-    'key',
-    'file',
-    'workflows',
-    'content_moderation',
-    'language',
-    'content_translation',
-    'flowdrop_memory',
-    // Shipped workflows carry flowdrop_playground third-party settings (FlowDrop 2.7).
-    'flowdrop_playground',
-    'aincient_core',
-    'atelier', 'aincient_pages',
-    'aincient_onboarding',
-    'aincient_flows',
-    'aincient_chat',
-  ];
-
-  /**
-   * {@inheritdoc}
-   */
-  protected $strictConfigSchema = FALSE;
-
-  /**
-   * {@inheritdoc}
-   */
-  public function register(ContainerBuilder $container): void {
-    parent::register($container);
-    $container->getDefinition('aincient_core.inference.reasoner')
-      ->setClass(ScriptedReasoner::class)
-      ->setArguments([]);
-  }
-
-  /**
-   * {@inheritdoc}
-   */
-  protected function setUp(): void {
-    parent::setUp();
-    $this->installEntitySchema('flowdrop_memory_record');
-    $this->installConfig(['flowdrop_memory']);
-    $this->setCurrentUser($this->createUser(['administer aincient pages']));
-    ScriptedReasoner::$requests = [];
-    ScriptedReasoner::$script = [
-      new AincientReasonResult('Let me look.', [
-        ['name' => 'capability_studio_tour', 'args' => ['rooms' => ['content']], 'tool_call_id' => 'call_1'],
-      ]),
-      new AincientReasonResult(self::ANSWER),
-    ];
-    $this->importEngine();
-  }
+  private array $relayed = [];
 
   /**
    * The dispatcher service.
@@ -171,8 +113,8 @@ final class NestedTurnDispatchTest extends WorkflowExecutionTestBase {
     $sessionId = $this->container->get('aincient_chat.turn_pipelines')->sessionId($rootId);
     $this->assertNotNull($sessionId);
 
-    $events = iterator_to_array($this->dispatcher()->resume($interrupt->uuid(), TRUE, 'thread-1'), FALSE);
-    $payloads = array_map(static fn ($e) => ["type" => $e->type->value, "data" => $e->data], $events);
+    $events = $this->answerCard($interrupt->uuid(), TRUE, 'thread-1');
+    $payloads = $events;
 
     // Live: the tool card, then the ROOT chat_output text.
     $toolCalls = array_values(array_filter($payloads, static fn (array $p) => ($p['type'] ?? '') === 'tool_call'));
@@ -202,8 +144,8 @@ final class NestedTurnDispatchTest extends WorkflowExecutionTestBase {
 
     $pending = $this->container->get('flowdrop_interrupt.manager')->getPendingInterruptsForPipeline($this->tree($rootId)[1]);
     $interrupt = reset($pending);
-    $events = iterator_to_array($this->dispatcher()->resume($interrupt->uuid(), FALSE, 'thread-2'), FALSE);
-    $payloads = array_map(static fn ($e) => ["type" => $e->type->value, "data" => $e->data], $events);
+    $events = $this->answerCard($interrupt->uuid(), FALSE, 'thread-2');
+    $payloads = $events;
 
     $tree = $this->tree($rootId);
     $trail = $this->jobTrail($this->loadPipeline($rootId)) . "\n--- engine ---\n" . $this->jobTrail($this->loadPipeline($tree[1]));
@@ -214,6 +156,59 @@ final class NestedTurnDispatchTest extends WorkflowExecutionTestBase {
     // The model was told the call was declined.
     $tool = array_values(array_filter(ScriptedReasoner::$requests[1]->getMessages(), static fn ($m) => $m->getRole() === 'tool'));
     $this->assertStringContainsString('declined', $tool[0]->getContent() ?? '');
+  }
+
+  /**
+   * Stop during the model's first answer: its tool does not run any more, the
+   * chat says so and keeps it, and the next message is an ordinary turn.
+   */
+  public function testStopEndsTheTurnAtItsNextStep(): void {
+    [$events, $session] = $this->stoppedAt(1);
+    $this->assertSame(['Stopped. Nothing was changed.'], $this->texts($events), (string) json_encode($events));
+    $this->assertNotContains('tool_call', array_column($events, 'type'));
+    $this->assertStringNotContainsString('cancelled', (string) json_encode($this->relayed), 'What the person stopped is no fault.');
+    $this->assertCount(1, ScriptedReasoner::$requests, 'The model is not asked again.');
+
+    ScriptedReasoner::$onRequest = NULL;
+    ScriptedReasoner::$script = [new AincientReasonResult('Hello again.')];
+    $this->assertSame(['Hello again.'], $this->texts($this->say('And now?', 'thr_stop')));
+    $heard = (string) json_encode(array_map(static fn($m) => $m->getContent(), end(ScriptedReasoner::$requests)->getMessages()));
+    $this->assertStringContainsString('Stopped. Nothing was changed.', $heard, 'The model knows of it.');
+    $stored = array_map(static fn($m): string => trim((string) $m->getContent()), array_filter($this->container->get('flowdrop_session.service')->getMessages($session, NULL, 100, NULL, TRUE), static fn($m): bool => (string) $m->getRole() === 'assistant'));
+    $this->assertSame(['Stopped. Nothing was changed.', 'Hello again.'], array_values($stored));
+  }
+
+  /**
+   * Stop after a tool has done its work: its card is shown.
+   */
+  public function testStopShowsWhatWasDone(): void {
+    [$events] = $this->stoppedAt(2);
+    $this->assertSame(['Stopped. The card above says what was done until then.'], $this->texts($events), (string) json_encode($events));
+    $this->assertCount(1, array_keys(array_column($events, 'type'), 'tool_call', TRUE));
+  }
+
+  /**
+   * A turn whose model's answer number $nth comes after Stop was pressed.
+   *
+   * @return array{list<array>, int}
+   */
+  private function stoppedAt(int $nth): array {
+    $this->parent('aincient_choice_demo');
+    $session = NULL;
+    ScriptedReasoner::$onRequest = function (int $n) use ($nth, &$session): void {
+      $ids = $this->container->get('entity_type.manager')->getStorage('flowdrop_session')->getQuery()->accessCheck(FALSE)->condition('name', 'console:thr_stop')->execute();
+      $session = (int) reset($ids);
+      if ($n === $nth) {
+        $this->container->get('aincient_chat.turn_door')->stopThread((int) $this->container->get('current_user')->id(), 'thr_stop');
+      }
+    };
+    $this->container->get('aincient_chat.stream_relay')->arm(function ($event): void {
+      $this->relayed[] = $event->data;
+    });
+    $events = $this->say('Tour please', 'thr_stop');
+    $this->assertNotEmpty($this->relayed);
+    $this->assertNotNull($session);
+    return [$events, $session];
   }
 
 }

@@ -3,6 +3,7 @@ import {
   AlertCircleIcon,
   Checkbox,
   ComponentIcon,
+  FailedState,
   IconButton,
   LoadingState,
   Notice,
@@ -11,9 +12,11 @@ import {
   DraftActions,
   StudioGroup,
   StudioStatus,
+  StudioMessages,
   useStudioUI,
   XIcon,
   useRailInert,
+  words,
 } from "@console/kit";
 import {
   apiUrl,
@@ -21,12 +24,12 @@ import {
   focusStudioField,
   offerWrapup,
   requestedFieldAnchor,
-  useConsoleChat,
+  useConsoleChat, FrozenNote,
+  ask,
 } from "@console/sdk";
 import {
   filterEntries,
   groupEntries,
-  humanizeName,
   isEnabled,
   isLastEnabledTone,
   isOn,
@@ -118,19 +121,6 @@ import {
 const SAVE_URL = apiUrl("/constraint/save");
 const CHECK_URL = apiUrl("/constraint/check");
 
-/** POST JSON the way every write here does; a non-2xx throws with the server's `error`. */
-async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`);
-  return data as T;
-}
-
 function ComponentRow({ entry, draft, selected, onDraft, usageCache, onUsage }: {
   entry: ComponentEntry;
   draft: ConstraintDraft;
@@ -141,7 +131,7 @@ function ComponentRow({ entry, draft, selected, onDraft, usageCache, onUsage }: 
 }) {
   const on = isOn(draft, entry.name);
   const overrideOff = isOverrideOff(draft, entry);
-  const label = humanizeName(entry.name);
+  const label = words(entry.name);
   const total = usageTotal(entry);
   const panelId = `ain-components-panel-${entry.name}`;
   return (
@@ -301,18 +291,18 @@ export function ComponentRail({ onClose }: { onClose: () => void }) {
         if (baseline && manifest?.pairs) {
           const writes = pairKindWrites(baseline, draft, manifest.pairs, (pair) => pairKindIds(pair, scopes));
           for (const w of writes) {
-            await postJson<KindState>(apiUrl(`/constraint/kind/${encodeURIComponent(w.kind)}/save`), { pair_picks: w.pair_picks });
+            await ask<KindState>(apiUrl(`/constraint/kind/${encodeURIComponent(w.kind)}/save`), { json: { pair_picks: w.pair_picks } });
           }
         }
         // The whole staged slice — each key REPLACES its stored list, so the
         // publish is exactly what the rail shows, nothing merged underneath it.
-        setManifest(await postJson<ConstraintManifest>(SAVE_URL, toSavePayload(draft)));
+        setManifest(await ask<ConstraintManifest>(SAVE_URL, { json: toSavePayload(draft) }));
         // What a kind shows locked ("Off everywhere") just changed.
         reloadKinds();
       } else {
         if (!kindScope) return;
         const url = apiUrl(`/constraint/kind/${encodeURIComponent(scope)}/save`);
-        setKindState(await postJson<KindState>(url, toKindSavePayload(kindScope.draft)));
+        setKindState(await ask<KindState>(url, { json: toKindSavePayload(kindScope.draft) }));
       }
       setImpact(null);
       setUsageCache({});
@@ -342,8 +332,8 @@ export function ComponentRail({ onClose }: { onClose: () => void }) {
     let added: ImpactRow[];
     try {
       const [after, before] = await Promise.all([
-        postJson<CheckResult>(CHECK_URL, { scope, draft: body.staged }),
-        postJson<CheckResult>(CHECK_URL, { scope, draft: body.saved }),
+        ask<CheckResult>(CHECK_URL, { json: { scope, draft: body.staged }, reads: true, limit: "long" }),
+        ask<CheckResult>(CHECK_URL, { json: { scope, draft: body.saved }, reads: true, limit: "long" }),
       ]);
       added = newImpacts(before.rows ?? [], after.rows ?? []);
     } catch (e) {
@@ -377,7 +367,6 @@ export function ComponentRail({ onClose }: { onClose: () => void }) {
   const line = site
     ? draft ? statusLine(entries, draft, dirty) : ""
     : kindScope ? kindStatusLine(entries, kindScope.draft, kindScope.state.site_off.components, dirty) : "";
-  const shownError = error ?? (loadError ? `Couldn’t load the components: ${loadError}` : null);
   const recipe = !site && isRecipe(scopeInfo);
 
   return (
@@ -421,13 +410,14 @@ export function ComponentRail({ onClose }: { onClose: () => void }) {
       {!recipe && (
         <StudioStatus
           dirty={dirty > 0 && <>{line} · nothing applied until Publish</>}
-          saved={notice}
+          saved={notice && <>{notice}<FrozenNote /></>}
         >
-          {line || "Matches the saved constraint"}
+          {line || (manifest && "Matches the saved constraint")}
         </StudioStatus>
       )}
 
-      {shownError && <Notice tone="error" panel>{shownError}</Notice>}
+      {error && <StudioMessages><Notice tone="error" panel>{error}</Notice></StudioMessages>}
+      {!manifest && loadError && <FailedState {...loadError}>The components could not be loaded.</FailedState>}
       {!manifest && !loadError && <LoadingState variant="fields" label="Loading components" />}
 
       {impact && (
@@ -532,7 +522,7 @@ export function ComponentRail({ onClose }: { onClose: () => void }) {
                   <Checkbox
                     key={tone}
                     className="ain-components__tick"
-                    label={humanizeName(tone)}
+                    label={words(tone)}
                     checked={isEnabled(draft.tones, tone)}
                     disabled={last}
                     title={last ? "The last remaining tone can’t be disabled" : undefined}

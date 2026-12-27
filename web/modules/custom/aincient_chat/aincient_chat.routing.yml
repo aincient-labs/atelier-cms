@@ -206,6 +206,50 @@ aincient_chat.thread_events:
   options:
     _auth: ['cookie']
 
+aincient_chat.thread_stop:
+  path: '/atelier/chat/thread/{thread_id}/stop'
+  defaults:
+    _controller: 'Drupal\aincient_chat\Controller\ChatController::stopThread'
+  methods: [POST]
+  requirements:
+    _permission: 'use aincient operator console'
+  options:
+    _auth: ['cookie']
+
+# One message or one answer, by the number the browser gave it.
+aincient_chat.turn:
+  path: '/atelier/chat/turn/{number}'
+  defaults:
+    _controller: 'Drupal\aincient_chat\Controller\ChatController::turn'
+  methods: [GET]
+  requirements:
+    _permission: 'use aincient operator console'
+    number: '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+  options:
+    _auth: ['cookie']
+
+aincient_chat.turn_stop:
+  path: '/atelier/chat/turn/{number}/stop'
+  defaults:
+    _controller: 'Drupal\aincient_chat\Controller\ChatController::stopTurn'
+  methods: [POST]
+  requirements:
+    _permission: 'use aincient operator console'
+    number: '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+  options:
+    _auth: ['cookie']
+
+aincient_chat.turn_withdraw:
+  path: '/atelier/chat/turn/{number}/withdraw'
+  defaults:
+    _controller: 'Drupal\aincient_chat\Controller\ChatController::withdrawTurn'
+  methods: [POST]
+  requirements:
+    _permission: 'use aincient operator console'
+    number: '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+  options:
+    _auth: ['cookie']
+
 aincient_chat.thread_archive:
   path: '/atelier/chat/thread/{thread_id}/archive'
   defaults:
@@ -240,6 +284,16 @@ aincient_chat.thread_lock:
   options:
     _auth: ['cookie']
 
+aincient_chat.thread_home:
+  path: '/atelier/chat/thread/{thread_id}/home'
+  defaults:
+    _controller: 'Drupal\aincient_chat\Controller\ChatController::homeThread'
+  methods: [POST]
+  requirements:
+    _permission: 'use aincient operator console'
+  options:
+    _auth: ['cookie']
+
 aincient_chat.thread_clear:
   path: '/atelier/chat/thread/{thread_id}/clear'
   defaults:
@@ -260,6 +314,16 @@ aincient_chat.thread_reset:
   options:
     _auth: ['cookie']
 
+aincient_chat.thread_deleted:
+  path: '/atelier/chat/thread/{thread_id}/deleted'
+  defaults:
+    _controller: 'Drupal\aincient_chat\Controller\ChatController::noteThreadDeleted'
+  methods: [POST]
+  requirements:
+    _permission: 'use aincient operator console'
+  options:
+    _auth: ['cookie']
+
 aincient_chat.thread_delete:
   path: '/atelier/chat/thread/{thread_id}'
   defaults:
@@ -269,6 +333,14 @@ aincient_chat.thread_delete:
     _permission: 'use aincient operator console'
   options:
     _auth: ['cookie']
+
+aincient_chat.run_records:
+  path: '/admin/config/aincient/run-records'
+  defaults:
+    _form: 'Drupal\aincient_chat\Form\RunRecordsForm'
+    _title: 'Records of assistant runs'
+  requirements:
+    _permission: 'administer site configuration'
 
 aincient_chat.settings:
   path: '/admin/config/atelier-chat'

@@ -7,6 +7,8 @@ namespace Drupal\aincient_pages;
 use Aincient\PageModel\ColorContrast;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Cache\CacheableMetadata;
+use Drupal\Core\Cache\CacheTagsInvalidatorInterface;
+use Drupal\Core\PageCache\ResponsePolicy\KillSwitch;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Language\LanguageInterface;
@@ -16,6 +18,7 @@ use Drupal\Core\Language\LanguageManager;
 use Drupal\Core\Language\LanguageManagerInterface;
 use Drupal\Core\Routing\RouteMatchInterface;
 use Drupal\Core\Url;
+use Psr\Log\LoggerInterface;
 
 /**
  * The site chrome: the brand header + footer that wrap EVERY anonymous page.
@@ -34,7 +37,7 @@ final class SiteChrome {
    * How deep the chrome nav renders. Top level + this many sublevels of nesting
    * (so 3 == top + 2 nested levels). Bump this to allow deeper dropdowns.
    */
-  private const MAX_DEPTH = 3;
+  public const MAX_DEPTH = 3;
 
   /**
    * The default-on product attribution shown in the footer note bar.
@@ -61,6 +64,8 @@ final class SiteChrome {
     return ['label' => self::CREDIT_LABEL, 'href' => self::CREDIT_URL];
   }
 
+  private bool $menuMissing = FALSE;
+
   public function __construct(
     private readonly MenuLinkTreeInterface $menuTree,
     private readonly BrandRepository $brand,
@@ -72,6 +77,9 @@ final class SiteChrome {
     private readonly RouteMatchInterface $routeMatch,
     private readonly ?SiteStructure $structure = NULL,
     private readonly ?ColorContrast $contrast = NULL,
+    private readonly ?CacheTagsInvalidatorInterface $cacheTags = NULL,
+    private readonly ?LoggerInterface $logger = NULL,
+    private readonly ?KillSwitch $noPageCache = NULL,
   ) {}
 
   /**
@@ -315,8 +323,44 @@ final class SiteChrome {
    * Globals studio for `main`/`footer`) — access-checked and sorted by the menu's
    * own weights. Nesting is capped at {@see self::MAX_DEPTH}; `below` holds the
    * same shape recursively (empty for a leaf).
+   *
+   * A menu that cannot be read never takes the page along: a cached one that
+   * names a deleted link is read afresh, else the page comes without a menu.
    */
   public function nav(string $menuName): array {
+    try {
+      return $this->readNav($menuName);
+    }
+    catch (\Throwable $e) {
+      $this->logger?->warning('The menu @menu could not be read and is read afresh: @message', ['@menu' => $menuName, '@message' => $e->getMessage()]);
+    }
+    try {
+      $this->cacheTags?->invalidateTags(['config:system.menu.' . $menuName]);
+      return $this->readNav($menuName);
+    }
+    catch (\Throwable $e) {
+      $this->logger?->error('Pages are shown without the menu @menu: @message', ['@menu' => $menuName, '@message' => $e->getMessage()]);
+      // The next visitor gets another try, not this page from the cache.
+      $this->noPageCache?->trigger();
+      $this->menuMissing = TRUE;
+      return [];
+    }
+  }
+
+  /**
+   * Whether a menu was left out since this was last asked. The static export
+   * asks after every page: such a page must not be frozen.
+   */
+  public function tookMenuMissing(): bool {
+    $missing = $this->menuMissing;
+    $this->menuMissing = FALSE;
+    return $missing;
+  }
+
+  /**
+   * @return array<mixed>
+   */
+  private function readNav(string $menuName): array {
     $params = (new MenuTreeParameters())->onlyEnabledLinks()->setMaxDepth(self::MAX_DEPTH);
     $tree = $this->menuTree->transform($this->menuTree->load($menuName, $params), [
       ['callable' => 'menu.default_tree_manipulators:checkAccess'],

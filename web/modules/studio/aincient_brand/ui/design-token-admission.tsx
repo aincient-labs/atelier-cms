@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { makeSafeAssistantToolUI, DocumentIcon, PaletteIcon, Button } from "@console/kit";
-import { setBrandOverride, setPendingFonts, ensureStudio, consoleNav } from "@console/sdk";
+import { setBrandOverride, setPendingFonts, ensureStudio, consoleNav, leaveCustomStudio } from "@console/sdk";
 
 /**
  * Design-token admission card — the confirm seam for an attached design file.
@@ -53,7 +53,7 @@ export function DesignTokenAdmission(payload: DesignTokenAdmissionPayload) {
 
   const nothingToApply = count === 0;
 
-  const preview = () => {
+  const preview = () => leaveCustomStudio(() => {
     for (const [cssVar, value] of Object.entries(tokens ?? {})) {
       if (typeof value === "string") setBrandOverride(cssVar, value);
     }
@@ -61,7 +61,7 @@ export function DesignTokenAdmission(payload: DesignTokenAdmissionPayload) {
     ensureStudio("design_system");
     consoleNav.adoptRoom({ kind: "studio", studio: "design_system" });
     setState("previewed");
-  };
+  });
 
   const label = source_filename && source_filename !== "the attached file"
     ? source_filename

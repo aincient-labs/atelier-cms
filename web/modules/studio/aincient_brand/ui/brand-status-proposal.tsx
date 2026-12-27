@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { makeSafeAssistantToolUI, CheckIcon, LockIcon, LockOpenIcon, Button, ArrowRightIcon } from "@console/kit";
-import { apiUrl } from "@console/sdk";
+import { ask, apiUrl } from "@console/sdk";
 import { emitBrandStatus } from "./brand-status-state";
 
 /**
@@ -58,14 +58,7 @@ function BrandStatusProposal(payload: BrandStatusPayload) {
     setState("saving");
     setError(null);
     try {
-      const res = await fetch(STATUS_URL, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ stage, locked }),
-      });
-      const result = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(result?.error ?? `HTTP ${res.status}`);
+      const result = await ask<{ status?: { stage: string; locked: boolean } }>(STATUS_URL, { json: { stage, locked } });
       // Broadcast so the studio rail's status control + badge update live.
       emitBrandStatus(result?.status ?? { stage, locked });
       setState("applied");

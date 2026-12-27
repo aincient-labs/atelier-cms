@@ -50,6 +50,18 @@ final class SnapshotStoreTest extends UnitTestCase {
   }
 
   /**
+   * A copy frozen before every font came from the site can still send visitors
+   * to Google: plain, or escaped in the page's settings.
+   */
+  public function testSaysWhichCopyStillLoadsGoogleFonts(): void {
+    $this->makeSnapshot('20260901-1000');
+    foreach (['20260902-1000' => '<link href="https://fonts.googleapis.com/css2?family=Inter">', '20260903-1000' => '{"fonts":"https:\\/\\/fonts.googleapis.com\\/css2"}'] as $id => $html) {
+      file_put_contents($this->makeSnapshot($id) . '/index.html', $html);
+    }
+    $this->assertSame(['20260903-1000' => TRUE, '20260902-1000' => TRUE, '20260901-1000' => FALSE], array_column($this->store->state()['snapshots'], 'google_fonts', 'id'));
+  }
+
+  /**
    * @covers ::list
    * @covers ::current
    * @covers ::get

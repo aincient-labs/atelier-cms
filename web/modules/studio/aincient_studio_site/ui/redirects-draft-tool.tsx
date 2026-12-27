@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowRightIcon, Button, makeSafeAssistantToolUI } from "@console/kit";
-import { ADD_URL, call, itemUrl, statusLabel } from "./redirects-view";
+import { ask, NotDone } from "@console/sdk";
+import { addRedirect, itemUrl, redirectsTo, removeRedirect, statusLabel } from "./redirects-view";
 import { notifyRedirectsChanged } from "./redirects-events";
 
 /**
@@ -30,7 +31,8 @@ export type DraftChange = {
 
 export type RedirectsDraftPayload = { changes?: DraftChange[]; summary?: string };
 
-type RowResult = { ok: boolean; message?: string };
+/** `open`: not done yet; with `maybe`: sent, and nobody knows. */
+type RowResult = { ok: boolean; open?: boolean; maybe?: boolean; message?: string };
 
 const ACTION_LABEL: Record<DraftChange["action"], string> = { add: "Add", edit: "Change", delete: "Remove" };
 const storageKey = (toolCallId: string) => `ain-redirects-applied:${toolCallId}`;
@@ -47,7 +49,7 @@ function remembered(toolCallId: string): RowResult[] | null {
 /** One change as the room's routes take it. */
 async function applyChange(change: DraftChange): Promise<void> {
   if (change.action === "delete") {
-    await call(itemUrl(Number(change.id)), { method: "DELETE" });
+    await removeRedirect(Number(change.id));
     return;
   }
   const body = {
@@ -55,22 +57,46 @@ async function applyChange(change: DraftChange): Promise<void> {
     status: change.status ?? 301,
     ...(change.page ? { page: change.page } : { to: change.to ?? "" }),
   };
-  await call(change.action === "edit" ? itemUrl(Number(change.id)) : ADD_URL, { method: "POST", json: body });
+  if (change.action === "edit") await ask(itemUrl(Number(change.id)), { json: body });
+  else await addRedirect(body);
 }
 
-/** Apply every applicable row in order; a failed row does not stop the rest. */
-export async function applyDraft(changes: DraftChange[]): Promise<RowResult[]> {
+/** Refused the second time because the first one, without an answer, was done? */
+async function doneBefore(change: DraftChange, e: unknown): Promise<boolean> {
+  if (!(e instanceof NotDone) || e.said.kind !== "refused") return false;
+  if (change.action === "delete") return e.said.status === 404;
+  return redirectsTo(change.from, change).catch(() => false);
+}
+
+/** No answer, not signed in, too many at once: the rows after it would go the same way. */
+const stops = (e: unknown): boolean => e instanceof NotDone && (e.said.kind !== "refused" || e.said.signedOut || e.said.status === 429);
+
+/** Apply every applicable row in order, but those done `before`. A refused row
+ *  does not stop the rest; a server that does not answer does. */
+export async function applyDraft(changes: DraftChange[], before: RowResult[] = []): Promise<RowResult[]> {
   const out: RowResult[] = [];
-  for (const change of changes) {
-    if (change.error) {
-      out.push({ ok: false, message: change.error });
+  let silent = false;
+  for (const [i, change] of changes.entries()) {
+    const was = before[i];
+    if (was && !was.open) {
+      out.push(was);
+      continue;
+    }
+    if (change.error || silent) {
+      out.push(change.error ? { ok: false, message: change.error } : was?.maybe ? was : { ok: false, open: true, message: "not tried yet, because the one before did not get through." });
       continue;
     }
     try {
       await applyChange(change);
       out.push({ ok: true });
     } catch (e) {
-      out.push({ ok: false, message: e instanceof Error ? e.message : String(e) });
+      silent = stops(e);
+      if (!silent && was?.maybe && (await doneBefore(change, e))) {
+        out.push({ ok: true });
+        continue;
+      }
+      const maybe = was?.maybe || (e instanceof NotDone && e.said.kind === "unknown");
+      out.push({ ok: false, message: e instanceof Error ? e.message : String(e), ...(silent ? { open: true, ...(maybe ? { maybe } : {}) } : {}) });
     }
   }
   return out;
@@ -95,7 +121,7 @@ export function RedirectsDraftCard({ payload, toolCallId }: { payload: Redirects
 
   const apply = async () => {
     setBusy(true);
-    const out = await applyDraft(changes);
+    const out = await applyDraft(changes, results ?? []);
     try {
       window.localStorage.setItem(storageKey(toolCallId), JSON.stringify(out));
     } catch {
@@ -107,6 +133,7 @@ export function RedirectsDraftCard({ payload, toolCallId }: { payload: Redirects
   };
 
   const done = results?.filter((r) => r.ok).length ?? 0;
+  const left = results?.filter((r) => r.open).length ?? applicable;
   const state = results
     ? `Applied ${done} of ${applicable} change${applicable === 1 ? "" : "s"}`
     : dismissed
@@ -140,13 +167,15 @@ export function RedirectsDraftCard({ payload, toolCallId }: { payload: Redirects
           );
         })}
       </ul>
-      {!results && !dismissed && applicable > 0 && (
+      {left > 0 && !dismissed && (
         <div className="ain-redirects-draft__actions">
-          <Button size="sm" onClick={() => setDismissed(true)} disabled={busy}>
-            Dismiss
-          </Button>
+          {!results && (
+            <Button size="sm" onClick={() => setDismissed(true)} disabled={busy}>
+              Dismiss
+            </Button>
+          )}
           <Button size="sm" variant="primary" onClick={() => void apply()} disabled={busy}>
-            {busy ? "Applying…" : `Apply ${applicable} change${applicable === 1 ? "" : "s"}`}
+            {busy ? "Applying…" : results ? `Apply the other ${left}` : `Apply ${applicable} change${applicable === 1 ? "" : "s"}`}
           </Button>
         </div>
       )}

@@ -2,8 +2,12 @@ import { useEffect } from "react";
 import { makeSafeAssistantToolUI } from "@console/kit";
 import {
   applyBrandPreviewOps,
+  brandAgentWrote,
+  clearBrandGlimpse,
+  draftWords,
   type BrandPreviewPayload,
   ensureStudio,
+  leaveCustomStudio,
   consoleNav,
 } from "@console/sdk";
 import { brandPreviewCardText } from "./brand-preview-card";
@@ -13,11 +17,12 @@ import { brandPreviewCardText } from "./brand-preview-card";
  *
  * The `aincient_brand:preview_brand` capability emits a
  * `{ "__widget__": "brand_preview", "payload": … }` envelope; the dispatcher
- * harvests it and renders this card inline. Unlike a persist, applying it writes
- * NOTHING to the live site: it seeds the shared override store (brand-state.ts)
- * — the SAME unsaved-draft the brand-studio sliders write — so the user's live
- * preview reskins instantly and the change shows as an unsaved edit in the
- * studio. The one deliberate global write stays the studio's Publish button.
+ * harvests it and renders this card inline. Nothing reaches the live site: with
+ * the Identity studio open the server has written the change into the brand's
+ * shared draft (`written`), and this card shows it and says what did not get in.
+ * Without an open draft the card applies it to the override store
+ * (brand-state.ts), which the studio takes into the draft when it opens. The one
+ * deliberate global write stays the studio's Publish button.
  *
  * The payload carries `commands` — the Identity command batch the backend
  * validated (`reset`, `set_tokens`, `set_fonts`; brand-preview-ops.ts,
@@ -48,10 +53,16 @@ function BrandPreviewCard({ payload, toolCallId }: { payload: BrandPreviewPayloa
     if (payload.__historical) return;
     if (applied.has(toolCallId)) return;
     applied.add(toolCallId);
-    applyBrandPreviewOps(payload);
-    ensureStudio("design_system");
-    // Catch the machine up to the studio the agent yanked to (no thread switch).
-    consoleNav.adoptRoom({ kind: "studio", studio: "design_system" });
+    if (payload.written) void brandAgentWrote(payload.written.draft).catch(() => undefined);
+    else {
+      applyBrandPreviewOps(payload);
+      clearBrandGlimpse();
+    }
+    leaveCustomStudio(() => {
+      ensureStudio("design_system");
+      // Catch the machine up to the studio the agent yanked to (no thread switch).
+      consoleNav.adoptRoom({ kind: "studio", studio: "design_system" });
+    }, true);
   }, [payload, toolCallId]);
 
   const { historical, label, note } = brandPreviewCardText(payload);
@@ -64,6 +75,16 @@ function BrandPreviewCard({ payload, toolCallId }: { payload: BrandPreviewPayloa
         <span className="ain-brandprev__hint">{note}</span>
         {payload.rejected && payload.rejected.length > 0 && (
           <span className="ain-brandprev__rejected">Skipped invalid: {payload.rejected.join(", ")}</span>
+        )}
+        {payload.written?.stopped && <span className="ain-brandprev__rejected">{draftWords(payload.written.stopped, "brand")}</span>}
+        {!payload.written?.stopped &&
+          payload.written?.refused.map((r) => (
+            <span className="ain-brandprev__rejected" key={r.label}>
+              {r.label}: {draftWords(r, "brand")}
+            </span>
+          ))}
+        {payload.written?.kept && payload.written.kept.length > 0 && (
+          <span className="ain-brandprev__rejected">Left alone, as other people changed them: {payload.written.kept.join(", ")}</span>
         )}
       </div>
     </div>

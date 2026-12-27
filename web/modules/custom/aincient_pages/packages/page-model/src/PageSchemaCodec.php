@@ -46,7 +46,7 @@ final class PageSchemaCodec {
    * `anchor` (the section's in-page link target, `#<slug>`) is structural: a link
    * to `#pricing` must land on the same slot in every language, so the slug is
    * shared rather than translated. Accepted on EVERY placeable
-   * ({@see \Drupal\aincient_pages\PageStore::clampProps}), rendered as the slot wrapper's `id`.
+   * ({@see \Drupal\aincient_pages\PageContent::clampProps}), rendered as the slot wrapper's `id`.
    */
   public const STRUCTURAL_PROPS = ['anchor', 'tone', 'card_tone', 'variant', 'columns', 'ref', 'mode', 'source', 'sort', 'limit', 'per_page'];
 

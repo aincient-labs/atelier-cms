@@ -5,7 +5,7 @@ import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { settings } from "./adapter";
-import { stageInterruptAnswer } from "./interrupt-state";
+import { stageInterruptAnswer, useAnswer } from "./interrupt-state";
 import { CheckIcon, CircleQuestionIcon, ShieldCheckIcon, XIcon } from "./kit/icons";
 import { MarkdownImage } from "./markdown-image";
 
@@ -99,16 +99,17 @@ function isAffirmative(answer: unknown): boolean {
   return answer === true || answer === "true" || answer === "1";
 }
 
-function ChoiceWidget({ uuid, prompt, schema, threadId, status, resolved, answer }: Args) {
+export function ChoiceWidget({ uuid, prompt, schema, threadId, status, resolved, answer }: Args) {
   const thread = useConsoleThread();
   const confirmation = isConfirmation(schema);
   const [selected, setSelected] = useState<string[]>([]);
-  // The settled outcome: re-hydrated from the persisted interrupt on reload,
-  // or set the moment the user clicks (the card freezes; the answer itself
-  // travels as a real user message).
-  const [chosen, setChosen] = useState<{ label: string; declined: boolean } | null>(
-    resolved ? { label: formatAnswer(answer, schema), declined: confirmation && !isAffirmative(answer) } : null,
-  );
+  // The outcome: from the click on (the card freezes; the answer itself travels
+  // as a real user message), or the persisted interrupt's,
+  // which may arrive while the card is on screen (answered in another tab).
+  const sent = useAnswer(uuid);
+  const clicked = sent && sent.state !== "back" ? sent : null;
+  const chosen =
+    clicked ?? (resolved ? { label: formatAnswer(answer, schema), declined: confirmation && !isAffirmative(answer) } : null);
 
   const dismissed = !chosen && (status === "cancelled" || status === "expired");
   const state = chosen ? "answered" : dismissed ? "dismissed" : "pending";
@@ -124,18 +125,19 @@ function ChoiceWidget({ uuid, prompt, schema, threadId, status, resolved, answer
   const submit = (response: string | string[] | boolean) => {
     const label = formatAnswer(response, schema);
     const declined = confirmation && !isAffirmative(response);
-    setChosen({ label, declined });
     // Stage the structured answer, then send the label as a real user turn —
     // the adapter's next run resumes the paused workflow with it. The
     // metadata marks the turn as an ACTION (the user clicked, didn't type),
     // so it renders as an event chip; on reload the backend rebuilds the
     // same chip from the persisted interrupt's resolver.
-    stageInterruptAnswer(threadId, { uuid, response });
+    const number = crypto.randomUUID();
+    stageInterruptAnswer(threadId, { uuid, response, number }, { label, declined });
     thread.append({
       role: "user",
       content: [{ type: "text", text: label }],
       metadata: {
         custom: {
+          turn: number,
           hitlAction: {
             verb: confirmation ? (declined ? "declined" : "approved") : "chose",
             by: settings().user ?? "",
@@ -159,9 +161,9 @@ function ChoiceWidget({ uuid, prompt, schema, threadId, status, resolved, answer
           {confirmation ? "Approval required" : "Input requested"}
         </span>
         {chosen && (
-          <span className="ain-hitl__badge" data-declined={chosen.declined || undefined}>
-            {chosen.declined ? <XIcon /> : <CheckIcon />}
-            {chosen.label}
+          <span className="ain-hitl__badge" data-declined={chosen.declined || undefined} role="status">
+            {clicked?.state === "sending" ? null : chosen.declined ? <XIcon /> : <CheckIcon />}
+            {clicked?.state === "sending" ? "Sending…" : chosen.label}
           </span>
         )}
         {dismissed && (
@@ -178,6 +180,8 @@ function ChoiceWidget({ uuid, prompt, schema, threadId, status, resolved, answer
           {prompt}
         </ReactMarkdown>
       </div>
+
+      {state === "pending" && sent?.state === "back" ? <p className="ain-hitl__back" role="alert">{sent.reason}</p> : null}
 
       {state === "pending" && confirmation && (
         <div className="ain-hitl__actions">

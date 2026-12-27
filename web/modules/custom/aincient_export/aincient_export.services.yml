@@ -19,6 +19,7 @@ services:
       - '@aincient_export.packager'
       - '@entity_type.manager'
       - '@module_handler'
+      - '@?aincient_pages.chrome'
   aincient_export.snapshot_store:
     class: Drupal\aincient_export\SnapshotStore
     arguments: ['@aincient_export.exporter', '@datetime.time']

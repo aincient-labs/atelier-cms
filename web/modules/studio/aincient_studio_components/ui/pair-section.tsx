@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
-import { Field, RadioCard, Select } from "@console/kit";
+import { Field, RadioCard, Select, words } from "@console/kit";
 import {
-  humanizeName,
   kindPick,
   pairKindIds,
   pairMode,
@@ -48,7 +47,7 @@ function PairBlock({ pair, draft, scopes, onDraft, swapSlot }: {
 }) {
   const view = pairView(draft, pair);
   const mode = pairMode(view);
-  const label = humanizeName(pair.name);
+  const label = words(pair.name);
   const radio = `ain-components-pair-${pair.name}`;
   const kinds = pairKindIds(pair, scopes);
   const kindLabel = (id: string) => scopes.find((s) => s.id === id)?.label ?? id;

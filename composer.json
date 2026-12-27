@@ -59,7 +59,7 @@
         "drupal/metatag": "^2.2",
         "drupal/pathauto": "^1.15",
         "drupal/redirect": "^1.13",
-        "drupal/revision_graph": "^4",
+        "drupal/revision_graph": "^4.1",
         "drupal/rift": "^2.0.0-rc1",
         "drupal/schema_metatag": "^3.0.4",
         "drupal/simple_sitemap": "^4.2.3",
@@ -82,7 +82,6 @@
     "minimum-stability": "dev",
     "prefer-stable": true,
     "scripts": {
-        "test": "SIMPLETEST_DB=sqlite://localhost//tmp/phpunit.sqlite BROWSERTEST_OUTPUT_DIRECTORY=/tmp phpunit -c web/core/phpunit.xml.dist web/modules/custom web/modules/studio",
         "_comment_prune-engine-tier": [
             "flowdrop installs to web/modules/engine (see installer-paths) so the appliance image can",
             "cache that fast-moving tier as its own layer. When that mapping changed, composer installed",

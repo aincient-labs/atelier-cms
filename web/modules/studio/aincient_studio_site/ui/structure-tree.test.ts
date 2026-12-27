@@ -9,11 +9,9 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type { ChromeMenuLink, SiteStructure, StructureItem } from "@console/sdk";
+import { addressPart, structureDraftTree, type ChromeMenuLink, type SiteStructure, type StructureItem } from "@console/sdk";
 import { nestLink, outdentLink, reorderLink } from "./menu-tree";
 import {
-  appendPage,
-  cleanSegment,
   computePrefixes,
   flattenStructure,
   indexStructure,
@@ -22,7 +20,6 @@ import {
   placePage,
   placePages,
   sameStructure,
-  seedStructure,
   setSegment,
   type StructureDraftItem,
 } from "./structure-tree";
@@ -33,9 +30,9 @@ const item = (page: number, title: string, children: StructureItem[] = [], segme
   published: true,
   languages: ["en"],
   segments,
-  segment: cleanSegment(segments.en ?? title),
-  title_segment: cleanSegment(title),
-  address: `/${cleanSegment(title)}`,
+  segment: addressPart(segments.en ?? title),
+  title_segment: addressPart(title),
+  address: `/${addressPart(title)}`,
   children,
 });
 
@@ -50,16 +47,16 @@ const structure = (): SiteStructure => ({
   ],
 });
 
-const tree = (): StructureDraftItem[] => seedStructure(structure())!.tree;
+const tree = (): StructureDraftItem[] => structureDraftTree(structure().tree);
 
 /** A compact shape: page ids, nested where there are children. */
 type Shape = (number | [number, Shape])[];
 const shape = (t: StructureDraftItem[]): Shape => t.map((i) => (i.children.length ? [i.page, shape(i.children)] : i.page));
 
-describe("seedStructure", () => {
+describe("the draft tree", () => {
   it("keeps page ids, typed segments and order; drops the display fields", () => {
-    const seeded = seedStructure(structure());
-    expect(seeded?.tree[1]).toEqual({
+    const seeded = structureDraftTree(structure().tree);
+    expect(seeded[1]).toEqual({
       page: 2,
       segments: {},
       children: [
@@ -68,18 +65,13 @@ describe("seedStructure", () => {
       ],
     });
   });
-
-  it("is null for a site without a structure", () => {
-    expect(seedStructure(null)).toBeNull();
-    expect(seedStructure(undefined)).toBeNull();
-  });
 });
 
-describe("cleanSegment", () => {
+describe("addressPart", () => {
   it("lowercases, drops accents and joins the rest with single hyphens", () => {
-    expect(cleanSegment("  Web Design ")).toBe("web-design");
-    expect(cleanSegment("Über uns & mehr!")).toBe("uber-uns-mehr");
-    expect(cleanSegment("--")).toBe("");
+    expect(addressPart("  Web Design ")).toBe("web-design");
+    expect(addressPart("Über uns & mehr!")).toBe("uber-uns-mehr");
+    expect(addressPart("--")).toBe("");
   });
 });
 
@@ -146,17 +138,9 @@ describe("moves (menu-tree helpers over the structure)", () => {
   });
 });
 
-describe("appendPage / pathOfPage", () => {
-  it("appends a new page as the parent's last child", () => {
-    const next = appendPage(tree(), 2, 40);
-    expect(shape(next)).toEqual([1, [2, [21, 22, 40]], 3]);
-    expect(pathOfPage(next, 40)).toEqual([1, 2]);
-  });
-
-  it("parent 0 appends at the top level; a page already there stays put", () => {
-    expect(shape(appendPage(tree(), 0, 40))).toEqual([1, [2, [21, 22]], 3, 40]);
-    const t = tree();
-    expect(appendPage(t, 0, 21)).toBe(t);
+describe("pathOfPage", () => {
+  it("finds a page below others", () => {
+    expect(pathOfPage(tree(), 22)).toEqual([1, 1]);
   });
 });
 

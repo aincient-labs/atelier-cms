@@ -23,6 +23,8 @@
  * (to its authored label), it just isn't phrased as nicely.
  */
 
+import { toolName } from "./kit/words";
+
 export type StepKind = "work" | "plumbing";
 
 /**
@@ -132,21 +134,6 @@ const SUBAGENT_PHRASES: Record<string, [present: string, past: string]> = {
 const CAPABILITY_PREFIX = "aincient_flows_aincient_capability_";
 const SUBWORKFLOW_PREFIX = "flowdrop_workflow_executor_flowdrop_workflow_";
 
-/**
- * Owner words for a machine id: drop our module/plugin prefixes, swap the
- * underscores, sentence-case. Best effort, and only ever a FALLBACK — a phrase
- * from the maps above always wins.
- */
-function humanize(id: string): string {
-  const bare = id
-    .replace(/^aincient_flows_aincient_/, "")
-    .replace(/^aincient_flows_/, "")
-    .replace(/^aincient_/, "")
-    .replace(/_/g, " ")
-    .trim();
-  return bare ? bare.charAt(0).toUpperCase() + bare.slice(1) : id;
-}
-
 /** The step's authored label, tolerating a missing or non-string one. */
 function authoredLabel(step: StepInput): string {
   return typeof step.label === "string" ? step.label.trim() : "";
@@ -155,7 +142,7 @@ function authoredLabel(step: StepInput): string {
 /** A step with no known phrasing: use its authored label, never its machine id. */
 function fallback(step: StepInput): StepPhrase {
   const label = authoredLabel(step);
-  const text = label && label !== step.nodeTypeId ? label : humanize(step.nodeTypeId ?? label);
+  const text = label && label !== step.nodeTypeId ? label : toolName(step.nodeTypeId ?? label);
   return { present: text, past: text, kind: "work" };
 }
 
@@ -177,7 +164,7 @@ export function describeStep(step: StepInput): StepPhrase {
     const name = typeId.slice(CAPABILITY_PREFIX.length);
     const phrase = CAPABILITY_PHRASES[name];
     if (phrase) return { present: phrase[0], past: phrase[1], kind: "work" };
-    const text = humanize(name);
+    const text = toolName(name);
     return { present: text, past: text, kind: "work" };
   }
 
@@ -185,7 +172,7 @@ export function describeStep(step: StepInput): StepPhrase {
     const id = typeId.slice(SUBWORKFLOW_PREFIX.length);
     const phrase = SUBAGENT_PHRASES[id];
     if (phrase) return { present: phrase[0], past: phrase[1], kind: "work" };
-    const text = humanize(id);
+    const text = toolName(id);
     return { present: text, past: text, kind: "work" };
   }
 
@@ -195,7 +182,7 @@ export function describeStep(step: StepInput): StepPhrase {
     // a tidy trail, and this is the one row that must survive the turn ending.
     const kind: StepKind = failed ? "work" : "plumbing";
     if (!wiring) {
-      const text = authoredLabel(step) || humanize(typeId);
+      const text = authoredLabel(step) || toolName(typeId);
       return { present: text, past: text, kind };
     }
     return { present: wiring[0], past: wiring[1], kind };

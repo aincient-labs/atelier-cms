@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_chat\Controller;
 
+use Drupal\aincient_core\File\ImageUploadValidator;
+use Drupal\aincient_core\File\UploadRefusedException;
 use Drupal\aincient_core\Context\ContextStore;
 use Drupal\Core\Controller\ControllerBase;
 use Drupal\Core\File\FileUrlGeneratorInterface;
@@ -68,7 +70,7 @@ final class ContextController extends ControllerBase {
   public function attach(Request $request, string $thread_id): JsonResponse {
     $file = $request->files->get('file');
     if (!$file instanceof UploadedFile) {
-      return new JsonResponse(['error' => 'No file uploaded.'], 400);
+      return new JsonResponse(['error' => ImageUploadValidator::noFile($request, 'No file uploaded.', ContextStore::MAX_FILESIZE)], 400);
     }
 
     $uid = (int) $this->currentUser()->id();
@@ -81,6 +83,9 @@ final class ContextController extends ControllerBase {
       $entry = $isDocument
         ? $this->contextStore->storeDocument($file, $thread_id, NULL, $uid)
         : $this->contextStore->storeImage($file, $thread_id, NULL, $uid);
+    }
+    catch (UploadRefusedException $e) {
+      return new JsonResponse(['error' => $e->getMessage()], 422);
     }
     catch (\Throwable $e) {
       // The operator must see a clean rejection, not a 500 — and the underlying

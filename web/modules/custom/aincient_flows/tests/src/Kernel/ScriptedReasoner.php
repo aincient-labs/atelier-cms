@@ -34,10 +34,18 @@ final class ScriptedReasoner implements AincientReasonerInterface {
   public static array $requests = [];
 
   /**
+   * Called with the number of the request, before it is answered.
+   */
+  public static ?\Closure $onRequest = NULL;
+
+  /**
    * {@inheritdoc}
    */
   public function reasonRich(ReasonRequest $request): AincientReasonResult {
     self::$requests[] = $request;
+    if (self::$onRequest !== NULL) {
+      (self::$onRequest)(count(self::$requests));
+    }
     if (self::$script === []) {
       throw new \LogicException('ScriptedReasoner script exhausted: the loop reasoned more times than scripted.');
     }

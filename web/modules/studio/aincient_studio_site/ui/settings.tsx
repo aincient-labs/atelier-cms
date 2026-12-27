@@ -11,7 +11,7 @@ import "./styles.css";
  * stylesheet import is shared (Vite emits it once).
  *
  * EDITOR-ONLY: no agent, no `ToolUIs`. `Studio` is the rail — site email, the
- * privacy / consent lever (font delivery) and the Freeze & Live snapshots
+ * state of the brand fonts and the Freeze & Live snapshots
  * section — and `Preview` is the same live chrome the Navigation & Pages
  * studio renders, because the mail and font-delivery fields are chrome-draft
  * slices saved through the same merge.

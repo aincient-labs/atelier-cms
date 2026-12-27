@@ -22,6 +22,9 @@ import {
   type SiteStructure,
   type StructureDraftItem,
   type StructureMove,
+  safeAgain,
+  requestOnce,
+  ask,
 } from "@console/sdk";
 import { levelAt, moveLink, nestLink, outdentLink, reorderLink } from "./menu-tree";
 import { RedirectsLink } from "./room-links";
@@ -76,23 +79,9 @@ const ADD_URL = apiUrl("/structure/add-page");
 /** The reply of POST /structure/add-page. */
 export type AddedPage = { page: number; parent: number; edit_url: string; structure: SiteStructure };
 
-async function json<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, { credentials: "same-origin", ...init });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`);
-  return data as T;
-}
-
-const post = <T,>(url: string, body: unknown) =>
-  json<T>(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-
 /** What a draft tree would move, without writing (D-03's first step). */
 export function previewStructure(tree: StructureDraftItem[]): Promise<{ moves: StructureMove[]; error: string | null }> {
-  return post(PREVIEW_URL, { tree });
+  return ask(PREVIEW_URL, { json: { tree }, reads: true });
 }
 
 /** "Web design: /web-design → /services/web-design" — one line per moved address. */
@@ -753,9 +742,10 @@ function AddPageForm({
     setBusy(true);
     setError(null);
     try {
-      const res = await post<AddedPage>(ADD_URL, { title: t, parent });
+      const said = await requestOnce<AddedPage>(ADD_URL, { json: { title: t, parent } });
+      if (said.kind !== "ok") throw new Error(safeAgain(said));
       invalidatePageIndex();
-      onAdded(res, t);
+      onAdded(said.data, t);
     } catch (err) {
       setError(`Couldn’t add the page: ${err instanceof Error ? err.message : err}`);
       setBusy(false);
@@ -805,7 +795,7 @@ function UpdateAddresses({
     setBusy(true);
     setError(null);
     try {
-      const res = await json<{ nested: boolean; moves: StructureMove[] }>(UPDATE_URL);
+      const res = await ask<{ nested: boolean; moves: StructureMove[] }>(UPDATE_URL);
       setMoves(res.moves ?? []);
     } catch (e) {
       setError(`Couldn’t list the address changes: ${e instanceof Error ? e.message : e}`);
@@ -818,7 +808,7 @@ function UpdateAddresses({
     setBusy(true);
     setError(null);
     try {
-      const res = await post<{ moves: StructureMove[]; structure: SiteStructure }>(UPDATE_URL, {});
+      const res = await ask<{ moves: StructureMove[]; structure: SiteStructure }>(UPDATE_URL, { json: {}, limit: "long" });
       onUpdated(res.structure);
     } catch (e) {
       setError(`Couldn’t update the addresses: ${e instanceof Error ? e.message : e}`);

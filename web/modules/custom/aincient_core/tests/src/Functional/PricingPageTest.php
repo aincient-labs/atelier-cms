@@ -180,7 +180,7 @@ final class PricingPageTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('Our published rate');
     $this->assertSession()->elementExists(
       'css',
-      '[name="models[openai__gpt_4_1][choice]"][value="inherit"][checked]',
+      '[name="models[openai__gpt-4.1][choice]"][value="inherit"][checked]',
     );
     $this->assertSame([], $this->config(ModelPricing::CONFIG)->get('models'));
   }
@@ -216,7 +216,7 @@ final class PricingPageTest extends BrowserTestBase {
    */
   public function testAcceptingANameMatchStoresItAsAMatch(): void {
     $this->bind(['reasoning' => ['provider_id' => 'openai_compatible', 'model_id' => 'openai/gpt-4.1']]);
-    $key = 'openai_compatible__openai_gpt_4_1';
+    $key = 'openai_compatible__openai%2Fgpt-4.1';
 
     $this->drupalGet(self::PATH);
     $this->submitForm(["models[$key][choice]" => 'match_0'], 'Save configuration');
@@ -241,7 +241,7 @@ final class PricingPageTest extends BrowserTestBase {
    */
   public function testFreeWinsOutrightOverAnythingLeftInTheRateFields(): void {
     $this->bind(['reasoning' => ['provider_id' => 'ollama', 'model_id' => 'llama3.3']]);
-    $key = 'ollama__llama3_3';
+    $key = 'ollama__llama3.3';
 
     $this->drupalGet(self::PATH);
     $this->submitForm([
@@ -285,7 +285,7 @@ final class PricingPageTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('priced on this site, unused');
     $this->assertSession()->elementExists(
       'css',
-      '.ain-pricing__retired [name="models[_retired][mistral__mistral_large_latest][choice]"]',
+      '.ain-pricing__retired [name="models[mistral__mistral-large-latest][choice]"]',
     );
   }
 
@@ -300,7 +300,7 @@ final class PricingPageTest extends BrowserTestBase {
     $this->bind(['reasoning' => ['provider_id' => 'openai_compatible', 'model_id' => 'production-fast']]);
 
     $this->drupalGet(self::PATH);
-    $key = 'openai_compatible__production_fast';
+    $key = 'openai_compatible__production-fast';
     $this->submitForm([
       "models[$key][choice]" => 'custom',
       "models[$key][rates][input]" => '1.25',
@@ -337,7 +337,7 @@ final class PricingPageTest extends BrowserTestBase {
     ])->save();
 
     $this->drupalGet(self::PATH);
-    $key = 'openai_compatible__production_fast';
+    $key = 'openai_compatible__production-fast';
     $this->submitForm(["models[$key][choice]" => 'none'], 'Save configuration');
 
     $this->assertSame([], $this->config(ModelPricing::CONFIG)->get('models'));

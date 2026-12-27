@@ -21,12 +21,9 @@ afterEach(() => {
 function resolvesTo(status: "published" | "unpublished" | null) {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => ({
-      ok: true,
-      json: async () => ({
+    vi.fn(async () => new Response(JSON.stringify({
         item: { token: "entity:node:2", type: "node", label: "Home", status, thumb: null, description: null, edit_url: null },
-      }),
-    })),
+      }))),
   );
 }
 
@@ -78,11 +75,11 @@ function stubSearch(total: number) {
     vi.fn(async (url: string) => {
       calls.push(url);
       if (url.includes("/reference/resolve")) {
-        return { ok: true, json: async () => ({ item: page(2, "unpublished") }) };
+        return new Response(JSON.stringify({ item: page(2, "unpublished") }));
       }
       const limit = Number(new URL(url, "http://x").searchParams.get("limit") ?? 50);
       const rows = Array.from({ length: Math.min(total, limit) }, (_, i) => page(i + 1, i === 0 ? "unpublished" : "published"));
-      return { ok: true, json: async () => ({ items: rows }) };
+      return new Response(JSON.stringify({ items: rows }));
     }),
   );
   return calls;
@@ -138,14 +135,16 @@ describe("ReferenceField drafts and picker", () => {
     const realFetch = globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<unknown>;
     vi.stubGlobal("fetch", (u: string, init?: RequestInit) => {
       init?.signal?.addEventListener("abort", () => aborted.push(true));
-      return realFetch(u, init);
+      return u.includes("q=pa") ? new Promise(() => {}) : realFetch(u, init);
     });
     render(<ReferenceField label="Block" value="" onChange={() => {}} types={["block"]} />);
     fireEvent.click(screen.getByRole("button", { name: /Choose an item/ }));
     await screen.findByText(/Page 1/);
     fireEvent.change(screen.getByPlaceholderText("Search…"), { target: { value: "pa" } });
     await act(async () => new Promise((r) => setTimeout(r, 250)));
-    expect(aborted.length).toBeGreaterThan(0);
+    expect(aborted.length).toBe(0);
+    fireEvent.change(screen.getByPlaceholderText("Search…"), { target: { value: "x" } });
+    expect(aborted.length).toBe(1);
   });
 });
 
@@ -165,15 +164,12 @@ function stubIndex() {
     "fetch",
     vi.fn(async (url: string) => {
       calls.push(url);
-      if (url.includes("/reference/pages")) return { ok: true, json: async () => ({ pages: INDEX }) };
+      if (url.includes("/reference/pages")) return new Response(JSON.stringify({ pages: INDEX }));
       const token = new URL(url, "http://x").searchParams.get("token");
       const p = INDEX.find((x) => x.token === token);
-      return {
-        ok: true,
-        json: async () => ({
+      return new Response(JSON.stringify({
           item: p ? { token: p.token, type: "node", label: p.title, description: p.address, thumb: null, status: p.published ? "published" : "unpublished", edit_url: "/node/" + p.page + "/edit", meta: {} } : null,
-        }),
-      };
+        }));
     }),
   );
   return calls;

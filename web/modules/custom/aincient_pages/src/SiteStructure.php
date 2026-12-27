@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\aincient_pages;
 
 use Aincient\PageModel\ReservedAliases;
+use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
@@ -13,6 +14,7 @@ use Drupal\path_alias\AliasRepositoryInterface;
 use Drupal\pathauto\AliasCleanerInterface;
 use Drupal\pathauto\AliasUniquifierInterface;
 use Drupal\pathauto\PathautoGeneratorInterface;
+use Drupal\redirect\RedirectPrefixList;
 
 /**
  * The site structure: one place for every page, and the address rule.
@@ -64,6 +66,8 @@ final class SiteStructure {
     private readonly ?AliasCleanerInterface $aliasCleaner = NULL,
     private readonly ?AliasUniquifierInterface $aliasUniquifier = NULL,
     private readonly ?AliasRepositoryInterface $aliasRepository = NULL,
+    private readonly ?Connection $database = NULL,
+    private readonly ?RedirectPrefixList $redirectPrefixes = NULL,
   ) {}
 
   /**
@@ -191,7 +195,7 @@ final class SiteStructure {
    * every language it has. `segments` keeps only typed segments; an empty
    * one follows the title.
    *
-   * @return array{nested: bool, langcode: string, tree: list<array<string, mixed>>}
+   * @return array{nested: bool, langcode: string, version: string, tree: list<array<string, mixed>>}
    */
   public function view(string $langcode): array {
     $tree = $this->tree();
@@ -229,8 +233,16 @@ final class SiteStructure {
     return [
       'nested' => $this->nested(),
       'langcode' => $langcode,
+      'version' => $this->version(),
       'tree' => $decorate($tree),
     ];
+  }
+
+  /**
+   * Which pages sit where, under which typed segments: changes with them.
+   */
+  public function version(): string {
+    return hash('xxh128', (string) json_encode($this->tree()));
   }
 
   /**
@@ -552,15 +564,16 @@ final class SiteStructure {
 
   /**
    * Put a page last under $parent (0 = top level). Used for a brand-new page,
-   * which has no address to move yet ("Add page here").
+   * which has no address to move yet ("Add page here"). FALSE: there is no such
+   * parent.
    */
-  public function placeUnder(ContentEntityInterface $node, int $parent): void {
+  public function placeUnder(ContentEntityInterface $node, int $parent): bool {
     $this->place($node);
     $index = $this->linkIndex();
     $link = $index[(int) $node->id()] ?? NULL;
     $parentLink = $parent ? ($index[$parent] ?? NULL) : NULL;
     if ($link === NULL || ($parent && $parentLink === NULL)) {
-      return;
+      return FALSE;
     }
     $plugin = $parentLink ? 'menu_link_content:' . $parentLink->uuid() : '';
     $weights = array_map(static fn($l) => (int) $l->get('weight')->value, array_filter(
@@ -572,6 +585,7 @@ final class SiteStructure {
     $link->save();
     $this->reset();
     $this->realias([(int) $node->id()]);
+    return TRUE;
   }
 
   private function linkTitle(ContentEntityInterface $node): string {
@@ -774,6 +788,7 @@ final class SiteStructure {
 
     $moved = $this->diff($before, $after);
     $this->realias(array_values(array_unique(array_column($moved, 'page'))));
+    $this->redirectsAfterCommit($moved);
     return $moved;
   }
 
@@ -892,9 +907,37 @@ final class SiteStructure {
    */
   public function applyNested(): array {
     $moved = $this->previewNested();
+    $was = $this->nested();
     $this->state->set(self::STATE_NESTED, TRUE);
-    $this->realias(array_values(array_unique(array_column($moved, 'page'))));
+    try {
+      $this->realias(array_values(array_unique(array_column($moved, 'page'))));
+    }
+    catch (\Throwable $e) {
+      // Offered again, for the pages that are left.
+      $this->state->set(self::STATE_NESTED, $was);
+      throw $e;
+    }
     return $moved;
+  }
+
+  /**
+   * Say that the old addresses redirect once every visitor can see that.
+   *
+   * One who came during the publish noted "no redirects under this prefix",
+   * and that note never expires.
+   *
+   * @param list<array{page: int, langcode: string, title: string, from: string, to: string}> $moved
+   */
+  private function redirectsAfterCommit(array $moved): void {
+    $prefixes = $this->redirectPrefixes;
+    if ($prefixes === NULL || !$moved || !$this->database?->inTransaction()) {
+      return;
+    }
+    $this->database->transactionManager()->addPostTransactionCallback(static function (bool $success) use ($prefixes, $moved): void {
+      foreach ($success ? $moved : [] as $move) {
+        $prefixes->registerNewSource(ltrim($move['from'], '/'));
+      }
+    });
   }
 
   // ---------------------------------------------------------------------------

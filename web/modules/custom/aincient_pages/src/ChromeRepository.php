@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_pages;
 
+use Drupal\Core\Config\Config;
 use Drupal\Core\Config\ConfigFactoryInterface;
 
 /**
@@ -80,6 +81,7 @@ final class ChromeRepository {
 
   public function __construct(
     private readonly ConfigFactoryInterface $configFactory,
+    private readonly LockedConfig $locked,
   ) {}
 
   /** Validated header layout settings, every key present (defaults filled). */
@@ -146,31 +148,32 @@ final class ChromeRepository {
    * @return string[]
    */
   public function update(array $changes): array {
-    $config = $this->configFactory->getEditable(self::CONFIG);
-    $applied = [];
-    foreach (['header', 'footer'] as $section) {
-      $incoming = $changes[$section] ?? NULL;
-      if (!is_array($incoming)) {
-        continue;
-      }
-      $current = $config->get($section);
-      $current = is_array($current) ? $current : [];
-      foreach ($incoming as $key => $value) {
-        $coerced = $this->coerce($section, $key, $value);
-        if ($coerced === NULL) {
+    return $this->locked->change(self::CONFIG, function (Config $config) use ($changes): array {
+      $applied = [];
+      foreach (['header', 'footer'] as $section) {
+        $incoming = $changes[$section] ?? NULL;
+        if (!is_array($incoming)) {
           continue;
         }
-        if (($current[$key] ?? NULL) !== $coerced) {
-          $applied[] = $section . '.' . $key . ' → ' . $this->render($coerced);
+        $current = $config->get($section);
+        $current = is_array($current) ? $current : [];
+        foreach ($incoming as $key => $value) {
+          $coerced = $this->coerce($section, $key, $value);
+          if ($coerced === NULL) {
+            continue;
+          }
+          if (($current[$key] ?? NULL) !== $coerced) {
+            $applied[] = $section . '.' . $key . ' → ' . $this->render($coerced);
+          }
+          $current[$key] = $coerced;
         }
-        $current[$key] = $coerced;
+        $config->set($section, $current);
       }
-      $config->set($section, $current);
-    }
-    if ($applied) {
-      $config->save();
-    }
-    return $applied;
+      if ($applied) {
+        $config->save();
+      }
+      return $applied;
+    });
   }
 
   /**

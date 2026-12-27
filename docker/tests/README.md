@@ -70,6 +70,20 @@ E2E_BASE_IMAGE=aincient/cms:dev ./upgrade-floor-e2e.sh  # reuse a prebuilt image
 > The base image must carry the **current** `converge.sh` — a prebuilt image from before the
 > guards exists will pass scenario 3 and silently skip the refusals.
 
+## Integration — `turn-cut-off.sh` (chat turns that are cut off, and ten at once)
+
+The real image with a stand-in model (`model_stub.py`, which can hold its answers): an ordinary turn, its number again,
+withdraw and Stop; ten at once, where the eleventh hears "busy" while pages and Save still answer; then the container
+and the database are killed in the middle of a turn. Each says that it broke off, nothing starts again, and the
+conversation goes on. `NEW_IMAGE=atelier-cms:review HTTP_PORT=8296 bash docker/tests/turn-cut-off.sh`
+
+## Integration — `update-cut-off.sh` (the update killed at every step)
+
+A released image with content, then the candidate, killed while the backup is written, in the
+updates, at the health check and in the rollback; also no room for the backup, maintenance
+mode on, and an empty database beside backups. `GROUP=early|late|other` or one part of them (see the script's head), side by side on the
+farm (`cms-review-docker`, tests `cut-*`).
+
 ## Integration — `upgrade-from-released.sh` (a REAL old site upgrading to this build)
 
 The gap every other upgrade suite has by construction: `smoke.sh` upgrades an image to
@@ -132,11 +146,11 @@ HOP_NO_TEARDOWN=1 ./published-hops-e2e.sh  # leave the last stack up to inspect
 
 ## CI
 
-`.github/workflows/ci.yml` runs all three suites as parallel jobs on push / PR to
+`.github/workflows/ci.yml` runs these as parallel jobs on a PR to
 `main`:
 
 ```
-composer test            # php-tests       — agent loop + Commands (Kernel, sqlite)
+tools/lane/run.sh        # php-tests       — PHPUnit on PostgreSQL (from release/atelier-overlay/)
 docker/tests/run.sh      # converge-unit   — converge logic (bats, mock drush)
 docker/tests/smoke.sh    # appliance-smoke — real container: install/upgrade/rollback
 ```

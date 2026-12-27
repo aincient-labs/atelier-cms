@@ -38,30 +38,9 @@ final class ConsentSettingsTest extends KernelTestBase {
   }
 
   public function testBannerSilentOnFreshInstall(): void {
-    // Out of the box the default typefaces (Fraunces + Schibsted Grotesk) are
-    // BUNDLED and self-hosted via the always-on brand-fonts library — nothing
-    // leaves the origin, so no non-essential category is active and no banner
-    // shows. The honest default is silence, not consent theatre.
-    $this->assertFalse($this->consent()->isActive());
-    $this->assertFalse($this->categoryById('fonts')['active']);
-  }
-
-  public function testBannerActiveUnderGoogleDelivery(): void {
-    // The banner is honest: it appears only once a live third-party request
-    // exists. The bundled defaults and curated pairings (0513) make none, so the
-    // operator must add a custom Google-delivered font → fonts goes live → banner.
-    $this->brand()->update([], ['Roboto'], BrandRepository::DELIVERY_GOOGLE);
-    $this->assertTrue($this->consent()->isActive());
-
-    $fonts = $this->categoryById('fonts');
-    $this->assertTrue($fonts['active']);
-    $this->assertFalse($fonts['required']);
-  }
-
-  public function testBannerSilentForACuratedPairing(): void {
-    // The Editorial pairing ships with the module (0513): no Google request even
-    // under Google delivery, so no banner.
-    $this->brand()->update([], ['Playfair Display', 'Lora'], BrandRepository::DELIVERY_GOOGLE);
+    // Fonts always come from the site itself (0663), so nothing leaves the
+    // origin, no non-essential category is active and no banner shows. The
+    // honest default is silence, not consent theatre.
     $this->assertFalse($this->consent()->isActive());
   }
 
@@ -71,14 +50,6 @@ final class ConsentSettingsTest extends KernelTestBase {
     $this->config('system.site')->set('uuid', 'site-b')->save();
     $this->assertNotSame($a, $this->consent()->cookieName());
     $this->assertStringNotContainsString('site-b', $this->consent()->cookieName(), 'The uuid itself is not exposed.');
-  }
-
-  public function testBannerSilentUnderSelfHost(): void {
-    // Self-host (with nothing vendored) makes no third-party request, so no
-    // non-essential category is active → no banner theatre.
-    $this->brand()->update([], NULL, BrandRepository::DELIVERY_SELFHOST);
-    $this->assertFalse($this->consent()->isActive());
-    $this->assertFalse($this->categoryById('fonts')['active']);
   }
 
   public function testNecessaryIsAlwaysRequiredAndPlaceholdersInactive(): void {
@@ -97,7 +68,7 @@ final class ConsentSettingsTest extends KernelTestBase {
     $this->assertSame($this->container->get('aincient_pages.consent')->cookieName(), $config['cookie']);
     $this->assertStringStartsWith(ConsentSettings::COOKIE . '_', $config['cookie'], 'Scoped per site (0513).');
     $ids = array_column($config['categories'], 'id');
-    $this->assertSame(['necessary', 'fonts', 'analytics', 'embeds'], $ids);
+    $this->assertSame(['necessary', 'analytics', 'embeds'], $ids);
   }
 
   /**

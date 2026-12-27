@@ -16,8 +16,7 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
  *
  * Runs against the REAL bundle (aincient_core/docs, synced from the website), so
  * a docs rewrite that stops answering the questions users actually ask fails
- * here. On PostgreSQL (the gate) this exercises native full-text search; on
- * SQLite the PHP fallback.
+ * here.
  */
 #[Group('aincient_core')]
 #[RunTestsInSeparateProcesses]
@@ -59,6 +58,10 @@ final class DocsSearchTest extends KernelTestBase {
     $carousel = array_values(array_filter($chunks, static fn(array $c): bool => $c['heading'] === 'Show artwork one image at a time'));
     $this->assertCount(1, $carousel);
     $this->assertSame(DocsCorpus::BASE_URL . '/components#show-artwork-one-image-at-a-time', $carousel[0]['url']);
+
+    // A page in a folder, and the folder's own page.
+    $this->assertSame(DocsCorpus::BASE_URL . '/components/slides', $docs->page('/docs/components/slides')['url'] ?? NULL);
+    $this->assertSame(DocsCorpus::BASE_URL . '/components', $docs->page('components')['url'] ?? NULL);
 
     $page = $docs->page('https://aincient-labs.com/docs/quickstart#upgrade');
     $this->assertNotNull($page);

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   groupByProvider,
-  humanizeProvider,
   isBuiltInProvider,
   kindRegime,
   orderedKinds,
@@ -19,11 +18,6 @@ describe("provider provenance", () => {
     expect(isBuiltInProvider("")).toBe(true);
     expect(isBuiltInProvider(undefined)).toBe(true);
     expect(isBuiltInProvider("atelier_test_pack")).toBe(false);
-  });
-
-  it("humanizes a module name for the group header", () => {
-    expect(humanizeProvider("atelier_test_pack")).toBe("Atelier test pack");
-    expect(humanizeProvider("acme")).toBe("Acme");
   });
 
   it("groups built-ins first with no label, add-ons after under humanized headers", () => {
