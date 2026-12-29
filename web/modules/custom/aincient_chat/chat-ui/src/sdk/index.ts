@@ -307,6 +307,7 @@ export {
   setPendingFonts,
   getPendingFonts,
   getBrandPaint,
+  getBrandPreset,
   clearBrandGlimpse,
   reloadPreview as reloadBrandPreview,
   subscribePreviewReload as subscribeBrandPreviewReload,
@@ -341,7 +342,7 @@ export { GoingLiveDialog } from "../going-live";
 // The Identity command surface (plans/studio-commands.md P1): core-owned so the
 // adapter applies preview frames before the studio chunk loads; the studio
 // exports it as `Commands` and feeds `step_token` its palette ramps.
-export { applyBrandPreviewOps, brandCommands, setBrandRampContext } from "../brand-preview-ops";
+export { applyBrandPreset, applyBrandPreviewOps, brandCommands, setBrandRampContext } from "../brand-preview-ops";
 export type { BrandPreviewPayload, BrandCommand, BrandRampContext } from "../brand-preview-ops";
 
 // Sealing a thread from a rail's own Publish (Identity's compound publish seals

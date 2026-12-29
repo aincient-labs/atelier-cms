@@ -381,6 +381,7 @@ function DictateButton() {
       type="button"
       className={"ain-composer__mic" + (active ? " ain-composer__mic--active" : "")}
       aria-label={active ? "Stop dictation" : "Dictate"}
+      title={active ? undefined : "Dictate. Your browser turns speech into text; some browsers, such as Chrome, send the sound to their maker for that."}
       aria-pressed={active}
       onClick={() => (active ? composer.stopDictation() : composer.startDictation())}
     >

@@ -124,6 +124,7 @@
   border-radius: var(--ain-radius-md);
 }
 .ain-design-system-pick__preset:hover { border-color: var(--ain-color-text); }
+.ain-design-system-pick__preset[aria-pressed="true"] { border-color: var(--ain-color-text); background: var(--ain-color-surface-raised); }
 .ain-design-system-pick__preset:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
 .ain-design-system-pick__preset:disabled { cursor: progress; filter: saturate(.3); }
 .ain-design-system-pick__presetswatches { display: inline-flex; }

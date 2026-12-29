@@ -21,6 +21,8 @@ import {
   subscribeMedia,
   subscribeRoom,
   acceptOf,
+  guardedLeave,
+  setPageDirty,
 } from "@console/sdk";
 import { FocalPicker, type Focal } from "./focal-picker";
 
@@ -62,6 +64,8 @@ export function MediaStudio({ onClose: _onClose }: { onClose: () => void }) {
   const loadedId = useRef(detail?.id);
 
   useEffect(() => {
+    // Closed: what was typed and not saved is gone, also when the same item opens again.
+    if (!detail) loadedId.current = undefined;
     if (detail && detail.id !== loadedId.current) {
       loadedId.current = detail.id;
       setName(detail.name);
@@ -113,7 +117,11 @@ export function MediaStudio({ onClose: _onClose }: { onClose: () => void }) {
 
   const focalMoved =
     !!detail && !!focal && !!detail.focal && (focal.x !== detail.focal.x || focal.y !== detail.focal.y);
-  const dirty = !!detail && (name !== detail.name || alt !== detail.alt || focalMoved);
+  const dirty = !!detail && (name.trim() !== detail.name.trim() || alt.trim() !== detail.alt.trim() || focalMoved);
+  // What is typed lives only in this form: every way off it asks first.
+  const leaves = detail?.name || "This picture";
+  useEffect(() => setPageDirty(dirty, dirty ? `“${leaves}”` : null), [dirty, leaves]);
+  useEffect(() => () => setPageDirty(false), []);
   // The SHELF (browse) room and the id-less "new image" room have nothing loaded
   // yet — their hints invite a pick / a prompt rather than a skeleton that
   // never fills.
@@ -227,7 +235,7 @@ export function MediaStudio({ onClose: _onClose }: { onClose: () => void }) {
             {!isShelfRoom && (
               <Button
                 type="button"
-                onClick={() => consoleNav.enterRoom({ kind: "shelf" })}
+                onClick={() => guardedLeave(() => consoleNav.enterRoom({ kind: "shelf" }))}
                 title="Back to the Library"
               >
                 <ArrowLeftIcon />

@@ -5,12 +5,19 @@ declare(strict_types=1);
 namespace Drupal\Tests\aincient_pages\Kernel;
 
 use Drupal\aincient_pages\BlockStore;
+use Drupal\aincient_pages\Exception\RevisionConflictException;
 use Drupal\aincient_pages\PageStore;
+use Drupal\aincient_pages\WorkingCopy\LockedRead;
+use Drupal\Core\Database\Database;
+use Drupal\Core\Entity\EntityStorageInterface;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\field\Entity\FieldConfig;
 use Drupal\field\Entity\FieldStorageConfig;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\media\Entity\MediaType;
+use Drupal\media\MediaInterface;
 use Drupal\node\Entity\NodeType;
+use Drupal\Tests\user\Traits\UserCreationTrait;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
@@ -29,6 +36,7 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 final class BlockStoreTest extends KernelTestBase {
 
   use EditorialWorkflowTestTrait;
+  use UserCreationTrait;
 
   protected static $modules = [
     'system', 'user', 'field', 'text', 'file', 'image', 'media', 'node', 'workflows', 'content_moderation', 'aincient_core', 'atelier', 'aincient_pages',
@@ -121,6 +129,65 @@ final class BlockStoreTest extends KernelTestBase {
     // An explicit token is kept as-is; a zero id is dropped.
     $this->assertSame('block:42', $clean['sections'][4]['props']['ref']);
     $this->assertArrayNotHasKey('ref', $clean['sections'][5]['props']);
+  }
+
+  /**
+   * Two saves in the same instant: the second waits for the first, and only
+   * then looks at which version is the newest. A reader does not wait.
+   */
+  public function testASaveWaitsForTheOneBeforeIt(): void {
+    $this->setUpCurrentUser([], ['use aincient_editorial transition create_new_draft']);
+    $block = ['title' => 'Call to action', 'sections' => [['component' => 'heading', 'props' => ['text' => 'Hello']]]];
+    $id = $this->blocks()->store($block);
+    // Live: a draft beside it writes nothing to the block's own row, so only
+    // the lock makes it wait.
+    $this->container->get('entity_type.manager')->getStorage('media')->load($id)->set('moderation_state', 'published')->save();
+    $base = $this->blocks()->loadLatest($id)['base_vid'];
+    $versions = fn (): int => (int) $this->container->get('database')->query('SELECT COUNT(*) FROM {media_revision} WHERE [mid] = :id', [':id' => $id])->fetchField();
+    $before = $versions();
+
+    Database::addConnectionInfo('block_second', 'default', Database::getConnectionInfo('default')['default']);
+    $second = Database::getConnection('default', 'block_second');
+    $first = $second->startTransaction();
+    $second->query('SELECT [mid] FROM {media} WHERE [mid] = :id FOR UPDATE', [':id' => $id])->fetchField();
+
+    $this->container->get('database')->query("SET lock_timeout = '300ms'");
+    $waited = FALSE;
+    try {
+      $this->blocks()->saveDraft($block, $id, NULL, $base);
+    }
+    catch (\Throwable $e) {
+      $waited = str_contains($e->getMessage(), 'lock timeout') && str_contains($e->getMessage(), 'FOR UPDATE');
+    }
+    $this->assertTrue($waited, 'A save waits while another one of the same block is at it.');
+    $this->assertSame($before, $versions(), 'Nothing of it was kept.');
+    $this->assertSame($base, $this->blocks()->loadLatest($id)['base_vid']);
+
+    $first->rollBack();
+    $saved = $this->blocks()->saveDraft($block, $id, NULL, $base);
+    $this->assertGreaterThan($base, $saved['base_vid'] ?? 0);
+    $this->expectException(RevisionConflictException::class);
+    $this->blocks()->saveDraft($block, $id, NULL, $base);
+  }
+
+  /**
+   * A reader can put an old copy in the shared cache while a save holds the
+   * row: it is read again until it is the one in the tables.
+   */
+  public function testAnOldCachedCopyIsReadAgain(): void {
+    $id = $this->blocks()->store(['title' => 'One', 'sections' => []]);
+    $manager = $this->container->get('entity_type.manager');
+    $now = $manager->getStorage('media')->load($id);
+    $old = $this->createMock(MediaInterface::class);
+    $old->method('getRevisionId')->willReturn(0);
+    $storage = $this->createMock(EntityStorageInterface::class);
+    $storage->expects($this->exactly(3))->method('load')->willReturnOnConsecutiveCalls($old, $old, $now);
+    $storage->expects($this->exactly(3))->method('resetCache');
+    $cached = $this->createMock(EntityTypeManagerInterface::class);
+    $cached->method('getStorage')->willReturn($storage);
+    $cached->method('getDefinition')->willReturn($manager->getDefinition('media'));
+    $cached->method('hasDefinition')->willReturn(FALSE);
+    (new LockedRead($this->container->get('database'), $cached))->read('media', (int) $id);
   }
 
   /**

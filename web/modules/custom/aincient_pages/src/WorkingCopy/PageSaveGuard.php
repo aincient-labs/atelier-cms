@@ -40,11 +40,6 @@ final class PageSaveGuard {
    */
   private const BOOKKEEPING = [UsageIndex::FIELD, 'field_revision_coauthors'];
 
-  /**
-   * How often a read that got an old cached copy is repeated.
-   */
-  private const READS = 5;
-
   public function __construct(
     private readonly Connection $database,
     private readonly ?Lineage $lineage,
@@ -73,10 +68,7 @@ final class PageSaveGuard {
     }
     $transaction = $this->database->startTransaction();
     $this->lock($nid);
-    $this->readCurrent('node', $nid);
-    foreach ($this->stateIds($nid) as $id) {
-      $this->readCurrent('content_moderation_state', $id);
-    }
+    $this->locked()->read('node', $nid);
     return $transaction;
   }
 
@@ -94,10 +86,7 @@ final class PageSaveGuard {
    */
   public function undo(Transaction $transaction, int $nid): void {
     $transaction->rollBack();
-    $this->entityTypeManager->getStorage('node')->resetCache([$nid]);
-    if ($this->entityTypeManager->hasDefinition('content_moderation_state') && $ids = $this->stateIds($nid)) {
-      $this->entityTypeManager->getStorage('content_moderation_state')->resetCache($ids);
-    }
+    $this->locked()->forget('node', $nid);
   }
 
   /**
@@ -465,50 +454,14 @@ final class PageSaveGuard {
       throw $refusal;
     }
     $states = $this->entityTypeManager->getStorage('content_moderation_state');
-    for ($try = 0; $try < self::READS; $try++) {
+    for ($try = 0; $try < LockedRead::READS; $try++) {
       $state = ContentModerationState::loadFromModeratedEntity($revision);
-      if ($state === NULL || !$state->isDefaultRevision() || (int) $state->getRevisionId() === $this->currentVid('content_moderation_state', (int) $state->id())) {
+      if ($state === NULL || !$state->isDefaultRevision() || (int) $state->getRevisionId() === $this->locked()->currentVid('content_moderation_state', (int) $state->id())) {
         return;
       }
       $states->resetCache([$state->id()]);
     }
     throw new RevisionConflictException((int) $revision->getRevisionId(), $this->defaultVid((int) $revision->id()));
-  }
-
-  /**
-   * Load an entity as the tables have it now, and leave that copy in this
-   * request's memory for core to use.
-   *
-   * A reader can put an old copy in the shared cache just after a save
-   * cleared it, even while this lock is held. Saves built on that copy are
-   * refused, and a refused save clears nothing: the page would stay stuck.
-   */
-  private function readCurrent(string $type, int $id): void {
-    $storage = $this->entityTypeManager->getStorage($type);
-    for ($try = 0; $try < self::READS; $try++) {
-      $storage->resetCache([$id]);
-      $entity = $storage->load($id);
-      if ($entity === NULL || (int) $entity->getRevisionId() === $this->currentVid($type, $id)) {
-        return;
-      }
-    }
-  }
-
-  private function currentVid(string $type, int $id): int {
-    $definition = $this->entityTypeManager->getDefinition($type);
-    return (int) $this->database->select($definition->getBaseTable(), 'b')
-      ->fields('b', [$definition->getKey('revision')])
-      ->condition('b.' . $definition->getKey('id'), $id)
-      ->execute()
-      ->fetchField();
-  }
-
-  /**
-   * @return list<int>
-   *   The page's moderation records: one, normally.
-   */
-  private function stateIds(int $nid): array {
-    return array_map('intval', $this->database->query("SELECT DISTINCT [id] FROM {content_moderation_state_field_data} WHERE [content_entity_type_id] = 'node' AND [content_entity_id] = :nid", [':nid' => $nid])->fetchCol());
   }
 
   /**
@@ -524,6 +477,10 @@ final class PageSaveGuard {
   private function defaultVid(int $nid): ?int {
     $vid = $this->database->query('SELECT [vid] FROM {node} WHERE [nid] = :nid', [':nid' => $nid])->fetchField();
     return $vid === FALSE ? NULL : (int) $vid;
+  }
+
+  private function locked(): LockedRead {
+    return new LockedRead($this->database, $this->entityTypeManager);
   }
 
   private function lock(int $nid): void {

@@ -21,7 +21,7 @@ import { SettingsStudio } from "./settings-studio";
 const link = (id: number, title: string): ChromeMenuLink => ({ id, title, url: `/${title}`, enabled: true, children: [] });
 const page = (id: number, title: string, children: StructureItem[] = []): StructureItem => ({ page: id, title, published: true, languages: ["en"], segments: {}, segment: title, title_segment: title, address: `/${title}`, children });
 
-/** The site: refuses a menu or a structure made from an older one, as ChromeController does. */
+/** The site: refuses a menu, a structure or a setting made from an older one, as ChromeController does. */
 let site: ChromeManifest;
 let next: number;
 let bodies: Record<string, unknown>[];
@@ -37,6 +37,8 @@ function save(body: any): [number, unknown] {
   const whole = { ...body.menus, ...(body.structure ? { structure: body.structure } : {}) };
   const current: Record<string, string> = { ...now.menu_versions, structure: now.structure.version };
   if (Object.keys(whole).some((key) => body.versions[key] !== current[key])) return [409, { ...now, error: "changed", code: "changed" }];
+  for (const [now, sent, from] of [[site.identity.site, body.identity?.site, body.from.site], [site.chrome.header, body.chrome?.header, body.from.header], [site.chrome.footer, body.chrome?.footer, body.from.footer]] as Record<string, unknown>[][])
+    for (const key of Object.keys(sent ?? {})) if (now[key] !== from[key] && now[key] !== sent[key]) return [409, { ...state(), error: "changed", code: "changed" }];
   for (const [menu, links] of Object.entries(body.menus ?? {})) site.menus[menu as "main"] = stored(links as ChromeMenuLink[]);
   Object.assign(site.identity.site, body.identity?.site);
   for (const section of ["header", "footer"] as const) Object.assign(site.chrome[section], body.chrome?.[section]);
@@ -230,6 +232,28 @@ it("says so when a publish finds that my change elsewhere has nothing to sit on"
   await press("Publish");
   expect(site.identity.site.mail).toBe("b@example.com");
   expect(screen.getByText(/your change to it is gone: “About”/)).toBeTruthy();
+});
+
+it("a setting somebody else changed meanwhile is shown with theirs, and published on the second click", async () => {
+  await open("settings");
+  type("ben@example.com");
+  site.identity.site.mail = "anna@example.com";
+  await press("Publish");
+  expect(site.identity.site.mail).toBe("anna@example.com");
+  expect(screen.getByText(/Also changed by somebody else: “site email” \(theirs: anna@example.com\)\. Yours is shown/)).toBeTruthy();
+  await press("Publish");
+  expect(site.identity.site.mail).toBe("ben@example.com");
+  expect(screen.queryByText(/Also changed by somebody else/)).toBeNull();
+});
+
+it("a setting somebody else changed can be left as theirs", async () => {
+  await open("settings");
+  type("ben@example.com");
+  site.identity.site.mail = "anna@example.com";
+  await press("Publish");
+  await press("Discard");
+  expect(getChromeDraft()!.identity.site.mail).toBe("anna@example.com");
+  expect(hasUnsavedChrome()).toBe(false);
 });
 
 it("shows a page of somebody else by its title when it has to be looked over", async () => {

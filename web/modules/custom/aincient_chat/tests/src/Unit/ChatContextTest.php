@@ -67,6 +67,14 @@ final class ChatContextTest extends UnitTestCase {
    */
   public function testBrandMenuAndPicture(): void {
     $this->assertSame("- --primary = #112233\n- web fonts loaded: Inter", $this->variables(['brand_context' => ['overrides' => ['--primary' => '#112233'], 'fonts' => ['Inter']]])['live_preview_state']);
+    $preset = fn(mixed $preset): string => $this->variables(['brand_context' => ['overrides' => ['--primary' => '#112233'], 'preset' => $preset]])['live_preview_state'];
+    $this->assertStringStartsWith('- starting preset: the user picked "Editorial"', $preset(['label' => 'Editorial', 'changed' => 0]));
+    $this->assertStringNotContainsString('changed since', $preset(['label' => 'Editorial', 'changed' => 0]));
+    $this->assertStringContainsString('2 of its values were changed since', $preset(['label' => 'Editorial', 'changed' => 2]));
+    $this->assertStringEndsWith("\n- --primary = #112233", $preset(['label' => 'Editorial', 'changed' => 0]));
+    foreach (['x', [], ['label' => ''], ['label' => ['x']], ['label' => "a\nb"]] as $bad) {
+      $this->assertSame('- --primary = #112233', $preset($bad));
+    }
     $state = $this->variables(['chrome_context' => [
       'identity' => ['guidelines' => ['name' => 'A', 'tone' => 'calm'], 'footer_note' => 'n'],
       'menus' => ['main' => [['title' => 'Home', 'url' => '/', 'enabled' => TRUE]], 'footer' => []],

@@ -41,7 +41,7 @@ NEW_IMAGE="${NEW_IMAGE:-atelier-cms:candidate}"
 
 export HASH_SALT="fromreleased-$(openssl rand -hex 16)"
 export HTTP_PORT="${HTTP_PORT:-8099}"
-COMPOSE=(docker compose -p atelier-fromreleased -f "$DOCKER_DIR/compose.yaml")
+COMPOSE=(docker compose -p "${PROJECT:-atelier-fromreleased}" -f "$DOCKER_DIR/compose.yaml")
 
 ok()  { printf '  \033[32mok\033[0m   %s\n' "$*"; }
 bad() { printf '  \033[31mFAIL\033[0m %s\n' "$*"; exit 1; }
@@ -260,6 +260,14 @@ got=$(drush php:eval '
 ' 2>&1 | sed -n 's/.*ROLE=//p' | tail -1)
 [ "$got" = "kept,in it,kept" ] || bad "roles after the upgrade: '$got' (own role, its account, permission added to ours)"
 ok "the owner's own role, its account and a permission added to ours are kept"
+# A right the release gives to our roles arrives in them, and only in them (0676).
+got=$(drush php:eval '
+  $out = [];
+  foreach (["content_editor", "content_reviewer", "shop_staff"] as $id) { $out[] = \Drupal\user\Entity\Role::load($id)->hasPermission("edit any block media") ? "may" : "may not"; }
+  print "BLOCKS=" . implode(",", $out);
+' 2>&1 | sed -n 's/.*BLOCKS=//p' | tail -1)
+[ "$got" = "may,may,may not" ] || bad "editing blocks after the upgrade: '$got' (editor, reviewer, own role)"
+ok "editors and reviewers may edit blocks; the owner's own role was not touched"
 got=$(drush config:status --format=list 2>&1) || bad "config:status failed: $got"
 got=$(grep "user\.role\." <<<"$got" || true)
 [ -z "$got" ] || bad "the next import would change roles again: $got"
