@@ -155,6 +155,9 @@ final class PageController implements ContainerInjectionInterface {
     if (self::blankTitle($data['schema'])) {
       return new JsonResponse(['error' => 'A page needs a title.'], 400);
     }
+    if (($long = PageContent::titleTooLong($data['schema'])) !== NULL) {
+      return new JsonResponse(['error' => $long], 400);
+    }
     [$nodeId, $langcode] = $this->writeArgs($data);
     // Everybody works on a page that exists in its shared draft (0656).
     if ($nodeId !== NULL) {

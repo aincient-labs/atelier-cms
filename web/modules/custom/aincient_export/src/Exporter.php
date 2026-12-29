@@ -41,14 +41,28 @@ class Exporter {
    * Runs a full export.
    *
    * @throws \RuntimeException
-   *   When the output directory is unsafe to clear or cannot be created.
+   *   When the output directory is unsafe to clear or cannot be created, or a
+   *   file did not fit on the disk; then what this export wrote is removed.
    */
   public function export(ExportOptions $options, ?callable $progress = NULL): ExportResult {
-    $notify = $progress ?? static function (string $message): void {};
-    $result = new ExportResult($options->outDir);
     $out = rtrim($options->outDir, '/');
-
     $this->prepareOutputDirectory($out);
+    try {
+      return $this->writeSite($options, $out, $progress ?? static function (string $message): void {});
+    }
+    catch (NotWrittenException $e) {
+      // The directory was empty when this began. Left as it is, it would take
+      // the space that is missing, and the next export would refuse to clear it.
+      // With its marker the site is complete, and only the zip did not fit.
+      if (!is_file($out . '/' . self::MARKER)) {
+        $this->deleteContents($out);
+      }
+      throw $e;
+    }
+  }
+
+  private function writeSite(ExportOptions $options, string $out, callable $notify): ExportResult {
+    $result = new ExportResult($options->outDir);
 
     // A base URL with a path (a GitHub Pages project site, atelier-cms#56)
     // can't be rendered at that path: render against its origin and prefix
@@ -80,6 +94,10 @@ class Exporter {
         continue;
       }
       $destination = PathUtil::destination($path);
+      if ($this->noPlace($out, $destination)) {
+        $result->failures[$path] = 'In a static copy this address would have to be a file and a folder at once, because another page has an address below or above it.';
+        continue;
+      }
       $this->write($out . '/' . $destination, $outcome->isHtml() ? $basePath->html($outcome->content) : $outcome->content);
       $result->pages[$path] = $destination;
       if ($outcome->isHtml()) {
@@ -109,7 +127,7 @@ class Exporter {
       $result->brokenLinks = $this->linkChecker->check($out, $options->baseUrl, $options->checkIgnore);
     }
 
-    $this->write($out . '/' . self::MARKER, json_encode([
+    Files::replace($out . '/' . self::MARKER, json_encode([
       'generator' => 'aincient_export',
       'pages' => count($result->pages),
       'assets' => $result->assetsCopied,
@@ -154,7 +172,7 @@ class Exporter {
 
     if (is_file($source)) {
       $this->ensureDirectory(dirname($destination));
-      copy($source, $destination);
+      Files::copy($source, $destination);
       $result->assetsCopied++;
       if (str_ends_with(strtolower($bare), '.css')) {
         $css_content = (string) file_get_contents($source);
@@ -171,7 +189,7 @@ class Exporter {
       }
       if ($outcome->file !== NULL) {
         $this->ensureDirectory(dirname($destination));
-        copy($outcome->file, $destination);
+        Files::copy($outcome->file, $destination);
       }
       else {
         $this->write($destination, (string) $outcome->content);
@@ -236,7 +254,7 @@ class Exporter {
 
   private function copyRobotsTxt(string $out): void {
     if (is_file(DRUPAL_ROOT . '/robots.txt')) {
-      copy(DRUPAL_ROOT . '/robots.txt', $out . '/robots.txt');
+      Files::copy(DRUPAL_ROOT . '/robots.txt', $out . '/robots.txt');
     }
   }
 
@@ -277,7 +295,10 @@ class Exporter {
     // Targets now carry any sub-path prefix; refresh pages build their
     // absolute canonical from the origin so it isn't prefixed twice.
     RedirectFiles::write($entries, $pages, $render, $options->snapshot, function (string $file, string $content) use ($out): void {
-      $this->write($out . '/' . $file, $content);
+      // The rule files have the redirect too; only its own page has no place.
+      if (!$this->noPlace($out, $file)) {
+        $this->write($out . '/' . $file, $content);
+      }
     });
   }
 
@@ -344,14 +365,30 @@ class Exporter {
     }
   }
 
+  /**
+   * Whether a file is wanted where a folder is, or below another file:
+   * /release-1.5 is written as a file, /release-1.5/notes needs it as a folder.
+   */
+  private function noPlace(string $out, string $destination): bool {
+    if (is_dir($out . '/' . $destination)) {
+      return TRUE;
+    }
+    for ($above = dirname($destination); $above !== '.' && $above !== '/'; $above = dirname($above)) {
+      if (is_file($out . '/' . $above)) {
+        return TRUE;
+      }
+    }
+    return FALSE;
+  }
+
   private function write(string $destination, string $content): void {
     $this->ensureDirectory(dirname($destination));
-    file_put_contents($destination, $content);
+    Files::write($destination, $content);
   }
 
   private function ensureDirectory(string $dir): void {
-    if (!is_dir($dir) && !mkdir($dir, 0775, TRUE) && !is_dir($dir)) {
-      throw new \RuntimeException(sprintf('Cannot create directory %s', $dir));
+    if (!is_dir($dir) && !@mkdir($dir, 0775, TRUE) && !is_dir($dir)) {
+      throw new NotWrittenException($dir);
     }
   }
 

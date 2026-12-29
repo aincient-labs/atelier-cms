@@ -1685,6 +1685,11 @@ a.ain-cap--setup:focus-visible { outline: 2px solid var(--ain-color-focus-ring);
 }
 .ain-studio__conflictmsg { flex: 1 1 auto; min-width: 0; font-size: var(--ain-font-size-sm); color: var(--ain-color-text); }
 .ain-studio__conflict .ain-studio__confirmbtns { flex: none; }
+.ain-studio__lostwords {
+  flex: 1 0 100%; margin: 0; padding: 0; list-style: none; max-height: 200px; overflow-y: auto;
+  font-size: var(--ain-font-size-sm); color: var(--ain-color-text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+}
+.ain-studio__lostwords li + li { margin-top: 6px; }
 
 /* Dropdown list under a studio header — the language switcher (page studio) and
    the block-reference picker (reference field) share this list styling. */

@@ -73,11 +73,16 @@ final class SnapshotActionsController extends ControllerBase {
     }
     $served = FALSE;
     if ($serve && ($result->ok() || $force)) {
-      $this->store->use($snapshot->id);
-      $served = TRUE;
+      try {
+        $this->store->use($snapshot->id);
+        $served = TRUE;
+      }
+      catch (\RuntimeException $e) {
+        $problems[] = $e->getMessage();
+      }
     }
     return new JsonResponse([
-      'ok' => $result->ok(),
+      'ok' => $result->ok() && ($served || !$serve),
       'snapshot' => $snapshot->toArray(),
       'served' => $served,
       'problems' => $problems,
@@ -95,6 +100,9 @@ final class SnapshotActionsController extends ControllerBase {
     catch (\InvalidArgumentException $e) {
       return new JsonResponse(['ok' => FALSE, 'error' => $e->getMessage()] + $this->store->state(), 400);
     }
+    catch (\RuntimeException $e) {
+      return new JsonResponse(['ok' => FALSE, 'error' => $e->getMessage()] + $this->store->state(), 500);
+    }
     return new JsonResponse(['ok' => TRUE] + $this->store->state());
   }
 
@@ -108,6 +116,9 @@ final class SnapshotActionsController extends ControllerBase {
     }
     catch (\InvalidArgumentException $e) {
       return new JsonResponse(['ok' => FALSE, 'error' => $e->getMessage()] + $this->store->state(), 400);
+    }
+    catch (\RuntimeException $e) {
+      return new JsonResponse(['ok' => FALSE, 'error' => $e->getMessage()] + $this->store->state(), 500);
     }
     return new JsonResponse(['ok' => TRUE] + $this->store->state());
   }

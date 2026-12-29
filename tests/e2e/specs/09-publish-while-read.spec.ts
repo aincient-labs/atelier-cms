@@ -40,7 +40,7 @@ test("visitors never see an error while the site is published", async ({ page, p
         const r = await fetch("/atelier/chrome/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
         return { status: r.status, body: await r.json() };
       },
-      { ...slice(now), versions: now.menu_versions },
+      { ...slice(now), versions: now.menu_versions, from: { site: now.identity.site } },
     );
     expect(answer.status, JSON.stringify(answer.body).slice(0, 300)).toBe(200);
     return answer.body as Manifest;

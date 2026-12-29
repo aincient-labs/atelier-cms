@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_pages;
 
+use Drupal\aincient_pages\WorkingCopy\LockedRead;
+use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
@@ -61,6 +63,7 @@ final class BlockStore {
     private readonly PageStore $pages,
     private readonly NodeModeration $moderation,
     private readonly PageSchemaSummariser $summariser,
+    private readonly Connection $database,
   ) {}
 
   /**
@@ -180,11 +183,33 @@ final class BlockStore {
   }
 
   /**
-   * Shared moderation-aware write for blocks: pin to base revision, optionally
-   * write the (nested-stripped) fragment, set + validate the target state, stamp
-   * a revision, save. Mirrors {@see PageStore::editRevision}.
+   * {@see writeRevision()}, one save of a block at a time: which version is the
+   * newest is asked after the save before it is in, so the later one is refused
+   * instead of put on top unseen (0676).
    */
   private function editRevision(string $id, ?array $schema, string $targetState, ?string $langcode, ?int $baseVid, string $log): ?array {
+    $locked = new LockedRead($this->database, $this->entityTypeManager);
+    $transaction = $this->database->startTransaction();
+    try {
+      $this->database->query('SELECT [mid] FROM {media} WHERE [mid] = :id FOR UPDATE', [':id' => (int) $id])->fetchField();
+      $locked->read(self::ENTITY_TYPE, (int) $id);
+      $result = $this->writeRevision($id, $schema, $targetState, $langcode, $baseVid, $log);
+    }
+    catch (\Throwable $e) {
+      $transaction->rollBack();
+      $locked->forget(self::ENTITY_TYPE, (int) $id);
+      throw $e;
+    }
+    $transaction->commitOrRelease();
+    return $result;
+  }
+
+  /**
+   * Shared moderation-aware write for blocks: pin to base revision, optionally
+   * write the (nested-stripped) fragment, set + validate the target state, stamp
+   * a revision, save. Mirrors {@see PageStore::writeRevision}.
+   */
+  private function writeRevision(string $id, ?array $schema, string $targetState, ?string $langcode, ?int $baseVid, string $log): ?array {
     // Per-language head + translation-aware revision, as in PageStore.
     $this->moderation->assertHead($id, $baseVid, self::ENTITY_TYPE, $langcode);
     $media = $this->moderation->loadHead($id, self::BUNDLE, $langcode, self::ENTITY_TYPE);

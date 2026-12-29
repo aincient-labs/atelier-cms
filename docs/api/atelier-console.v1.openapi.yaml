@@ -1729,12 +1729,16 @@ components:
         teaser: {$ref: '#/components/schemas/PageTeaser'}
       additionalProperties: true
     WritableSchema:
-      description: A schema sent to a page write. An absent title defaults; a blank one is a 400.
+      description: A schema sent to a page write. An absent title defaults; a blank one is a 400, and so is a title or teaser title of more than 255 characters.
       allOf:
         - {$ref: '#/components/schemas/PageSchema'}
         - type: object
           properties:
-            title: {type: string, pattern: '\S'}
+            title: {type: string, pattern: '\S', maxLength: 255}
+            teaser:
+              type: object
+              properties:
+                title: {type: string, maxLength: 255}
     PageOp:
       type: object
       required: [op]

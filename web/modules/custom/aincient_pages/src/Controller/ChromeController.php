@@ -8,6 +8,7 @@ use Drupal\aincient_pages\BrandRepository;
 use Drupal\aincient_pages\ChromeRepository;
 use Drupal\aincient_pages\ConsentSettings;
 use Drupal\aincient_pages\EntityEmbedResolver;
+use Drupal\aincient_pages\LockedConfig;
 use Drupal\aincient_pages\MenuRepository;
 use Drupal\aincient_pages\SiteChrome;
 use Drupal\aincient_pages\SiteIdentity;
@@ -67,6 +68,7 @@ final class ChromeController implements ContainerInjectionInterface {
     private readonly LockBackendInterface $lock,
     private readonly Connection $database,
     private readonly KeyValueFactoryInterface $keyValue,
+    private readonly LockedConfig $lockedConfig,
     private readonly ?SiteStructure $structure = NULL,
   ) {}
 
@@ -83,6 +85,7 @@ final class ChromeController implements ContainerInjectionInterface {
       $container->get('lock'),
       $container->get('database'),
       $container->get('keyvalue'),
+      $container->get('aincient_pages.locked_config'),
       $container->has('aincient_pages.site_structure') ? $container->get('aincient_pages.site_structure') : NULL,
     );
   }
@@ -181,8 +184,9 @@ final class ChromeController implements ContainerInjectionInterface {
    * system.site default). Persists layout (ChromeRepository), identity + site
    * information (SiteIdentity) and reconciles the two menus (MenuRepository).
    * Menus and structure are saved whole, so they come with the `versions` they
-   * were made from: 409 `changed` with the saved state when somebody else
-   * changed them since. Returns the saved state (incl. server-assigned menu-link
+   * were made from; a setting comes with the value it was changed `from`:
+   * `{header, footer, site}`. 409 `changed` with the saved state when somebody
+   * else changed one of them since. Returns the saved state (incl. server-assigned menu-link
    * ids).
    */
   public function save(Request $request): JsonResponse {
@@ -201,6 +205,8 @@ final class ChromeController implements ContainerInjectionInterface {
       $this->lock->wait(self::class, 5);
     }
     try {
+      // What the one before published, not what was read while waiting.
+      $this->lockedConfig->forget([SiteIdentity::CONFIG, ChromeRepository::CONFIG]);
       return $this->again($data) ?? $this->outdated($data) ?? $this->store($data);
     }
     finally {
@@ -239,8 +245,8 @@ final class ChromeController implements ContainerInjectionInterface {
     }
 
     // The menus and the structure last, and all together or not at all. When
-    // they fail, the same publish can be sent again: the settings carry no
-    // version it could trip over.
+    // they fail, the same publish can be sent again: a setting that already has
+    // the value it is given is no clash.
     $moved = [];
     $transaction = $this->database->startTransaction();
     try {
@@ -262,9 +268,12 @@ final class ChromeController implements ContainerInjectionInterface {
       throw $e;
     }
     unset($transaction);
-    if ($versions = $this->versions($data)) {
-      $this->last()->set('publish', ['sent' => self::fingerprint($data), 'versions' => $versions, 'moved' => $moved]);
-    }
+    $this->last()->set('publish', [
+      'sent' => self::fingerprint($data),
+      'versions' => $this->versions($data),
+      'settings' => $this->settings($data),
+      'moved' => $moved,
+    ]);
 
     return new JsonResponse([
       'applied' => $applied,
@@ -290,8 +299,9 @@ final class ChromeController implements ContainerInjectionInterface {
   }
 
   /**
-   * The answer to a save of a whole menu or structure that was changed since it
-   * was read, or that does not say what it was made from (an older console).
+   * The answer to a save of a whole menu or structure, or of a setting, that was
+   * changed since it was read, or that does not say what it was made from (an
+   * older console).
    */
   private function outdated(array $data): ?JsonResponse {
     $now = $this->versions($data);
@@ -299,8 +309,19 @@ final class ChromeController implements ContainerInjectionInterface {
     if (array_diff_key($now, $from) !== []) {
       return self::reload();
     }
-    return $now === array_intersect_key(array_replace($now, $from), $now) ? NULL : new JsonResponse([
-      'error' => 'Somebody else changed the navigation meanwhile. Nothing was published.',
+    $clash = $now !== array_intersect_key(array_replace($now, $from), $now);
+    foreach ($this->settings($data) as $section => $settings) {
+      $was = is_array($data['from'][$section] ?? NULL) ? $data['from'][$section] : [];
+      if (array_diff_key($settings, $was) !== []) {
+        return self::reload();
+      }
+      $sent = $section === 'site' ? $data['identity']['site'] : $data['chrome'][$section];
+      foreach ($settings as $key => $value) {
+        $clash = $clash || ($value !== $was[$key] && $value !== $sent[$key]);
+      }
+    }
+    return !$clash ? NULL : new JsonResponse([
+      'error' => 'Somebody else published a change meanwhile. Nothing was published.',
       'code' => 'changed',
     ] + $this->state(), 409);
   }
@@ -311,7 +332,7 @@ final class ChromeController implements ContainerInjectionInterface {
    */
   private function again(array $data): ?JsonResponse {
     $last = $this->last()->get('publish');
-    return $last && $last['sent'] === self::fingerprint($data) && $last['versions'] === $this->versions($data)
+    return $last && $last['sent'] === self::fingerprint($data) && $last['versions'] === $this->versions($data) && ($last['settings'] ?? NULL) === $this->settings($data)
       ? new JsonResponse(['applied' => [], 'moved' => $last['moved']] + $this->state()) : NULL;
   }
 
@@ -335,6 +356,23 @@ final class ChromeController implements ContainerInjectionInterface {
     }
     if (is_array($data['structure']['tree'] ?? NULL) && $this->structure?->available()) {
       $now['structure'] = $this->structure->version();
+    }
+    return $now;
+  }
+
+  /**
+   * The settings that are to be saved, with the values they have now.
+   *
+   * @return array<string, array<string, mixed>>
+   *   Keyed by `header`, `footer` and `site`; without what is no setting.
+   */
+  private function settings(array $data): array {
+    $now = [];
+    foreach ($this->chrome->all() + ['site' => $this->identity->site()] as $section => $values) {
+      $sent = $section === 'site' ? ($data['identity']['site'] ?? NULL) : ($data['chrome'][$section] ?? NULL);
+      if (is_array($sent) && ($known = array_intersect_key($values, $sent)) !== []) {
+        $now[$section] = $known;
+      }
     }
     return $now;
   }

@@ -8,6 +8,7 @@ use Drupal\aincient_pages\BlockStore;
 use Drupal\aincient_pages\ComponentMixException;
 use Drupal\aincient_pages\Exception\RevisionConflictException;
 use Drupal\aincient_pages\NodeModeration;
+use Drupal\aincient_pages\PageContent;
 use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
 use Drupal\media\MediaInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -96,6 +97,9 @@ final class BlockController implements ContainerInjectionInterface {
     if (!is_array($data['schema'] ?? NULL)) {
       return new JsonResponse(['error' => 'Expected { "schema": { … } }.'], 400);
     }
+    if (($long = PageContent::titleTooLong($data['schema'])) !== NULL) {
+      return new JsonResponse(['error' => $long], 400);
+    }
     [$nodeId, $langcode, $baseVid] = $this->writeArgs($data);
     if ($nodeId !== NULL && ($denied = $this->denyIfNoUpdate($nodeId, $langcode)) !== NULL) {
       return $denied;
@@ -135,6 +139,9 @@ final class BlockController implements ContainerInjectionInterface {
       return self::reload();
     }
     $schema = is_array($data['schema'] ?? NULL) ? $data['schema'] : NULL;
+    if ($schema !== NULL && ($long = PageContent::titleTooLong($schema)) !== NULL) {
+      return new JsonResponse(['error' => $long], 400);
+    }
     try {
       $result = $this->blocks->publish($nodeId, $schema, $langcode, $baseVid);
     }

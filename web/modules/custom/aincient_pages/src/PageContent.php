@@ -84,6 +84,11 @@ final class PageContent {
   public const TEASER_KEYS = ['title', 'description', 'image'];
 
   /**
+   * What the columns of a title and of a teaser title hold.
+   */
+  public const TITLE_MAX = 255;
+
+  /**
    * The blog post's flat body fields — the whole content payload of the locked
    * blog recipe, besides the type-orthogonal title/meta/teaser blocks. `body_md`
    * is Markdown SOURCE (compiled to sanitised HTML at render via
@@ -97,6 +102,20 @@ final class PageContent {
     private readonly UuidInterface $uuid,
     private readonly ComponentCatalogInterface $catalog,
   ) {}
+
+  /**
+   * Why a schema's title or teaser title cannot be saved for its length, or
+   * NULL. A write says it before the database does.
+   */
+  public static function titleTooLong(array $schema): ?string {
+    $teaser = is_array($schema['teaser'] ?? NULL) ? $schema['teaser'] : [];
+    foreach ([$schema['title'] ?? NULL, $teaser['title'] ?? NULL] as $title) {
+      if (is_scalar($title) && mb_strlen((string) $title) > self::TITLE_MAX) {
+        return sprintf('A title can have at most %d characters.', self::TITLE_MAX);
+      }
+    }
+    return NULL;
+  }
 
   /**
    * Bound a component's repeatable rows by its `rows` metadata (0567).

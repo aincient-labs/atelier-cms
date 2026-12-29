@@ -113,6 +113,7 @@ import {
   ask,
 } from "@console/sdk";
 import { useConsoleChat } from "@console/aui";
+import { unsavedWords } from "./unsaved-words";
 import { SeoMetaGroup } from "./seo-meta-group";
 import { TeaserGroup } from "./teaser-group";
 import { BlogGroup } from "./blog-group";
@@ -618,6 +619,8 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
   // live in `propDefs`). Threaded into the panels editor's per-block picker.
   const blockComponents = useMemo(() => manifest?.accordion_blocks ?? [], [manifest]);
   const blockDefs = useCallback((component: string) => propDefs.get(component) ?? [], [propDefs]);
+  // A page has its shared draft for this; a block has only what is on the screen.
+  const lostWords = conflict && wouldLose && !shared ? unsavedWords(baselineSchema, draft, blockDefs) : [];
 
   const setMeta = (patch: Partial<PageSchema>) => commit((now) => ({ ...now, ...patch }));
 
@@ -1247,7 +1250,13 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
               ? "Somebody else saved this page just now, so nothing went live. Load their version, have a look, then try again."
               : `This ${docNoun} changed since you opened it — saving would overwrite newer work.`}
             {wouldLose && " Your unsaved changes will be lost when you reload."}
+            {lostWords.length > 0 && " To keep these words, copy them first:"}
           </span>
+          {lostWords.length > 0 && (
+            <ul className="ain-studio__lostwords">
+              {lostWords.map((text) => <li key={text}>{text}</li>)}
+            </ul>
+          )}
           <div className="ain-studio__confirmbtns">
             <Button variant="primary" onClick={reloadLatest}>
               Reload latest

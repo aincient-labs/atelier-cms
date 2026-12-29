@@ -160,7 +160,7 @@ for path in / /atelier; do
   for want in "X-Content-Type-Options: nosniff" \
               "Referrer-Policy: strict-origin-when-cross-origin" \
               "X-Frame-Options: SAMEORIGIN" \
-              "Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()"; do
+              "Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=()"; do
     name="${want%%:*}"
     n="$(printf '%s\n' "$h" | grep -ci "^$name:" || true)"
     if [ "$n" = "1" ] && printf '%s\n' "$h" | found -iF "$want"; then

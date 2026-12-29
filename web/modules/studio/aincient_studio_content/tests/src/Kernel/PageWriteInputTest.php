@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\aincient_studio_content\Kernel;
 
+use Drupal\aincient_studio_content\Controller\BlockController;
 use Drupal\aincient_studio_content\Controller\PageController;
 use Drupal\KernelTests\KernelTestBase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -49,6 +50,28 @@ final class PageWriteInputTest extends KernelTestBase {
     [$status, $body] = $this->post('save', ['schema' => ['type' => 'landing', 'title' => $title]]);
     $this->assertSame(400, $status);
     $this->assertSame('A page needs a title.', $body['error']);
+  }
+
+  public static function longTitles(): array {
+    return [
+      'page title' => ['title', FALSE],
+      'teaser title' => ['teaser', FALSE],
+      'reusable block' => ['title', TRUE],
+    ];
+  }
+
+  /**
+   * More than the title columns hold is refused in the words an existing page's
+   * draft uses, not a 500 from the database (contract suite, 0.46.0).
+   */
+  #[DataProvider('longTitles')]
+  public function testSaveRejectsLongTitle(string $where, bool $block): void {
+    $long = str_repeat('ä', 256);
+    $body = ['schema' => $where === 'title' ? ['type' => 'landing', 'title' => $long] : ['type' => 'landing', 'title' => 'A page', 'teaser' => ['title' => $long]]];
+    $controller = $block ? BlockController::create($this->container) : PageController::create($this->container);
+    $response = $controller->save(Request::create('/', 'POST', content: json_encode($body)));
+    $this->assertSame(400, $response->getStatusCode());
+    $this->assertSame('A title can have at most 255 characters.', json_decode((string) $response->getContent(), TRUE)['error']);
   }
 
   /**

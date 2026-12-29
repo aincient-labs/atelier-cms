@@ -53,8 +53,9 @@ final class Packager {
       $count++;
     }
 
-    if (!$zip->close()) {
-      throw new \RuntimeException(sprintf('Failed writing zip at %s', $zipPath));
+    // The zip is written here; a full disk shows now.
+    if (!@$zip->close()) {
+      throw new NotWrittenException($zipPath);
     }
     return $count;
   }

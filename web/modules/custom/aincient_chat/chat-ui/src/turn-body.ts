@@ -1,5 +1,5 @@
 import { brandForChat } from "./brand-shared";
-import { getBrandOverrides, getPendingFonts } from "./brand-state";
+import { getBrandOverrides, getBrandPreset, getPendingFonts } from "./brand-state";
 import { isAuditAgent, isBrandAgent, isChromeAgent, isMediaAgent, isPageAgent, rememberThreadWorkflow, selectedWorkflowId, threadWorkflow } from "./flow";
 import { getChromeDraft } from "./globals-state";
 import { getMediaDetail } from "./media-state";
@@ -63,12 +63,14 @@ export function takeReady(number: unknown): ReadyTurn | undefined {
  * overrides (keyed by css-var) + any staged web fonts. Returns undefined when
  * the draft is empty, so a clean preview sends no context. `shared`: the shared
  * draft the turn is about, where the server writes what the agent changes.
+ * `preset`: the starting preset they picked, which the values alone do not tell.
  */
-function brandDraftContext(shared: Awaited<ReturnType<typeof brandForChat>>): { overrides: Record<string, string>; fonts: string[]; draft?: number } | undefined {
+function brandDraftContext(shared: Awaited<ReturnType<typeof brandForChat>>): { overrides: Record<string, string>; fonts: string[]; preset?: { label: string; changed: number }; draft?: number } | undefined {
   const overrides = getBrandOverrides();
   const fonts = getPendingFonts() ?? [];
   if (!shared && Object.keys(overrides).length === 0 && fonts.length === 0) return undefined;
-  return { overrides, fonts, ...shared };
+  const preset = getBrandPreset();
+  return { overrides, fonts, ...(preset ? { preset } : {}), ...shared };
 }
 
 /**

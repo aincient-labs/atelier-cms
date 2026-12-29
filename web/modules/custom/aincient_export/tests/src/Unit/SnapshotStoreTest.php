@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Drupal\Tests\aincient_export\Unit;
 
 use Drupal\aincient_export\Exporter;
+use Drupal\aincient_export\ExportOptions;
+use Drupal\aincient_export\ExportResult;
+use Drupal\aincient_export\NotWrittenException;
 use Drupal\aincient_export\Snapshot;
 use Drupal\aincient_export\SnapshotStore;
 use Drupal\Component\Datetime\TimeInterface;
@@ -59,6 +62,57 @@ final class SnapshotStoreTest extends UnitTestCase {
       file_put_contents($this->makeSnapshot($id) . '/index.html', $html);
     }
     $this->assertSame(['20260903-1000' => TRUE, '20260902-1000' => TRUE, '20260901-1000' => FALSE], array_column($this->store->state()['snapshots'], 'google_fonts', 'id'));
+  }
+
+  /**
+   * Two freezes with one name in the same moment have a folder each, and the
+   * one that fails removes its own only.
+   */
+  public function testTwoFreezesAtOnceDoNotShareAFolder(): void {
+    $exporter = $this->createMock(Exporter::class);
+    $time = $this->createMock(TimeInterface::class);
+    $store = new SnapshotStore($exporter, $time, $this->dir);
+    $folders = [];
+    $exporter->method('export')->willReturnCallback(function (ExportOptions $options) use ($store, &$folders): ExportResult {
+      $folders[] = $options->outDir;
+      if (count($folders) === 2) {
+        throw new NotWrittenException($options->outDir . '/index.html');
+      }
+      try {
+        // Meanwhile, before the first one has written anything.
+        $store->freeze('https://example.com', ['label' => 'Launch']);
+        $this->fail('It said nothing.');
+      }
+      catch (NotWrittenException) {
+      }
+      file_put_contents($options->outDir . '/index.html', 'home');
+      file_put_contents($options->outDir . '/' . Exporter::MARKER, json_encode(['generator' => 'aincient_export', 'pages' => 1, 'assets' => 0]));
+      return new ExportResult($options->outDir);
+    });
+    [$snapshot] = $store->freeze('https://example.com', ['label' => 'Launch']);
+    $this->assertCount(2, array_unique($folders));
+    $this->assertFileExists($snapshot->dir . '/index.html');
+    $this->assertDirectoryDoesNotExist($folders[1]);
+  }
+
+  /**
+   * The marker is what makes a folder a snapshot: when its new version cannot
+   * be written, the old one stays.
+   */
+  public function testKeepOnAFullDiskLeavesTheSnapshot(): void {
+    $dir = $this->makeSnapshot('20260901-1000');
+    if (!file_exists('/dev/full')) {
+      $this->markTestSkipped('Only Linux has /dev/full.');
+    }
+    symlink('/dev/full', $dir . '/' . Exporter::MARKER . '.new');
+    try {
+      $this->store->setKeep('20260901-1000', TRUE);
+      $this->fail('It said kept.');
+    }
+    catch (\RuntimeException) {
+      $this->assertFalse($this->store->get('20260901-1000')?->keep);
+    }
+    $this->assertTrue($this->store->setKeep('20260901-1000', TRUE)->keep);
   }
 
   /**

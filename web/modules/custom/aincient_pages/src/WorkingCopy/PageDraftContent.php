@@ -26,11 +26,6 @@ use Drupal\aincient_pages\PageStore;
  */
 final class PageDraftContent implements WorkingCopyContentInterface {
 
-  /**
-   * What the columns of the title and the teaser title hold.
-   */
-  private const MAX_TITLE = 255;
-
   public function __construct(
     private readonly PageContent $content,
     private readonly PageStore $pages,
@@ -63,7 +58,7 @@ final class PageDraftContent implements WorkingCopyContentInterface {
     $before = $follows ? self::layout($this->content->applyOps($document, [], TRUE, TRUE, $keep)['schema']) : [];
     // A page cannot be saved with it, and a Record would not say why.
     $titles = static fn(array $schema): array => [(string) ($schema['title'] ?? ''), (string) ($schema['teaser']['title'] ?? '')];
-    $long = static fn(array $schema): bool => array_filter(array_diff_assoc($titles($schema), $titles($document)), static fn(string $title): bool => mb_strlen($title) > self::MAX_TITLE) !== [];
+    $long = static fn(array $schema): bool => array_filter(array_diff_assoc($titles($schema), $titles($document)), static fn(string $title): bool => mb_strlen($title) > PageContent::TITLE_MAX) !== [];
     $cut = $follows ? self::cutRows($ops, $document, $result['schema']) : [];
     if ($follows) {
       $layout = self::layout($result['schema']);
@@ -85,7 +80,7 @@ final class PageDraftContent implements WorkingCopyContentInterface {
         continue;
       }
       if ($long($one['schema'])) {
-        $refused[$i] = new WorkingCopyRefusal('title_too_long', sprintf('A title can have at most %d characters.', self::MAX_TITLE), ['max' => self::MAX_TITLE]);
+        $refused[$i] = new WorkingCopyRefusal('title_too_long', sprintf('A title can have at most %d characters.', PageContent::TITLE_MAX), ['max' => PageContent::TITLE_MAX]);
         continue;
       }
       if ($follows && self::layout($one['schema']) !== $before) {
