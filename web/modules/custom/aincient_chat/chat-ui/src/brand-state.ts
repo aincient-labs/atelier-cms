@@ -124,6 +124,27 @@ export function getBrandPaint(): BrandDraft {
   return { tokens: { ...current, ...glimpse?.tokens }, fonts: glimpse?.fonts ? [...new Set([...(pendingFonts ?? []), ...glimpse.fonts])] : pendingFonts };
 }
 
+/** The starting preset somebody picked, and the draft it made. */
+let picked: { label: string; tokens: BrandOverrides } | null = null;
+
+/** Remember the pick; the caller puts `tokens` in the draft ({@link applyBrandPreset}). */
+export function rememberBrandPreset(label: string, tokens: BrandOverrides): void {
+  picked = { label, tokens: { ...tokens } };
+}
+
+/**
+ * The picked preset while something of it is in the draft, and how many values
+ * differ from it by now. Read from the draft, so that a discard, an undo or a
+ * Publish needs no word here.
+ */
+export function getBrandPreset(): { label: string; changed: number } | null {
+  if (!picked) return null;
+  const { label, tokens } = picked;
+  if (!Object.entries(tokens).some(([cssVar, value]) => current[cssVar] === value)) return null;
+  const changed = Object.keys({ ...tokens, ...current }).filter((cssVar) => current[cssVar] !== tokens[cssVar]).length;
+  return { label, changed };
+}
+
 /** The fonts staged for the next Publish, if any. */
 export function getPendingFonts(): string[] | null {
   return pendingFonts;

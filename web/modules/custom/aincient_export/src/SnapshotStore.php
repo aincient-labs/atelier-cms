@@ -167,33 +167,46 @@ final class SnapshotStore {
         $id .= '-' . substr($slug, 0, 40);
       }
     }
-    // Two freezes in one minute: suffix rather than clobber.
+    $this->ensureFrozenDir();
+    // Two freezes in one minute: suffix rather than clobber. Making the folder
+    // is what claims it, so two at the same moment never share one.
     $dir = $this->frozenDir . '/' . $id;
-    for ($n = 2; is_dir($dir); $n++) {
+    for ($n = 2; !@mkdir($dir, 0775); $n++) {
+      if (!file_exists($dir)) {
+        throw new NotWrittenException($dir);
+      }
       $dir = $this->frozenDir . '/' . $id . '-' . $n;
     }
-    $id = basename($dir);
 
-    $this->ensureFrozenDir();
-    $result = $this->exporter->export(new ExportOptions(
-      outDir: $dir,
-      baseUrl: $baseUrl,
-      runLinkCheck: $runLinkCheck,
-      checkIgnore: $checkIgnore,
-      snapshot: TRUE,
-      markerExtra: [
-        'label' => $label !== '' ? $label : NULL,
-        'frozen_at' => date(DATE_ATOM, $now),
-        'frozen_by' => (string) ($marker['frozen_by'] ?? 'cli'),
-        'atelier_version' => (string) ($marker['atelier_version'] ?? ''),
-        'keep' => (bool) ($marker['keep'] ?? FALSE),
-      ],
-    ), $progress);
-    $this->adoptOwnership($dir);
+    try {
+      $result = $this->exporter->export(new ExportOptions(
+        outDir: $dir,
+        baseUrl: $baseUrl,
+        runLinkCheck: $runLinkCheck,
+        checkIgnore: $checkIgnore,
+        snapshot: TRUE,
+        markerExtra: [
+          'label' => $label !== '' ? $label : NULL,
+          'frozen_at' => date(DATE_ATOM, $now),
+          'frozen_by' => (string) ($marker['frozen_by'] ?? 'cli'),
+          'atelier_version' => (string) ($marker['atelier_version'] ?? ''),
+          'keep' => (bool) ($marker['keep'] ?? FALSE),
+        ],
+      ), $progress);
+      $this->adoptOwnership($dir);
 
-    $snapshot = Snapshot::fromDir($dir);
-    if ($snapshot === NULL) {
-      throw new \RuntimeException(sprintf('Export into %s produced no marker.', $dir));
+      $snapshot = Snapshot::fromDir($dir);
+      if ($snapshot === NULL) {
+        throw new \RuntimeException(sprintf('Export into %s produced no marker.', $dir));
+      }
+    }
+    catch (\Throwable $e) {
+      // Without its marker nothing lists or deletes it, and it takes up the
+      // space that may be missing. This freeze made the folder.
+      if (is_dir($dir)) {
+        $this->deleteTree($dir);
+      }
+      throw $e;
     }
     return [$snapshot, $result];
   }
@@ -209,7 +222,7 @@ final class SnapshotStore {
     $marker = $snapshot->dir . '/' . Exporter::MARKER;
     $data = json_decode((string) file_get_contents($marker), TRUE) ?: [];
     $data['keep'] = $keep;
-    file_put_contents($marker, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+    Files::replace($marker, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
     return $this->get($id);
   }
 

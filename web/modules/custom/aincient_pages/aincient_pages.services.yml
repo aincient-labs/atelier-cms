@@ -68,7 +68,7 @@ services:
     arguments: ['@plugin.manager.sdc', '@extension.list.module', '@?plugin.manager.aincient.studios']
   aincient_pages.block_store:
     class: Drupal\aincient_pages\BlockStore
-    arguments: ['@entity_type.manager', '@current_user', '@language_manager', '@aincient_pages.store', '@aincient_pages.moderation', '@aincient_pages.schema_summariser']
+    arguments: ['@entity_type.manager', '@current_user', '@language_manager', '@aincient_pages.store', '@aincient_pages.moderation', '@aincient_pages.schema_summariser', '@database']
   aincient_pages.route_subscriber:
     class: Drupal\aincient_pages\Routing\PageRouteSubscriber
     tags:
@@ -311,7 +311,7 @@ services:
   # Unpublished work in a language about to be removed from the site (0638).
   aincient_pages.language_removal:
     class: Drupal\aincient_pages\WorkingCopy\LanguageRemoval
-    arguments: ['@database', '@aincient_pages.save_guard', '@aincient_core.drafts.store', '@entity_type.manager', '@?revision_graph.lineage']
+    arguments: ['@database', '@aincient_pages.save_guard', '@aincient_core.drafts.store', '@entity_type.manager', '@?revision_graph.lineage', '@aincient_pages.moderation']
   # A page save the guard refused inside a Drupal form: a message, not a 500.
   aincient_pages.refused_page_save_subscriber:
     class: Drupal\aincient_pages\EventSubscriber\RefusedPageSaveSubscriber

@@ -3,6 +3,7 @@ langcode: en
 status: true
 dependencies:
   config:
+    - media.type.block
     - node.type.aincient_page
     - taxonomy.vocabulary.tags
     - workflows.workflow.aincient_editorial
@@ -13,6 +14,7 @@ dependencies:
     - aincient_studio_media
     - content_moderation
     - file
+    - media
     - node
     - path
     - system
@@ -32,6 +34,7 @@ permissions:
   - 'delete any aincient_page content'
   - 'delete own files'
   - 'edit any aincient_page content'
+  - 'edit any block media'
   - 'edit terms in tags'
   - 'revert all revisions'
   - 'use aincient operator console'

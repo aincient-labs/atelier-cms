@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\aincient_pages\Kernel;
 
 use Drupal\aincient_pages\BlockStore;
+use Drupal\aincient_pages\Exception\LanguageInUseException;
 use Drupal\Component\Serialization\Yaml;
 use Drupal\field\Entity\FieldConfig;
 use Drupal\field\Entity\FieldStorageConfig;
@@ -15,6 +16,7 @@ use Drupal\media\Entity\MediaType;
 use Drupal\node\Entity\NodeType;
 use Drupal\Tests\user\Traits\UserCreationTrait;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /**
  * Global blocks moderate their translations independently (M9): publishing a
@@ -166,6 +168,83 @@ final class BlockTranslationModerationTest extends KernelTestBase {
     $this->blocks()->publish($id, NULL, 'en', $en['base_vid']);
     $this->assertSame('EN draft', $this->blocks()->load($id, 'en')['title']);
     $this->assertSame('DE draft', $this->blocks()->load($id, 'de')['title'], 'Publishing EN leaves DE unchanged.');
+  }
+
+  /**
+   * Who writes pages may also go on writing a block, their own or another
+   * person's; not while it is in review, and never delete one (0676).
+   */
+  #[TestWith(['content_editor'])]
+  #[TestWith(['content_reviewer'])]
+  public function testShippedRolesEditBlocks(string $role): void {
+    $id = $this->blocks()->store($this->fragment('One'));
+    $shipped = $this->sync("user.role.$role")['permissions'];
+    $this->setUpCurrentUser([], array_values(array_intersect($shipped, array_keys($this->container->get('user.permissions')->getPermissions()))));
+    $head = fn () => $this->container->get('aincient_pages.moderation')->loadHead($id, 'block', NULL, 'media');
+
+    $this->assertTrue($head()->access('view'));
+    $this->assertTrue($head()->access('update'));
+    $this->assertFalse($head()->access('delete'));
+    $saved = $this->blocks()->saveDraft($this->fragment('Two'), $id, NULL, $this->blocks()->loadLatest($id)['base_vid']);
+    $this->assertTrue($saved['can_edit']);
+    $this->assertNotNull($this->blocks()->publish($id, NULL, NULL, $saved['base_vid']));
+    $this->assertNotNull($this->blocks()->saveDraft($this->fragment('Three'), $id));
+    $this->assertNotNull($this->blocks()->transition($id, 'submit_for_review'));
+    $this->assertFalse($head()->access('update'));
+  }
+
+  /**
+   * A language stays while a block's draft waits in it: without the language
+   * no screen reaches that draft (0638).
+   */
+  public function testALanguageWithAWaitingDraftStays(): void {
+    $id = $this->blocks()->store($this->fragment('English'));
+    $this->blocks()->publish($id);
+    $this->blocks()->publish($id, $this->fragment('Deutsch'), 'de');
+    $waiting = fn (): array => $this->container->get('aincient_pages.language_removal')->waitingBlocks('de');
+    $this->assertSame([], $waiting(), 'Live text does not hold a language.');
+
+    $this->blocks()->saveDraft($this->fragment('Entwurf'), $id, 'de');
+    // Another language published since: the German draft still waits.
+    $this->blocks()->publish($id, $this->fragment('English 2'));
+    $this->assertSame([(int) $id], $waiting());
+    try {
+      ConfigurableLanguage::load('de')->delete();
+      $this->fail('The language went, and the draft with it.');
+    }
+    catch (LanguageInUseException $e) {
+      $this->assertSame([[], [(int) $id]], [$e->nids, $e->blocks]);
+    }
+    $form = $this->container->get('entity.form_builder')->getForm(ConfigurableLanguage::load('de'), 'delete');
+    $this->assertStringContainsString('English 2', (string) $this->container->get('renderer')->renderInIsolation($form['aincient_drafts']));
+    $this->assertFalse($form['actions']['submit']['#access']);
+
+    $this->blocks()->publish($id, NULL, 'de');
+    ConfigurableLanguage::load('de')->delete();
+    $this->assertNull(ConfigurableLanguage::load('de'));
+  }
+
+  /**
+   * A live translation that was deleted takes the draft made before with it;
+   * a draft begun after that is work again.
+   */
+  public function testADeletedTranslationDoesNotHoldItsLanguage(): void {
+    $id = $this->blocks()->store($this->fragment('English'));
+    $this->blocks()->publish($id);
+    $this->blocks()->publish($id, $this->fragment('Deutsch'), 'de');
+    $this->blocks()->saveDraft($this->fragment('Entwurf'), $id, 'de');
+    $waiting = fn (): array => $this->container->get('aincient_pages.language_removal')->waitingBlocks('de');
+    $this->assertSame([(int) $id], $waiting());
+
+    $media = $this->container->get('entity_type.manager')->getStorage('media')->loadUnchanged($id);
+    $media->removeTranslation('de');
+    $media->setNewRevision();
+    $media->save();
+    $this->assertSame([], $waiting());
+
+    $this->blocks()->saveDraft($this->fragment('Neu'), $id, 'de');
+    $this->blocks()->publish($id, $this->fragment('English 2'));
+    $this->assertSame([(int) $id], $waiting());
   }
 
   /**

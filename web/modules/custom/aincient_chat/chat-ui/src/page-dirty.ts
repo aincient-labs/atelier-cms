@@ -11,7 +11,7 @@
  *
  * Deliberately a bare getter/setter, not reactive: the guard consults it once, at
  * click time. The confirm dialog it drives is ordinary React state in the shell.
- * Scope is the page/block studio and a pack's studio (`ctx.setDirty()`, 0647); the
+ * Scope is the page/block studio, the picture open in the Library and a pack's studio (`ctx.setDirty()`, 0647); the
  * brand/globals studios carry their own dirty-confirm on close and are out of scope
  * here.
  */

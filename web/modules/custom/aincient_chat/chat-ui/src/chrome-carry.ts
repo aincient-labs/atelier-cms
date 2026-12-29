@@ -8,8 +8,9 @@ import type { ChromeDraft, ChromeMenuLink } from "./globals-state";
  */
 
 /** What to tell the person: changed by both (mine is kept), gone with my change,
- *  or left where somebody else put it. */
-export type Carried = { both: string[]; gone: string[]; stays: string[] };
+ *  or left where somebody else put it. `theirs`: what somebody else wrote in one
+ *  of `both`, where that is something to read. */
+export type Carried = { both: string[]; gone: string[]; stays: string[]; theirs?: Record<string, string> };
 export const nothingCarried = (): Carried => ({ both: [], gone: [], stays: [] });
 
 type Item = { children?: Item[]; [field: string]: unknown };
@@ -158,6 +159,7 @@ export function carryChrome(base: ChromeDraft, mine: ChromeDraft, saved: ChromeD
   const told = nothingCarried();
   const { guidelines: _g, site: _s, ...logos } = mine.identity;
   const top = (from: ChromeDraft) => Object.fromEntries(Object.keys(logos).map((key) => [key, from.identity[key as keyof typeof logos]]));
+  if (mine.identity.site.mail !== saved.identity.site.mail) told.theirs = { [SITE.mail]: saved.identity.site.mail || "none" };
   const menu = (which: "main" | "footer") => carryTree(base.menus[which], mine.menus[which], saved.menus[which], (link) => link.id, (link) => link.title, told);
   return {
     draft: {
@@ -177,7 +179,7 @@ export function carryChrome(base: ChromeDraft, mine: ChromeDraft, saved: ChromeD
           ? { tree: carryTree(base.structure.tree, mine.structure.tree, saved.structure.tree, (item) => item.page, (item) => pageName(item.page), told) }
           : clone(saved.structure),
     },
-    told: { both: [...new Set(told.both)], gone: [...new Set(told.gone)], stays: [...new Set(told.stays)] },
+    told: { ...told, both: [...new Set(told.both)], gone: [...new Set(told.gone)], stays: [...new Set(told.stays)] },
   };
 }
 
@@ -205,8 +207,8 @@ export function withIds(links: ChromeMenuLink[], sent: ChromeMenuLink[], saved: 
 }
 
 /** The same in words, or nothing. */
-export function carriedText({ both, gone, stays }: Carried): string {
-  const list = (names: string[]) => names.map((name) => (name === "the order" ? name : `“${name}”`)).join(", ");
+export function carriedText({ both, gone, stays, theirs = {} }: Carried): string {
+  const list = (names: string[]) => names.map((name) => (name === "the order" ? name : `“${name}”${theirs[name] ? ` (theirs: ${theirs[name]})` : ""}`)).join(", ");
   return [
     both.length > 0 ? `Also changed by somebody else: ${list(both)}. Yours is shown.` : "",
     gone.length > 0 ? `Removed by somebody else, so your change to it is gone: ${list(gone)}.` : "",

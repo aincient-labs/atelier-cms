@@ -8,7 +8,7 @@ import { getChromeDraft, setChromeDraft, type ChromeDraft } from "./globals-stat
  * The site chrome as saved, and what the shared draft was made from. Whoever
  * reads the saved chrome hands it to {@link takeSavedChrome}: the draft's unsaved
  * changes, of every studio, go onto it. Whoever publishes does it with
- * {@link publishChrome}: a menu or a structure made from an older one is refused.
+ * {@link publishChrome}: what was made from an older menu, structure or setting is refused.
  */
 
 type SavedChrome = Pick<ChromeManifest, "chrome" | "identity" | "menus" | "menu_versions" | "structure">;
@@ -107,16 +107,22 @@ export function amendSavedChrome(amend: (saved: ChromeDraft) => ChromeDraft): vo
   if (saved) saved = amend(saved);
 }
 
+/** The values the settings of `slice` were changed from. */
+function changedFrom({ chrome, identity }: ChromeSlice): Record<string, object> {
+  const was = (sent: object = {}, base: object = {}) => Object.fromEntries(Object.entries(base).filter(([key]) => key in sent));
+  return { header: was(chrome?.header, saved?.chrome.header), footer: was(chrome?.footer, saved?.chrome.footer), site: was(identity?.site, saved?.identity.site) };
+}
+
 /** Publish `slice` of `seen`, the draft the person has before them: what came into
- *  the draft since is published by the next click, never by this one. When a menu
- *  or the structure was changed since it was read, nothing is published: the draft
+ *  the draft since is published by the next click, never by this one. When a menu,
+ *  the structure or one of these settings was changed since it was read, nothing is published: the draft
  *  moves onto what is saved now, and it throws. Answers how many addresses moved. */
 export async function publishChrome(slice: ChromeSlice, seen: ChromeDraft): Promise<number> {
   if (getChromeDraft() !== seen) throw new Error("something changed while it was being checked. Look it over, then publish again.");
   publishing++;
   let said: Reply<SavedChrome & { moved?: unknown }>;
   try {
-    said = await request(apiUrl("/chrome/save"), { json: { ...slice, versions }, limit: "long" });
+    said = await request(apiUrl("/chrome/save"), { json: { ...slice, versions, from: changedFrom(slice) }, limit: "long" });
   } finally {
     publishing--;
   }

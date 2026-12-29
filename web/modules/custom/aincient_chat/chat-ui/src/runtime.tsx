@@ -5,7 +5,6 @@ import {
   useThreadListEntryHandle,
   MessageRepository,
   LocalThreadListAdapter,
-  DictationAdapter,
   type ThreadListSource,
   type ThreadHistorySource,
 } from "./aui";
@@ -25,20 +24,20 @@ import { rememberThreadActivity } from "./thread-meta";
 import { rememberThreadWorkingNode } from "./thread-working-node";
 import { rememberComposedKind } from "./page-state";
 import { rememberThreadSeal } from "./thread-seal";
+import { Dictation } from "./dictation";
 import { rememberThreadEditorialState } from "./thread-editorial-state";
 import { loadLatestPage } from "./thread-pages";
 
 /**
- * Voice-to-text for the composer, via the browser's native Web Speech API —
- * no model, no API key, nothing routed through our chat backend. The mic
+ * Voice-to-text for the composer (dictation.ts). The mic
  * button in conversation.tsx drives this through `composer.startDictation()`; results
  * stream into the composer text and the user reviews + sends manually.
  *
  * Built once (browser support is fixed for the session) and left undefined
  * where the API is missing (e.g. Firefox), which hides the mic button.
  */
-const dictation = DictationAdapter.isSupported()
-  ? new DictationAdapter({ continuous: true, interimResults: true })
+const dictation = Dictation.isSupported()
+  ? new Dictation({ continuous: true, interimResults: true })
   : undefined;
 
 /**

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button, ImageIcon, makeSafeAssistantToolUI } from "@console/kit";
-import { guardedLeave, openMedia, setEditSource, setMediaDiscarded, stageAltProposal, stageNameProposal } from "@console/sdk";
+import { getMediaDetail, guardedLeave, openMedia, setEditSource, setMediaDiscarded, stageAltProposal, stageNameProposal } from "@console/sdk";
 
 /**
  * Media AI result card — the Media studio's one AI widget, in three modes.
@@ -167,7 +167,8 @@ function MediaResultCard({ payload, toolCallId }: { payload: MediaResultPayload;
           type="button"
           variant="primary"
           disabled={opening}
-          onClick={() => guardedLeave(async () => {
+          // The picture that is open already keeps what is typed.
+          onClick={() => (getMediaDetail()?.id === id ? (go: () => void) => go() : guardedLeave)(async () => {
             setOpening(true);
             setError(null);
             try {

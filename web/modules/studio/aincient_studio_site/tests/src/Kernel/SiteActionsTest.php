@@ -99,7 +99,6 @@ final class SiteActionsTest extends KernelTestBase {
     $broken = FALSE;
     $exporter = $this->createMock(Exporter::class);
     $exporter->method('export')->willReturnCallback(function (ExportOptions $options) use (&$broken): ExportResult {
-      mkdir($options->outDir, 0775, TRUE);
       file_put_contents($options->outDir . '/index.html', 'home');
       file_put_contents($options->outDir . '/' . Exporter::MARKER, json_encode(['generator' => 'aincient_export', 'pages' => 1, 'assets' => 0] + $options->markerExtra));
       $result = new ExportResult($options->outDir);

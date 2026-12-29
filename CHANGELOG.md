@@ -7,6 +7,30 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.46.0] — 2026-12-29
+
+**Nobody loses work: settings, reusable blocks and the Library.**
+- **Settings are never overwritten unseen.** If somebody else changed the site email, a special page or a header or
+  footer option while you did, nothing is published and Atelier names the setting. Publish again to
+  use yours, or discard to keep theirs.
+- **Reusable blocks are safe with two people.** Whoever saves second is told, with their own words ready to copy.
+- **Editors and reviewers can change reusable blocks,** not only create them. In a role you made yourself, allow
+  "Block: Edit any media" for that.
+- **The Library asks before typed words are lost,** when you leave an image or close the tab.
+- **A starting preset is a whole look.** It sets all colours, fonts, corners and shadows, so text stays readable on
+  every site.
+
+### Changed
+- After the update, a tab that was open before asks to be loaded again. Copy what you typed first.
+- A language cannot be removed while a reusable block has a draft waiting in it, as was already so for pages.
+
+### Fixed
+- Dictation works on live sites. Until now the web server in front of the site blocked the microphone. A site run with
+  the Manager gets this with Manager 0.20.3, not with this update. If you run your own Compose files, set
+  `microphone=(self)` in the three lines of `edge.conf` that name it, and restart `edge`.
+- A static export or a frozen copy of the site stops when the disk is full, says so and removes what it wrote. Before,
+  cut-off pages and pictures could pass for a finished copy.
+
 ## [0.45.0] — 2026-12-28
 
 **Work on a page together, and nothing gets lost.**

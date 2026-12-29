@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FailedState, makeSafeAssistantToolUI, useLoad, XIcon } from "@console/kit";
-import { ask, setBrandOverride, setPendingFonts, ensureStudio, consoleNav, leaveCustomStudio, apiUrl } from "@console/sdk";
+import { applyBrandPreset, ask, setBrandOverride, getBrandPreset, getSavedBrand, subscribeBrandOverrides, ensureStudio, consoleNav, leaveCustomStudio, apiUrl } from "@console/sdk";
 import { refTarget } from "./colour";
 
 /**
@@ -17,9 +17,12 @@ import { refTarget } from "./colour";
  * full brand studio, so the change shows in the live preview the moment it's
  * clicked and the user lands in the studio to review + fine-tune. The one
  * deliberate global write is the studio's Publish button — so a stray pick
- * can't reskin the running site. A preset stages its whole token map; its web
- * fonts (which can't be previewed as a CSS var) ride along as pending fonts and
- * apply on Publish.
+ * can't reskin the running site.
+ *
+ * A preset is a whole look, not a layer: what it does not name goes back to the
+ * shipped value. Layered over a dark brand, or over the preset tried before it,
+ * a light one had white text on white. The pick is told to the assistant with
+ * the next message (`getBrandPreset`), and marked on the card.
  *
  * The Tailwind swatch palette + the live token values come from the same
  * `/atelier/brand/manifest` endpoint the full studio uses, so the envelope
@@ -33,7 +36,7 @@ type PresetSummary = {
   blurb: string;
   primary: string;
   accent: string;
-  /** The full token map (by token name) a preset sets — staged as a draft. */
+  /** What the preset sets, by token name; every other token gets its shipped value. */
   tokens?: Record<string, string>;
   /** Web fonts the preset uses — staged to ride along on Publish. */
   fonts?: string[];
@@ -59,7 +62,7 @@ type Manifest = { tokens: TokenDef[]; palette: PaletteGroup[] };
 type Slot = "primary" | "accent";
 const SLOT_TOKEN: Record<Slot, string> = { primary: "brand_primary", accent: "brand_accent" };
 
-function BrandPicker(payload: BrandPickerPayload) {
+export function BrandPicker(payload: BrandPickerPayload) {
   const manifestUrl = payload.manifestUrl ?? apiUrl("/brand/manifest");
   const presets = payload.presets ?? [];
   // A replayed-from-storage card is read-only history — picks apply nothing.
@@ -69,6 +72,11 @@ function BrandPicker(payload: BrandPickerPayload) {
   // Working raw values per slot (e.g. "var(--color-rose-500)" or a hex).
   const [values, setValues] = useState<Record<Slot, string>>({ primary: "", accent: "" });
   const [open, setOpen] = useState<Slot | null>(null);
+  // The preset on screen, until one of its values is changed.
+  const onScreen = useSyncExternalStore(subscribeBrandOverrides, () => {
+    const preset = getBrandPreset();
+    return preset?.changed === 0 ? preset.label : null;
+  });
 
   // Seed the working values from the live manifest (override-or-default).
   const seedFromManifest = useCallback((data: Manifest) => {
@@ -130,12 +138,15 @@ function BrandPicker(payload: BrandPickerPayload) {
   });
 
   const applyPreset = (p: PresetSummary) => !historical && leaveCustomStudio(() => {
-    // Stage the preset's whole token map so the studio shows + can publish all
-    // of it. Fonts can't be previewed as a CSS var, so they ride along as a
-    // pending list and apply on Publish.
     const tokens = p.tokens ?? { [SLOT_TOKEN.primary]: p.primary, [SLOT_TOKEN.accent]: p.accent };
-    for (const [name, value] of Object.entries(tokens)) stageToken(name, value);
-    setPendingFonts(p.fonts ?? null);
+    // The open studio knows of a Publish since this card was drawn.
+    const saved = getSavedBrand()?.saved.document.tokens;
+    const look: Record<string, string> = {};
+    for (const t of manifest?.tokens ?? []) {
+      const value = tokens[t.name] ?? t.default;
+      if (value !== (saved ? saved[t.name] || t.default : t.current)) look[t.css_var] = value;
+    }
+    applyBrandPreset(p.label, look, p.fonts ?? []);
     setValues((v) => ({
       ...v,
       primary: tokens[SLOT_TOKEN.primary] ?? v.primary,
@@ -193,7 +204,8 @@ function BrandPicker(payload: BrandPickerPayload) {
                 className="ain-btn ain-design-system-pick__preset"
                 onClick={() => applyPreset(p)}
                 title={p.blurb}
-                disabled={historical}
+                aria-pressed={!historical && onScreen === p.label}
+                disabled={historical || !manifest}
               >
                 <span className="ain-design-system-pick__presetswatches">
                   <span style={{ background: p.primary }} />

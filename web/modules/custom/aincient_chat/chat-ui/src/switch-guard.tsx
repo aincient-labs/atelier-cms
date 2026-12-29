@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext } from "react";
+import { getMediaId } from "./media-state";
 import { getPageNode } from "./page-state";
 
 /* -------------------------------------------------------------- switch guard */
@@ -12,9 +13,9 @@ import { getPageNode } from "./page-state";
  */
 export const SwitchGuardContext = createContext<(doSwitch: () => void) => void>((fn) => fn());
 export const useGuardedSwitch = () => useContext(SwitchGuardContext);
-/** The guard for a new conversation in the same room: a saved page stays open
- *  with its edits, so only a page never saved is lost, and asked about. */
+/** The guard for a new conversation in the same room: a saved page or a picture
+ *  stays open with its edits, so only a page never saved is lost, and asked about. */
 export function useGuardedNewChat() {
   const guarded = useGuardedSwitch();
-  return useCallback((go: () => void) => (getPageNode() === null ? guarded(go) : go()), [guarded]);
+  return useCallback((go: () => void) => (getPageNode() === null && getMediaId() === null ? guarded(go) : go()), [guarded]);
 }

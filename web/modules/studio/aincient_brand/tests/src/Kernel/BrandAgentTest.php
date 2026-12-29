@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\aincient_brand\Kernel;
 
+use Aincient\PageModel\FontPairings;
 use Drupal\aincient_pages\BrandPreviewApplier;
 use Drupal\aincient_pages\BrandRepository;
 use Drupal\aincient_core\Capability\CapabilityManager;
@@ -131,6 +132,28 @@ final class BrandAgentTest extends KernelTestBase {
     }
     // The last preset (editorial) is now the live brand.
     $this->assertSame('var(--color-stone-800)', $this->brand()->tokens()['brand_primary']);
+  }
+
+  /**
+   * A preset is a whole look: it names every palette colour and both typefaces
+   * (what it leaves out is the shipped value, never the brand it replaces), and
+   * its text is readable everywhere.
+   */
+  public function testEveryPresetIsACompleteReadableLook(): void {
+    $registry = $this->container->get('aincient_pages.design_tokens')->all();
+    $palette = array_keys(array_filter($registry, static fn(array $def): bool => $def['tier'] === 'palette' && $def['type'] === 'color'));
+    $contrast = $this->container->get('aincient_pages.color_contrast');
+    $onSite = [...FontPairings::DEFAULT_FAMILIES, ...FontPairings::bundledFamilies()];
+    foreach ($this->container->get('aincient_brand.presets')->summaries() as $preset) {
+      $missing = array_diff([...$palette, 'font_family_base', 'font_family_display'], array_keys($preset['tokens']));
+      $this->assertSame([], array_values($missing), "{$preset['id']} leaves these to chance.");
+      $this->assertSame([], $contrast->failures($preset['tokens']), "{$preset['id']}: text on its surface.");
+      $this->assertSame([], $contrast->legibilityFailures($preset['tokens']), "{$preset['id']}: brand colour as text.");
+      $this->assertSame([], array_values(array_diff($preset['fonts'], $onSite)), "{$preset['id']} needs a font from elsewhere.");
+      foreach (['primary', 'accent'] as $slot) {
+        $this->assertSame($contrast->hexApproximation($preset['tokens']["brand_$slot"]), $preset[$slot], "{$preset['id']}: the $slot on its button.");
+      }
+    }
   }
 
   public function testBrandPickerEmitsWidgetEnvelope(): void {

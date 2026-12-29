@@ -76,6 +76,15 @@ final class BrandTurnContext {
       return NULL;
     }
     $lines = [];
+    // The values alone do not say that somebody picked a preset, and then "the
+    // starting point looks broken" is a riddle.
+    $preset = $brandContext['preset'] ?? NULL;
+    if (is_array($preset) && is_string($preset['label'] ?? NULL) && preg_match('/^[\w &-]{1,40}$/uD', $preset['label'])) {
+      $changed = (int) ($preset['changed'] ?? 0);
+      $lines[] = sprintf('- starting preset: the user picked "%s" in the quick brand picker, and it replaced the whole look', $preset['label'])
+        . ($changed > 0 ? sprintf('; %d of its values were changed since', $changed) : '')
+        . '. "The preset", "the starting point" or "what I chose" means this one.';
+    }
     $overrides = $brandContext['overrides'] ?? NULL;
     if (is_array($overrides)) {
       // Grounding: annotate every value with what it actually IS. The model

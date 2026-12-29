@@ -58,8 +58,9 @@ final class ChromePartialSaveMergeTest extends KernelTestBase {
     return $this->container->get('aincient_pages.menu_repository');
   }
 
-  /** POST a JSON slice to ChromeController::save(). */
+  /** POST a JSON slice to ChromeController::save(), made from what is saved. */
   private function save(array $slice): JsonResponse {
+    $slice += ['from' => $this->chrome()->all() + ['site' => $this->identity()->site()]];
     $request = Request::create('/atelier/chrome/save', 'POST', [], [], [], [], json_encode($slice));
     return $this->controller()->save($request);
   }
@@ -106,6 +107,88 @@ final class ChromePartialSaveMergeTest extends KernelTestBase {
     $tree = $this->menus()->tree('main');
     $this->assertCount(1, $tree);
     $this->assertSame('About', $tree[0]['title']);
+  }
+
+  /**
+   * Two people change the same setting: the second is told, and nothing of
+   * theirs is published, not even what nobody else touched.
+   */
+  public function testASettingSomebodyElseChangedMeanwhileIsNotOverwritten(): void {
+    $this->seedFullState();
+    $seen = ['from' => $this->chrome()->all() + ['site' => $this->identity()->site()]];
+    $this->assertSame(200, $this->save(['identity' => ['site' => ['mail' => 'anna@lumen.test']]] + $seen)->getStatusCode());
+
+    $mine = ['chrome' => ['footer' => ['layout' => 'inline']], 'identity' => ['site' => ['mail' => 'ben@lumen.test']]];
+    $said = $this->save($mine + $seen);
+    $this->assertSame(409, $said->getStatusCode());
+    $answer = json_decode((string) $said->getContent(), TRUE);
+    $this->assertSame('changed', $answer['code']);
+    $this->assertSame('anna@lumen.test', $answer['identity']['site']['mail']);
+    $this->assertSame('anna@lumen.test', $this->identity()->site()['mail']);
+    $this->assertSame('stacked', $this->chrome()->footer()['layout']);
+
+    // Having seen it, the person may publish theirs.
+    $this->assertSame(200, $this->save($mine)->getStatusCode());
+    $this->assertSame('ben@lumen.test', $this->identity()->site()['mail']);
+  }
+
+  /**
+   * The header and the footer likewise; other settings, or the same value, are
+   * no clash.
+   */
+  public function testOnlyTheSameSettingWithAnotherValueIsAClash(): void {
+    $this->seedFullState();
+    $seen = ['from' => $this->chrome()->all() + ['site' => $this->identity()->site()]];
+    $layout = static fn(string $value): array => ['chrome' => ['footer' => ['layout' => $value]]] + $seen;
+    $this->assertSame(200, $this->save($layout('inline'))->getStatusCode());
+    $this->assertSame(200, $this->save($layout('inline'))->getStatusCode());
+    $this->assertSame(200, $this->save(['chrome' => ['header' => ['nav_alignment' => 'start']]] + $seen)->getStatusCode());
+    $this->assertSame(200, $this->save(['identity' => ['site' => ['mail' => 'ops@lumen.test']]] + $seen)->getStatusCode());
+    $this->chrome()->update(['footer' => ['layout' => 'stacked']]);
+    $this->assertSame(200, $this->save($layout('inline'))->getStatusCode());
+    $this->chrome()->update(['header' => ['nav_alignment' => 'center']]);
+    $this->assertSame(200, $this->save(['chrome' => ['header' => ['nav_alignment' => 'start']]] + $seen)->getStatusCode());
+    $this->chrome()->update(['header' => ['nav_alignment' => 'end']]);
+    $this->assertSame(409, $this->save(['chrome' => ['header' => ['nav_alignment' => 'start']]] + $seen)->getStatusCode());
+  }
+
+  /**
+   * Somebody else published while this one waited for its turn: what this
+   * request had read before is not what is saved now.
+   */
+  public function testAChangeMadeWhileWaitingIsAClash(): void {
+    $this->seedFullState();
+    $seen = $this->identity()->site();
+    $saved = $this->container->get('config.storage')->read(SiteIdentity::CONFIG);
+    $saved['site']['mail'] = 'anna@lumen.test';
+    // Past the config cache, as from another server process.
+    $this->container->get('database')->update('config')->fields(['data' => serialize($saved)])->condition('name', SiteIdentity::CONFIG)->execute();
+    $this->assertSame(409, $this->save(['identity' => ['site' => ['mail' => 'ben@lumen.test']], 'from' => ['site' => $seen]])->getStatusCode());
+  }
+
+  /**
+   * The answer was lost and the console sends the same again: the site itself
+   * tidied the value, nobody else changed it.
+   */
+  public function testTheSamePublishAgainIsNoClash(): void {
+    $this->seedFullState();
+    $again = ['identity' => ['site' => ['mail' => ' ops@lumen.test ']], 'from' => ['site' => ['mail' => 'hello@lumen.test']]];
+    $this->assertSame(200, $this->save($again)->getStatusCode());
+    $this->assertSame(200, $this->save($again)->getStatusCode());
+    // But not once somebody else has.
+    $this->identity()->updateSite(['mail' => 'anna@lumen.test']);
+    $this->assertSame(409, $this->save($again)->getStatusCode());
+  }
+
+  /**
+   * A tab from before the update does not say what it started from.
+   */
+  public function testATabFromBeforeTheUpdateLoadsAgain(): void {
+    $this->seedFullState();
+    $said = $this->save(['identity' => ['site' => ['mail' => 'ops@lumen.test']], 'from' => []]);
+    $this->assertSame(422, $said->getStatusCode());
+    $this->assertSame('reload', json_decode((string) $said->getContent(), TRUE)['code']);
+    $this->assertSame('hello@lumen.test', $this->identity()->site()['mail']);
   }
 
   /**

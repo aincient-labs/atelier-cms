@@ -22,7 +22,7 @@
 
 import { commandFailure, createCommandSurface, defineCommand } from "./sdk/commands";
 import type { CommandOf, DescriptorFor, ExecuteResult, StudioCommandSurface } from "./sdk/commands";
-import { addBrandGlimpse, brandDraftHistory, getBrandDraft, setBrandDraft } from "./brand-state";
+import { addBrandGlimpse, brandDraftHistory, getBrandDraft, rememberBrandPreset, setBrandDraft } from "./brand-state";
 import type { BrandDraft } from "./brand-state";
 
 export type BrandCommand = CommandOf<{
@@ -240,6 +240,19 @@ export function applyBrandPreviewOps(payload: BrandPreviewPayload): ExecuteResul
   const batch = brandPreviewCommands(payload);
   if (batch.length === 0) return undefined;
   return brandCommands.execute(batch);
+}
+
+/**
+ * Put a starting preset in the place of the whole draft: one undo entry.
+ * `tokens` is everything in which its look differs from the saved brand.
+ */
+export function applyBrandPreset(label: string, tokens: Record<string, string>, fonts: string[]): void {
+  rememberBrandPreset(label, tokens);
+  brandCommands.execute([
+    { verb: "reset", args: {} },
+    { verb: "set_tokens", args: { tokens } },
+    { verb: "set_fonts", args: { fonts } },
+  ]);
 }
 
 /** A frame of a running turn: only shown, for the turn's result is what counts. */
