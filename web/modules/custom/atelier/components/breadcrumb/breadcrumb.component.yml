@@ -7,7 +7,7 @@ props:
   properties:
     items:
       type: array
-      description: 'The trail from Home to the parent: [{label, url}], Home first.'
+      description: 'The trail from Home to the parent: [{label, url}], Home first. An empty url is a parent that is not published: named, not linked.'
     current:
       type: string
       description: 'The current page title (last item, not a link).'

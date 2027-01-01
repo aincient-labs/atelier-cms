@@ -144,6 +144,42 @@ final class CollectionResolverTest extends KernelTestBase {
     $this->assertSame([(int) $b->id()], $ids($oldest), 'The limit applies after the per-language sort.');
   }
 
+  /**
+   * A post archived in the listing's language is gone from it, whatever its
+   * other languages say, and it counts neither for the total nor the limit.
+   */
+  public function testLeavesOutPostsArchivedInTheListingLanguage(): void {
+    $this->installEntitySchema('configurable_language');
+    $this->installConfig(['language']);
+    ConfigurableLanguage::createFromLangcode('de')->save();
+    \Drupal::service('content_translation.manager')->setEnabled('node', 'aincient_page', TRUE);
+
+    $this->post('blog', 'Both', 1000)->addTranslation('de', ['title' => 'Both de', 'status' => 1, 'created' => 1000])->save();
+    $source = $this->post('blog', 'Source archived', 3000);
+    $source->addTranslation('de', ['title' => 'Source archived de', 'status' => 1, 'created' => 3000])->save();
+    $source->setUnpublished()->save();
+    $this->post('blog', 'Translation archived', 2000)
+      ->addTranslation('de', ['title' => 'Translation archived de', 'status' => 0, 'created' => 2000])->save();
+
+    $en = $this->resolver()->resolve(['source' => 'blog'], 'en');
+    $this->assertSame(['Translation archived', 'Both'], array_column($en['records'], 'title'));
+    $this->assertSame(2, $en['total']);
+    $this->assertSame(['Translation archived'], array_column($this->resolver()->resolve(['source' => 'blog'], 'en', 1)['records'], 'title'));
+
+    $de = $this->resolver()->resolve(['source' => 'blog'], 'de');
+    $this->assertSame(['Source archived de', 'Both de'], array_column($de['records'], 'title'));
+    $this->assertSame(2, $de['total']);
+
+    // No post has a French version: each shows in a language it is published
+    // in, so one whose source is archived stays, by the date of that version.
+    ConfigurableLanguage::createFromLangcode('fr')->save();
+    $fr = $this->resolver()->resolve(['source' => 'blog'], 'fr');
+    $this->assertSame(['Source archived de', 'Translation archived', 'Both'], array_column($fr['records'], 'title'));
+    $this->assertSame(3, $fr['total']);
+    // A listing in the visitor's language varies by it, also an empty one.
+    $this->assertContains('languages:language_content', $this->resolver()->resolve(['source' => 'blog'])['cacheability']->getCacheContexts());
+  }
+
   public function testUnpublishedPostsAreNeverListed(): void {
     $this->post('blog', 'Published', 2000);
     $hidden = Node::create(['type' => 'aincient_page', 'title' => 'Draft', 'status' => 0, 'created' => 3000, 'field_page_type' => 'blog']);

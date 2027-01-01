@@ -128,7 +128,7 @@ services:
     arguments: ['@entity_type.manager', '@aincient_pages.catalog']
   aincient_pages.collection_resolver:
     class: Drupal\aincient_pages\CollectionResolver
-    arguments: ['@entity_type.manager', '@entity.repository', '@aincient_pages.embed_resolver', '@date.formatter', '@aincient_pages.collection_inventory', '@language_manager']
+    arguments: ['@entity_type.manager', '@aincient_pages.embed_resolver', '@date.formatter', '@aincient_pages.collection_inventory', '@language_manager']
   # The unified reference layer: a catalog over tagged per-type providers. One
   # SEARCH + one DESCRIBE for media / nodes / blocks (Users/Brand drop in as new
   # tagged providers). Backs the studio's ReferenceField and the agent find tool.
@@ -174,7 +174,7 @@ services:
     arguments: ['@entity_type.manager', '@database']
   aincient_pages.chrome:
     class: Drupal\aincient_pages\SiteChrome
-    arguments: ['@menu.link_tree', '@aincient_pages.brand', '@aincient_pages.site_identity', '@aincient_pages.chrome_repository', '@language_manager', '@config.factory', '@entity_type.manager', '@current_route_match', '@?aincient_pages.site_structure', '@aincient_pages.color_contrast', '@cache_tags.invalidator', '@logger.channel.aincient_pages', '@page_cache_kill_switch']
+    arguments: ['@menu.link_tree', '@aincient_pages.brand', '@aincient_pages.site_identity', '@aincient_pages.chrome_repository', '@language_manager', '@config.factory', '@entity_type.manager', '@current_route_match', '@entity.repository', '@?aincient_pages.site_structure', '@aincient_pages.color_contrast', '@cache_tags.invalidator', '@logger.channel.aincient_pages', '@page_cache_kill_switch']
   # The metatag tag set for one rendered page. The chrome-less shell builds its
   # own <head>, so it resolves tags here — including the front-page defaults
   # metatag only applies from its own page pipeline (issue #29).

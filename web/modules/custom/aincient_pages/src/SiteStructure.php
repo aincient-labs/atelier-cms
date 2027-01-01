@@ -7,6 +7,7 @@ namespace Drupal\aincient_pages;
 use Aincient\PageModel\ReservedAliases;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\ContentEntityInterface;
+use Drupal\Core\Entity\EntityPublishedInterface;
 use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\State\StateInterface;
@@ -355,7 +356,8 @@ final class SiteStructure {
   /**
    * The breadcrumb trail of a page: Home, then each parent, in the page's
    * language (D-04). Empty for a top-level page (D-05: nested pages only) and
-   * for the front page.
+   * for the front page. A parent that is not published in that language has an
+   * empty url: the trail names it, but there is nothing to open.
    *
    * @return list<array{label: string, url: string, page: int}> parents only;
    *   the caller adds Home and the current page
@@ -374,7 +376,7 @@ final class SiteStructure {
       $translation = $parent->hasTranslation($langcode) ? $parent->getTranslation($langcode) : $parent;
       $out[] = [
         'label' => (string) $translation->label(),
-        'url' => $translation->toUrl()->toString(),
+        'url' => $translation instanceof EntityPublishedInterface && !$translation->isPublished() ? '' : $translation->toUrl()->toString(),
         'page' => (int) $parent->id(),
       ];
     }

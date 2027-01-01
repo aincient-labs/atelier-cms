@@ -37,6 +37,8 @@
          `translated: false` marks a language the CURRENT page has no
          translation for — the link still works (the visitor gets Drupal's
          fallback rendering), so it is signposted, not hidden or disabled.
+         An empty url (that language's front page is not published, either)
+         keeps the entry as plain text: there is nothing to open.
          Muting uses text-muted-foreground, never opacity (WCAG AA). #}
       {% set lang_inline_max = 3 %}
       {# `set` inside a for-loop does not escape the loop scope in Twig, so pick
@@ -47,10 +49,10 @@
       {% if language_links|length <= lang_inline_max %}
         <nav aria-label="{{ 'Language'|t }}" class="flex items-center gap-3 text-sm font-medium {{ is_centered ? '' : 'ml-auto' }}">
           {% for l in language_links %}
-            <a href="{{ l.url }}" hreflang="{{ l.langcode }}"
+            <{{ l.url ? 'a' : 'span' }}{% if l.url %} href="{{ l.url }}" hreflang="{{ l.langcode }}"{% endif %}
                title="{{ l.translated ? l.native : 'Not translated: @lang'|t({'@lang': l.native}) }}"
-               class="uppercase tracking-wide {{ l.active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground' }} {{ l.translated ? '' : 'underline decoration-dashed underline-offset-4' }}"
-               {{ l.active ? 'aria-current="true"' : '' }}>{{ l.langcode }}</a>
+               class="uppercase tracking-wide {{ l.active ? 'text-foreground' : (l.url ? 'text-muted-foreground hover:text-foreground' : 'text-muted-foreground') }} {{ l.translated ? '' : 'underline decoration-dashed underline-offset-4' }}"
+               {{ l.active ? 'aria-current="true"' : '' }}>{{ l.langcode }}</{{ l.url ? 'a' : 'span' }}>
           {% endfor %}
         </nav>
       {% else %}
@@ -76,8 +78,8 @@
             <ul aria-label="{{ 'Language'|t }}" class="max-h-[min(70vh,22rem)] min-w-[13rem] overflow-y-auto rounded-[var(--popover-radius)] border border-[color:var(--popover-border)] bg-background p-1.5 text-sm shadow-[var(--popover-shadow)]">
               {% for l in language_links %}
                 <li>
-                  <a href="{{ l.url }}" hreflang="{{ l.langcode }}" lang="{{ l.langcode }}"
-                     class="flex items-center gap-2.5 rounded px-2.5 py-1.5 transition hover:bg-foreground/5 {{ l.active ? 'text-foreground font-medium' : 'text-muted-foreground hover:text-foreground' }}"
+                  <{{ l.url ? 'a' : 'span' }}{% if l.url %} href="{{ l.url }}" hreflang="{{ l.langcode }}"{% endif %} lang="{{ l.langcode }}"
+                     class="flex items-center gap-2.5 rounded px-2.5 py-1.5 {{ l.url ? 'transition hover:bg-foreground/5' : '' }} {{ l.active ? 'text-foreground font-medium' : (l.url ? 'text-muted-foreground hover:text-foreground' : 'text-muted-foreground') }}"
                      {{ l.active ? 'aria-current="true"' : '' }}>
                     <span class="flex h-4 w-4 shrink-0 items-center justify-center">
                       {% if l.active %}
@@ -93,7 +95,7 @@
                          rather than as an annotation on it. #}
                       <span class="shrink-0 text-xs text-muted-foreground" title="{{ 'This page has no @lang translation yet'|t({'@lang': l.native}) }}">{{ 'untranslated'|t }}</span>
                     {% endif %}
-                  </a>
+                  </{{ l.url ? 'a' : 'span' }}>
                 </li>
               {% endfor %}
             </ul>

@@ -6,7 +6,6 @@ namespace Drupal\aincient_pages;
 
 use Drupal\Core\Cache\CacheableMetadata;
 use Drupal\Core\Datetime\DateFormatterInterface;
-use Drupal\Core\Entity\EntityRepositoryInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Language\LanguageInterface;
 use Drupal\Core\Language\LanguageManagerInterface;
@@ -45,7 +44,6 @@ final class CollectionResolver {
 
   public function __construct(
     private readonly EntityTypeManagerInterface $entityTypeManager,
-    private readonly EntityRepositoryInterface $entityRepository,
     private readonly EntityEmbedResolver $embed,
     private readonly DateFormatterInterface $dateFormatter,
     private readonly CollectionInventory $inventory,
@@ -77,32 +75,30 @@ final class CollectionResolver {
       // node_list is the correct, if coarse, axis (DECISIONS 0329).
       ->addCacheTags(['node_list']);
 
-    $total = (int) $storage->getQuery()
-      ->accessCheck(TRUE)
-      ->condition('type', 'aincient_page')
-      ->condition('status', 1)
-      ->condition('field_page_type', $spec['source'])
-      ->count()
-      ->execute();
-
+    // Published in ANY language; listed() keeps those published in this one.
     $ids = $storage->getQuery()
       ->accessCheck(TRUE)
       ->condition('type', 'aincient_page')
       ->condition('status', 1)
       ->condition('field_page_type', $spec['source'])
       ->execute();
-    $langcode ??= $this->languageManager->getCurrentLanguage(LanguageInterface::TYPE_CONTENT)->getId();
-    $ids = $this->sortByPostDate(array_values($ids), $langcode, $spec['sort'] === 'oldest');
-    if ($limit !== NULL && $limit > 0) {
-      $ids = array_slice($ids, 0, $limit);
+    if ($langcode === NULL) {
+      $langcode = $this->languageManager->getCurrentLanguage(LanguageInterface::TYPE_CONTENT)->getId();
+      $cacheability->addCacheContexts(['languages:' . LanguageInterface::TYPE_CONTENT]);
     }
+    $shown = $this->listed(array_values($ids), $langcode, $spec['sort'] === 'oldest');
+    $total = count($shown);
+    if ($limit !== NULL && $limit > 0) {
+      $shown = array_slice($shown, 0, $limit, TRUE);
+    }
+    $ids = array_keys($shown);
 
     $records = [];
     foreach ($storage->loadMultiple($ids) as $node) {
       if (!$node instanceof NodeInterface) {
         continue;
       }
-      $node = $this->entityRepository->getTranslationFromContext($node, $langcode);
+      $node = $node->hasTranslation($shown[$node->id()]) ? $node->getTranslation($shown[$node->id()]) : $node->getUntranslated();
       $records[] = $this->record($node, $cacheability);
     }
 
@@ -110,13 +106,16 @@ final class CollectionResolver {
   }
 
   /**
-   * Order post ids by the post date of the translation the listing SHOWS.
+   * The posts a listing in $langcode shows, by their post date there.
    *
-   * `created` is translatable — each language keeps its own post date
-   * ({@see PageStore::writePostDate}) — so the sort key is the $langcode
-   * translation's `created` when that translation is published, else the
-   * source translation's (the one an untranslated post falls back to). A
-   * plain entity-query sort on `created` would aggregate over every
+   * Each language has its own state. A post archived in $langcode is gone from
+   * the listing; its other languages do not stand in for it. A post that has no
+   * $langcode version is shown in the first language it is published in, in
+   * core's fallback order.
+   *
+   * `created` is translatable, too — each language keeps its own post date
+   * ({@see PageStore::writePostDate}) — so the sort key is that of the version
+   * shown. A plain entity-query sort on `created` would aggregate over every
    * translation's row instead, letting another language's date reorder this
    * listing. One aggregate query over the data table reads just (id, langcode,
    * created) — no entities are loaded; ties break by id for a stable order.
@@ -124,10 +123,11 @@ final class CollectionResolver {
    * @param int[]|string[] $ids
    *   The matching node ids (already filtered + access-checked).
    *
-   * @return int[]|string[]
-   *   The same ids, newest first (or oldest first when $ascending).
+   * @return array<int, string>
+   *   The language to show each post in, by post id, newest first (or oldest
+   *   first when $ascending).
    */
-  private function sortByPostDate(array $ids, string $langcode, bool $ascending): array {
+  private function listed(array $ids, string $langcode, bool $ascending): array {
     if ($ids === []) {
       return [];
     }
@@ -140,24 +140,27 @@ final class CollectionResolver {
       ->groupBy('status')
       ->aggregate('created', 'MAX')
       ->execute();
-    $own = [];
-    $source = [];
+    $versions = [];
     foreach ($rows as $row) {
-      $nid = (int) $row['nid'];
-      if ((int) $row['default_langcode'] === 1) {
-        $source[$nid] = (int) $row['created_max'];
-      }
-      if ($row['langcode'] === $langcode && (int) $row['status'] === 1) {
-        $own[$nid] = (int) $row['created_max'];
-      }
+      $versions[(int) $row['nid']][$row['langcode']] = $row;
     }
-    usort($ids, static function ($a, $b) use ($own, $source, $ascending): int {
-      $da = $own[(int) $a] ?? $source[(int) $a] ?? 0;
-      $db = $own[(int) $b] ?? $source[(int) $b] ?? 0;
+    $order = array_flip(array_keys($this->languageManager->getFallbackCandidates(['langcode' => $langcode])));
+    $shown = [];
+    foreach ($versions as $nid => $rows) {
+      $published = array_filter($rows, static fn (array $row): bool => (int) $row['status'] === 1);
+      if ($published === [] || (isset($rows[$langcode]) && !isset($published[$langcode]))) {
+        continue;
+      }
+      uasort($published, static fn (array $a, array $b): int => ($order[$a['langcode']] ?? PHP_INT_MAX) <=> ($order[$b['langcode']] ?? PHP_INT_MAX));
+      $shown[$nid] = reset($published);
+    }
+    uksort($shown, static function (int $a, int $b) use ($shown, $ascending): int {
+      $da = (int) $shown[$a]['created_max'];
+      $db = (int) $shown[$b]['created_max'];
       $byDate = $ascending ? $da <=> $db : $db <=> $da;
-      return $byDate !== 0 ? $byDate : ((int) $a <=> (int) $b);
+      return $byDate !== 0 ? $byDate : $a <=> $b;
     });
-    return $ids;
+    return array_map(static fn (array $row): string => (string) $row['langcode'], $shown);
   }
 
   /**

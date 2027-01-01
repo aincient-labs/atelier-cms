@@ -8,6 +8,7 @@ use Drupal\aincient_pages\CollectionInventory;
 use Drupal\aincient_pages\SiteStructure;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\ContentEntityInterface;
+use Drupal\Core\Entity\EntityPublishedInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Language\LanguageManagerInterface;
 use Drupal\Core\Url;
@@ -88,10 +89,13 @@ final class PathInventory {
     // contributes two public routes — its content-addressed JSON index and its
     // flat archive page. Enumerated from the same inventory the routes resolve
     // against, so a hash the exporter writes is exactly a hash the route serves.
+    // Once per language: a translated page links the routes under its prefix.
     if ($this->collectionInventory !== NULL) {
       foreach (array_keys($this->collectionInventory->indexCollections()) as $hash) {
-        $paths[] = Url::fromRoute('aincient_pages.collection_data', ['file' => $hash . '.json'])->toString();
-        $paths[] = Url::fromRoute('aincient_pages.collection_archive', ['hash' => $hash])->toString();
+        foreach ($languages as $language) {
+          $paths[] = Url::fromRoute('aincient_pages.collection_data', ['file' => $hash . '.json'])->setOption('language', $language)->toString();
+          $paths[] = Url::fromRoute('aincient_pages.collection_archive', ['hash' => $hash])->setOption('language', $language)->toString();
+        }
       }
     }
 
@@ -107,7 +111,7 @@ final class PathInventory {
   }
 
   /**
-   * One path per language the entity is actually translated into.
+   * One path per language the entity is translated into and published in.
    *
    * @return string[]
    *   Alias-form paths, each carrying its language's URL prefix.
@@ -118,10 +122,16 @@ final class PathInventory {
       if (!$entity->hasTranslation($langcode)) {
         continue;
       }
+      // The query matches a page published in ANY language; each language has
+      // its own state, and an archived one answers 403.
+      $translation = $entity->getTranslation($langcode);
+      if ($translation instanceof EntityPublishedInterface && !$translation->isPublished()) {
+        continue;
+      }
       // Resolve the URL from the TRANSLATION: an alias is per-language, so
       // asking the default translation would emit the default alias under a
       // foreign prefix (`/de/rooms-suites` for a page aliased `/de/zimmer`).
-      $paths[] = $entity->getTranslation($langcode)->toUrl()
+      $paths[] = $translation->toUrl()
         ->setOption('language', $language)
         ->toString();
     }

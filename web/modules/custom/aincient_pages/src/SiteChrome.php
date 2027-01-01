@@ -10,6 +10,7 @@ use Drupal\Core\Cache\CacheableMetadata;
 use Drupal\Core\Cache\CacheTagsInvalidatorInterface;
 use Drupal\Core\PageCache\ResponsePolicy\KillSwitch;
 use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\Entity\EntityRepositoryInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Language\LanguageInterface;
 use Drupal\Core\Menu\MenuLinkTreeInterface;
@@ -75,6 +76,7 @@ final class SiteChrome {
     private readonly ConfigFactoryInterface $configFactory,
     private readonly EntityTypeManagerInterface $entityTypeManager,
     private readonly RouteMatchInterface $routeMatch,
+    private readonly EntityRepositoryInterface $entityRepository,
     private readonly ?SiteStructure $structure = NULL,
     private readonly ?ColorContrast $contrast = NULL,
     private readonly ?CacheTagsInvalidatorInterface $cacheTags = NULL,
@@ -150,7 +152,10 @@ final class SiteChrome {
     if ($trail === []) {
       return NULL;
     }
-    $items = [['label' => (string) t('Home', [], ['langcode' => $node->language()->getId()]), 'url' => Url::fromRoute('<front>')->toString()]];
+    // Like a parent: named, but not linked, when it cannot be opened.
+    $current = $this->languageManager->getCurrentLanguage(LanguageInterface::TYPE_URL)->getId();
+    $home = $this->canViewFrontPage($current, $cache) ? Url::fromRoute('<front>')->toString() : '';
+    $items = [['label' => (string) t('Home', [], ['langcode' => $node->language()->getId()]), 'url' => $home]];
     foreach ($trail as $step) {
       $items[] = ['label' => $step['label'], 'url' => $step['url']];
       $cache->addCacheTags(['node:' . $step['page']]);
@@ -168,10 +173,11 @@ final class SiteChrome {
    * Empty on a single-language site (the common case) — the header hides the
    * switcher when this is empty. Each entry points at the SAME page under that
    * language's URL (path-prefix negotiation); `active` marks the language being
-   * viewed and `translated` says whether the page this URL resolves to actually
-   * has a translation in that language (FALSE means the visitor lands on the
-   * fallback rendering — the header marks those rather than hiding them, so the
-   * switcher's shape stays stable across a site's pages).
+   * viewed and `translated` says whether the visitor can open this page in that
+   * language (FALSE when it has no translation there or an unpublished one: the
+   * link then leads to that language's front page — the header marks those
+   * rather than hiding them, so the switcher's shape stays stable across a
+   * site's pages). `url` is empty when that front page cannot be opened, either.
    *
    * `label` is the language's name in the SITE's language (what Drupal's
    * language list holds); `native` is its endonym — "Deutsch", not "German" —
@@ -243,8 +249,9 @@ final class SiteChrome {
     $metadata = $this->cacheability ?? new CacheableMetadata();
     $links = [];
     foreach ($languages as $langcode => $language) {
-      $translated = $entity === NULL || $entity->hasTranslation($langcode);
-      // A language this page has no translation in has no page to link to: in a
+      $translated = $entity === NULL || $this->canView($entity, $langcode, $metadata);
+      // A language this page has no translation in, or only an archived or draft
+      // one the visitor may not open, has no page to link to: in a
       // FROZEN snapshot that target simply does not exist (the export holds a
       // page once per real translation), and on the live site it would render
       // the default-language copy under a foreign prefix — the "English text
@@ -252,18 +259,22 @@ final class SiteChrome {
       // language's front page instead; the row still carries its "untranslated"
       // marker, so the affordance stays honest and live matches frozen.
       $target = $translated ? $route : '<front>';
-      $url = Url::fromRoute($target)->setOption('language', $language);
-      // toString(TRUE): the plain toString() DISCARDS the bubbleable metadata,
-      // including the 'route' cache context RouteProcessorCurrent adds for
-      // `<current>`. Dropping it is what let one page's switcher be reused on
-      // every other page. Collect it and let cacheability() hand it on.
-      $generated = $url->toString(TRUE);
-      $metadata = $metadata->merge(CacheableMetadata::createFromObject($generated));
+      // Empty when there is nothing to open in this language at all.
+      $href = '';
+      if ($target !== '<front>' || $this->canViewFrontPage($langcode, $metadata)) {
+        // toString(TRUE): the plain toString() DISCARDS the bubbleable metadata,
+        // including the 'route' cache context RouteProcessorCurrent adds for
+        // `<current>`. Dropping it is what let one page's switcher be reused on
+        // every other page. Collect it and let cacheability() hand it on.
+        $generated = Url::fromRoute($target)->setOption('language', $language)->toString(TRUE);
+        $metadata = $metadata->merge(CacheableMetadata::createFromObject($generated));
+        $href = $generated->getGeneratedUrl();
+      }
       $links[] = [
         'langcode' => $langcode,
         'label' => $language->getName(),
         'native' => (string) ($standard[$langcode][1] ?? $language->getName()),
-        'url' => $generated->getGeneratedUrl(),
+        'url' => $href,
         'active' => $langcode === $current,
         'translated' => $translated,
       ];
@@ -276,6 +287,41 @@ final class SiteChrome {
     }
     $this->cacheability = $metadata;
     return $links;
+  }
+
+  /**
+   * Whether the visitor can open the entity in this language.
+   *
+   * Each language has its own state, so a translation that exists may still be
+   * archived or a draft. Collects what the answer depends on in $metadata.
+   */
+  private function canView(ContentEntityInterface $entity, string $langcode, CacheableMetadata $metadata): bool {
+    if (!$entity->hasTranslation($langcode)) {
+      return FALSE;
+    }
+    $access = $entity->getTranslation($langcode)->access('view', NULL, TRUE);
+    $metadata->addCacheableDependency($access);
+    return $access->isAllowed();
+  }
+
+  /**
+   * Whether the visitor can open the front page in this language.
+   *
+   * TRUE for a front page that is no translatable entity (a listing, say). One
+   * without a translation opens in the language core picks for the address, so
+   * that version is asked (the route's upcast does not skip unpublished ones).
+   */
+  private function canViewFrontPage(string $langcode, CacheableMetadata $metadata): bool {
+    $site = $this->configFactory->get('system.site');
+    $metadata->addCacheableDependency($site);
+    $path = trim((string) $site->get('page.front'));
+    $front = str_starts_with($path, '/') ? $this->linkTarget(Url::fromUri('internal:' . $path)) : NULL;
+    if ($front === NULL) {
+      return TRUE;
+    }
+    $metadata->addCacheableDependency($front);
+    $opened = $this->entityRepository->getTranslationFromContext($front, $langcode, ['operation' => 'entity_upcast']);
+    return $this->canView($front, $opened->language()->getId(), $metadata);
   }
 
   /**
@@ -386,6 +432,16 @@ final class SiteChrome {
       if (!$element->link->isEnabled()) {
         continue;
       }
+      // Core keeps a link the visitor may not open in the tree, titled
+      // "Inaccessible" and without its children, only for its cacheability.
+      // That covers a page archived in the language being browsed: the access
+      // check opens the page in that language.
+      if ($element->access !== NULL) {
+        $metadata->addCacheableDependency($element->access);
+        if (!$element->access->isAllowed()) {
+          continue;
+        }
+      }
       $url = $element->link->getUrlObject();
       $below = $element->subtree ? $this->toLinks($element->subtree) : [];
       $target = $this->linkTarget($url);
@@ -402,7 +458,10 @@ final class SiteChrome {
       // current language is simply what a multilingual site looks like — and
       // marking would need a visible "untranslated" string that itself needs
       // translating into every language.
-      $untranslated = $target !== NULL && !$target->hasTranslation($langcode);
+      // The same goes for "Home" where the front page is archived.
+      $untranslated = $target !== NULL
+        ? !$target->hasTranslation($langcode)
+        : $url->isRouted() && $url->getRouteName() === '<front>' && !$this->canViewFrontPage($langcode, $metadata);
       if ($untranslated && $below === []) {
         continue;
       }

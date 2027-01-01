@@ -112,4 +112,26 @@ final class PathInventoryTest extends KernelTestBase {
     $this->assertNotContains('/pages/published', $paths);
   }
 
+  /**
+   * A page is exported only in the languages it is published in: archiving the
+   * source leaves a published translation, and the other way round.
+   *
+   * @covers ::collect
+   */
+  public function testCollectLeavesOutUnpublishedTranslations(): void {
+    $source_archived = Node::create(['type' => 'aincient_page', 'title' => 'Events', 'status' => 0]);
+    $source_archived->addTranslation('de', ['title' => 'Termine', 'status' => 1]);
+    $source_archived->save();
+    $translation_archived = Node::create(['type' => 'aincient_page', 'title' => 'Topics', 'status' => 1]);
+    $translation_archived->addTranslation('de', ['title' => 'Themen', 'status' => 0]);
+    $translation_archived->save();
+
+    $paths = $this->container->get('aincient_export.path_inventory')->collect();
+
+    $this->assertNotContains('/node/' . $source_archived->id(), $paths);
+    $this->assertContains('/de/node/' . $source_archived->id(), $paths);
+    $this->assertContains('/node/' . $translation_archived->id(), $paths);
+    $this->assertNotContains('/de/node/' . $translation_archived->id(), $paths);
+  }
+
 }

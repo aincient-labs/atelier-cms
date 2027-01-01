@@ -7,6 +7,28 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.46.1] — 2027-01-01
+
+**Export works again when a page is archived in one language only.**
+
+### Fixed
+- The static export no longer stops with "Broken reference" when a page is archived in one language and still published
+  in another. It exports each page only in the languages it is published in. (#60)
+- The language switcher and the breadcrumbs no longer link to a page that is archived in that language. The switcher
+  leads to that language's front page instead, or shows the language without a link when that page is archived, too.
+- "Home" in the menu and the breadcrumbs no longer links to a front page that is archived in that language.
+- Lists of posts leave out a post that is archived in the language of the list. Its title was still shown there, with a
+  link that did not open.
+- A translated page with a full list of posts can be exported: its archive page was missing from the export.
+- A menu entry a visitor may not open is left out. It could show up as "Inaccessible".
+
+Each language of a page is still archived on its own: to take a page offline completely, archive it in every language.
+
+### Security
+- ImageMagick in the image is updated to 8:7.1.1.43+dfsg1-1+deb13u16 (base image 2027-01-01.12), which fixes
+  CVE-2026-140360, CVE-2026-140363, CVE-2026-140364, CVE-2026-140370, CVE-2026-140373, CVE-2026-140374 and
+  CVE-2026-140378.
+
 ## [0.46.0] — 2026-12-29
 
 **Nobody loses work: settings, reusable blocks and the Library.**

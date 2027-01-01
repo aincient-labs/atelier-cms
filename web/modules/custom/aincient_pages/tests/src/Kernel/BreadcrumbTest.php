@@ -106,6 +106,22 @@ final class BreadcrumbTest extends KernelTestBase {
     $this->assertNull($chrome->breadcrumb($web));
   }
 
+  public function testArchivedParentIsNamedButNotLinked(): void {
+    $services = $this->page('Services');
+    $web = $this->page('Web design');
+    $this->container->get('aincient_pages.site_structure')
+      ->publish([['page' => $services->id(), 'children' => [['page' => $web->id()]]]]);
+    $services->setUnpublished()->save();
+
+    $crumb = $this->container->get('aincient_pages.chrome')->breadcrumb($web);
+    $this->assertSame(['label' => 'Services', 'url' => ''], $crumb['props']['items'][1]);
+
+    $build = ['#type' => 'component', '#component' => 'atelier:breadcrumb', '#props' => $crumb['props']];
+    $x = $this->dom((string) $this->container->get('renderer')->renderInIsolation($build));
+    $this->assertSame(1, $x->query('//nav//a')->length);
+    $this->assertSame('Services', trim($x->query('//nav/ol/li')->item(1)->textContent));
+  }
+
   public function testChromePreviewShowsASampleTrailWhenTheDraftSwitchIsOn(): void {
     $controller = PageSpikeController::create($this->container);
     $on = (string) $controller->renderChrome(['name' => 'Acme', 'logo_url' => '', 'nav' => [], 'breadcrumbs' => TRUE], [])->getContent();

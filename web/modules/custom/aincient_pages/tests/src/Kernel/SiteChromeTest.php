@@ -5,14 +5,19 @@ declare(strict_types=1);
 namespace Drupal\Tests\aincient_pages\Kernel;
 
 use Drupal\aincient_pages\SiteChrome;
+use Drupal\Core\Routing\RouteObjectInterface;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\language\Entity\ConfigurableLanguage;
 use Drupal\node\Entity\Node;
 use Drupal\node\Entity\NodeType;
+use Drupal\node\NodeInterface;
+use Drupal\Tests\user\Traits\UserCreationTrait;
 use Drupal\user\Entity\Role;
 use Drupal\user\RoleInterface;
 use Drupal\menu_link_content\Entity\MenuLinkContent;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Symfony\Component\HttpFoundation\InputBag;
+use Symfony\Component\HttpFoundation\Request;
 
 /**
  * Tests the shared site chrome: menu-sourced nav + brand-token injection.
@@ -21,6 +26,8 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
  */
 #[RunTestsInSeparateProcesses]
 final class SiteChromeTest extends KernelTestBase {
+
+  use UserCreationTrait;
 
   protected static $modules = [
     'system',
@@ -190,6 +197,101 @@ final class SiteChromeTest extends KernelTestBase {
     $this->assertNotContains('English only', $labels);
     $this->assertContains('Both', $labels);
     $this->assertContains('Elsewhere', $labels);
+  }
+
+  /**
+   * A page in English and German whose English version is archived; the German
+   * one stays published, because each language has its own state.
+   */
+  private function pageWithArchivedSource(): NodeInterface {
+    if (ConfigurableLanguage::load('en') === NULL) {
+      ConfigurableLanguage::createFromLangcode('en')->save();
+    }
+    ConfigurableLanguage::createFromLangcode('de')->save();
+    $node = Node::create(['type' => 'aincient_page', 'title' => 'Events', 'status' => 1]);
+    $node->save();
+    $node->addTranslation('de', ['title' => 'Termine', 'status' => 1])->save();
+    $node = Node::load($node->id());
+    $node->setUnpublished()->save();
+    $node = Node::load($node->id());
+    $this->assertFalse($node->isPublished());
+    $this->assertTrue($node->getTranslation('de')->isPublished());
+    return $node;
+  }
+
+  /**
+   * The switcher never links a visitor to an archived translation: they get a
+   * 403 there, and the static export fails on the broken link.
+   */
+  public function testLanguageLinksLeaveOutAnUnpublishedTranslation(): void {
+    $node = $this->pageWithArchivedSource();
+    $request = Request::create('/de/node/' . $node->id());
+    $request->attributes->add([
+      RouteObjectInterface::ROUTE_NAME => 'entity.node.canonical',
+      RouteObjectInterface::ROUTE_OBJECT => $this->container->get('router.route_provider')->getRouteByName('entity.node.canonical'),
+      'node' => $node->getTranslation('de'),
+      '_raw_variables' => new InputBag(['node' => $node->id()]),
+    ]);
+    $request->setSession($this->container->get('session'));
+    $this->container->get('request_stack')->push($request);
+
+    $links = array_column($this->chrome()->languageLinks(), NULL, 'langcode');
+    $this->assertFalse($links['en']['translated']);
+    $this->assertStringNotContainsString('/node/' . $node->id(), $links['en']['url']);
+    $this->assertTrue($links['de']['translated']);
+    $this->assertStringContainsString('/node/' . $node->id(), $links['de']['url']);
+    $this->assertContains('user.permissions', $this->chrome()->cacheability()->getCacheContexts());
+
+    // Somebody who may open the archived version still gets there.
+    $this->setUpCurrentUser([], ['access content', 'view any unpublished content']);
+    $links = array_column($this->chrome()->languageLinks(), NULL, 'langcode');
+    $this->assertTrue($links['en']['translated']);
+    $this->assertStringContainsString('/node/' . $node->id(), $links['en']['url']);
+  }
+
+  /**
+   * The same for the menu, whichever of the two languages is archived.
+   */
+  public function testNavDropsEntriesUnpublishedInTheCurrentLanguage(): void {
+    $source_archived = $this->pageWithArchivedSource();
+    $translation_archived = Node::create(['type' => 'aincient_page', 'title' => 'Topics', 'status' => 1]);
+    $translation_archived->addTranslation('de', ['title' => 'Themen', 'status' => 0]);
+    $translation_archived->save();
+    foreach (['Events' => $source_archived, 'Topics' => $translation_archived] as $title => $node) {
+      MenuLinkContent::create([
+        'title' => $title,
+        'link' => ['uri' => 'entity:node/' . $node->id()],
+        'menu_name' => 'main',
+      ])->save();
+    }
+
+    $this->assertSame(['Topics'], array_column($this->chrome()->nav('main'), 'label'));
+
+    \Drupal::service('language.default')->set(ConfigurableLanguage::load('de'));
+    $this->container->get('language_manager')->reset();
+    $this->assertSame(['Events'], array_column($this->chrome()->nav('main'), 'label'));
+  }
+
+  /**
+   * A language with nothing to open is named in the switcher, not linked: as a
+   * row of codes, and as the list that four or more languages get.
+   */
+  public function testSwitcherShowsALanguageWithoutAUrlAsText(): void {
+    $link = static fn (string $langcode, string $url): array => [
+      'langcode' => $langcode, 'label' => $langcode, 'native' => $langcode, 'url' => $url, 'active' => $langcode === 'en', 'translated' => $url !== '',
+    ];
+    $few = [$link('en', '/x'), $link('de', '')];
+    foreach ([$few, [...$few, $link('fr', '/fr/x'), $link('es', '/es/x')]] as $links) {
+      $build = ['#type' => 'component', '#component' => 'atelier:site-header', '#props' => ['name' => 'Acme', 'nav' => [], 'language_links' => $links]];
+      $doc = new \DOMDocument();
+      @$doc->loadHTML('<?xml encoding="utf-8"?>' . $this->container->get('renderer')->renderInIsolation($build));
+      $x = new \DOMXPath($doc);
+      $switcher = $x->query('//*[@aria-label="Language"]')->item(0);
+      $this->assertNotNull($switcher);
+      $this->assertSame(count($links) - 1, $x->query('.//a[@hreflang]', $switcher)->length);
+      $this->assertSame(0, $x->query('.//a[@hreflang="de" or @href=""]', $switcher)->length);
+      $this->assertStringContainsString('de', $switcher->textContent);
+    }
   }
 
   public function testNavNestsChildLinks(): void {
