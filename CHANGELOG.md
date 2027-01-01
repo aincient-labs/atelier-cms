@@ -7,6 +7,15 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.46.1] — 2027-01-01
+
+### Security
+- OS package imagemagick is updated to 8:7.1.1.43+dfsg1-1+deb13u16 (was 8:7.1.1.43+dfsg1-1+deb13u15, base image 2027-01-01.12): fixes CVE-2026-140360.
+- OS package imagemagick-7-common is updated to 8:7.1.1.43+dfsg1-1+deb13u16 (was 8:7.1.1.43+dfsg1-1+deb13u15, base image 2027-01-01.12): fixes CVE-2026-140360.
+- OS package imagemagick-7.q16 is updated to 8:7.1.1.43+dfsg1-1+deb13u16 (was 8:7.1.1.43+dfsg1-1+deb13u15, base image 2027-01-01.12): fixes CVE-2026-140360.
+- OS package libmagickcore-7.q16-10 is updated to 8:7.1.1.43+dfsg1-1+deb13u16 (was 8:7.1.1.43+dfsg1-1+deb13u15, base image 2027-01-01.12): fixes CVE-2026-140360.
+- OS package libmagickwand-7.q16-10 is updated to 8:7.1.1.43+dfsg1-1+deb13u16 (was 8:7.1.1.43+dfsg1-1+deb13u15, base image 2027-01-01.12): fixes CVE-2026-140360.
+
 ## [0.46.0] — 2026-12-29
 
 **Nobody loses work: settings, reusable blocks and the Library.**
